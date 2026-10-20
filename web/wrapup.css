@@ -1,0 +1,119 @@
+/* Wrap-up screen and Top 3 picker. Uses the mockup's own tokens (--surface, --line, --accent ...). */
+
+/* ---- page layout: one flat sheet. Sections are separated by space and a heading; rows by a hairline. ---- */
+.wr-grid { display: grid; grid-template-columns: minmax(0, 760px); justify-content: start; }
+.wr-main { min-width: 0; }
+.wr-sec { margin-bottom: 52px; }
+.wr-sec > .sec-h { margin-bottom: 14px; }
+.wr-sec > .sec-h h2 { font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
+.wr-help { color: var(--text-3); font-size: 14px; margin: 0 0 14px; max-width: 62ch; }
+
+/* ---- lists: no boxes, just rows ---- */
+.wr-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+.wr-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; column-gap: 14px; align-items: center;
+  padding: 13px 4px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.wr-t { font-size: 15px; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.wr-meta { margin-top: 3px; color: var(--text-3); font-size: 13px; line-height: 1.4; }
+.wr-cat { color: var(--text-3); font-size: 13px; white-space: nowrap; }
+.wr-row .chk.on { cursor: default; }
+.wr-empty { padding: 16px 4px; color: var(--text-2); font-size: 15px; border-bottom: 1px solid var(--line); }
+.wr-split { margin-top: 36px; padding: 0 4px 12px; border-bottom: 1px solid var(--line-2); }
+.wr-split h3 { font-size: 17px; font-weight: 600; margin: 0 0 2px; color: var(--text); }
+.wr-split span { color: var(--text-3); font-size: 14px; }
+.wr-cat.is-due { color: var(--text); font-weight: 500; }
+.wr-more { display: block; width: 100%; padding: 12px 4px; text-align: left; color: var(--text-2); font-size: 14px; border-bottom: 1px solid var(--line); }
+.wr-more:hover { color: var(--text); }
+
+/* open-but-not-ticked rows are buttons, so they work from the keyboard */
+.wr-tick { display: contents; }
+.wr-row.is-pick { cursor: pointer; transition: background .15s; }
+.wr-row.is-pick:hover { background: var(--surface); }
+.wr-row.is-ticked .wr-t { color: var(--text-2); }
+.wr-row .chk { cursor: pointer; }
+.wr-row .chk[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.wr-row .chk[aria-checked="true"] .ic { opacity: 1; transform: none; }
+
+/* ---- the Top 3 picker ---- */
+.wr-slots { list-style: none; padding: 0; margin: 0 0 30px; border-top: 1px solid var(--line-2); }
+.wr-slot { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  padding: 14px 0 14px 4px; min-height: 64px; border-bottom: 1px solid var(--line-2); }
+.wr-slot .wr-t { font-size: 16px; font-weight: 500; }
+.wr-slot.empty { color: var(--text-3); font-size: 15px; }
+.wr-rank { font-size: 24px; font-weight: 600; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.wr-slot:not(.empty) .wr-rank { color: var(--accent); }
+.wr-ctl { display: inline-flex; gap: 2px; }
+.wr-ctl .btn { height: 30px; width: 30px; padding: 0; justify-content: center; }
+.wr-ctl .btn[disabled] { opacity: .35; cursor: default; }
+.wr-ctl .up .ic { transform: rotate(-90deg); }
+.wr-ctl .down .ic { transform: rotate(90deg); }
+.wr-sub { font-size: 14px; font-weight: 600; color: var(--text-2); margin: 0 0 10px; }
+.wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) auto; }
+.wr-add[disabled] { opacity: .45; cursor: default; }
+.wr-add .ic { width: 14px; height: 14px; }
+.wr-find { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; margin: 0 0 12px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line-2); color: var(--text-3); }
+.wr-find:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.wr-find input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: none; }
+.wr-find input::placeholder { color: var(--text-3); }
+.wr-full { color: var(--text-2); font-size: 14px; margin: -18px 0 22px; }
+/* ---- the note ---- */
+.wr-note { width: 100%; min-height: 132px; resize: vertical; padding: 14px 16px; border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--line-2); color: var(--text); font: inherit; line-height: 1.55; }
+.wr-note::placeholder { color: var(--text-3); }
+.wr-note:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.wr-saved { color: var(--text-3); font-size: 13px; margin-top: 8px; min-height: 18px; }
+
+/* ---- footer and the day panel ---- */
+.wr-foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-top: 6px; }
+/* the Finish bar stays in reach however long the day's list is */
+.wr-foot.wr-sticky { position: sticky; bottom: 0; z-index: 5; margin: 0 -12px; padding: 14px 12px 16px; background: var(--bg);
+  border-top: 1px solid var(--line); }
+.wr-foot .btn.primary { height: 42px; padding: 0 20px; font-size: 15px; }
+.wr-foot .btn[disabled] { opacity: .6; cursor: progress; }
+.wr-after { color: var(--text-2); font-size: 15px; }
+.wr-after b { color: var(--text); font-weight: 600; }
+.wr-side .panel { position: sticky; top: 76px; }
+.wr-facts { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin-top: 12px; font-size: 14px; }
+.wr-facts dt { color: var(--text-3); }
+.wr-facts dd { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.wr-err { color: var(--bad); font-size: 14px; margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.wr-err[hidden] { display: none; }
+.wr-err .btn { color: var(--text); }
+
+/* ---- Today: gentle prompt, last night's note, inline picker ---- */
+.wr-nudge { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 10px 12px 10px 16px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line-2); font-size: 15px; color: var(--text-2); }
+.wr-nudge .ic.lead { color: var(--text-3); }
+.wr-nudge .grow { flex: 1; min-width: 0; }
+.wr-nudge .btn { flex: none; }
+.wr-lastnote { margin: 0 0 18px; padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.wr-lastnote-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.wr-lastnote-h h2 { font-size: 15px; font-weight: 600; }
+.wr-lastnote-h .btn { margin-left: auto; }
+.wr-lastnote p { color: var(--text-2); white-space: pre-wrap; max-width: 70ch; }
+.sec-h #wuChoose { margin-left: auto; }
+.sec-h #wuChoose + .drill { margin-left: 14px; }
+/* flat on purpose: the slots and lists inside are the only cards, so nothing is boxed twice */
+.wr-inline { margin: 0 0 22px; padding: 16px 0 4px; border-top: 1px solid var(--line-2); }
+.wr-inline h3 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+.wr-inline .wr-help { margin-bottom: 14px; }
+.wr-inline .wr-foot { padding-top: 14px; }
+.wr-endchip { margin-left: 2px; }
+
+@media (max-width: 1100px) {
+  .wr-grid { grid-template-columns: minmax(0, 1fr); }
+  .wr-side .panel { position: static; }
+}
+@media (max-width: 560px) {
+  .wr-row { padding: 12px 2px; column-gap: 10px; }
+  .wr-slot { grid-template-columns: 30px minmax(0, 1fr); }
+  .wr-slot .wr-ctl { grid-column: 2; justify-self: start; margin-top: 6px; gap: 10px; }
+  .wr-ctl .btn { height: 44px; width: 44px; }                       /* finger-sized, with room so Remove isn't next to Move */
+  .wr-add { height: 40px; padding: 0 16px; }
+  .wr-foot.wr-sticky { margin: 0 -8px; padding: 10px 8px 12px; }
+  .wr-foot.wr-sticky .wr-after { display: none; }                   /* on a phone the bar is just the button */
+  .wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  .wr-sugg .wr-add, .wr-results .wr-add { justify-self: start; }
+  .wr-nudge { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .wr-row.is-pick { transition: none; } }

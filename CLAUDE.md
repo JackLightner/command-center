@@ -1,0 +1,172 @@
+# Jack's daily dashboard
+
+Read PRODUCT.md first (users, loops, principles). This file is how the code is organized.
+
+## Architecture
+- `app/db.py` is the ONLY place that touches SQLite or holds business rules (Top 3 cap of 3,
+  completed_at stamping, weekday-aligned YoY = 364 days). Do not write SQL anywhere else.
+- `app/api.py` (Flask, 127.0.0.1:5000) and `app/mcp_server.py` (stdio MCP) are thin wrappers:
+  one route/tool per db.py function, no logic of their own. Add a feature by adding a db.py
+  function first, then expose it in both wrappers.
+- `app/schema.sql` is the schema (CREATE IF NOT EXISTS). Schema changes need a migration step
+  in `db.init_db()`; the DB at `data/dashboard.db` holds real data once Jack starts using it.
+- Front end: `mockups/board.html` is where Jack designs (still in flux). `build_web.py` copies it
+  to `web/index.html` (generated, gitignored) and adds `web/live.js` + `web/live.css`. Re-run it
+  (start.bat does) after any mockup change. Never edit `web/index.html` by hand.
+- `web/live.js` loads real data into the mockup's own globals (TASKS, TESTS, GROUPS, EVENTS,
+  GLANCE, WEEKLY...) and watches them: every 500 ms it diffs tracked fields against what the server
+  last confirmed and POST/PATCH/DELETEs only the differences (removals wait out the mockup's 7 s
+  Undo). It re-pulls every 20 s and on window focus, and never swaps data while you are editing.
+  The adapters (mkTask/taskBody, mkTest/testBody, buildGlance) are the only place mockup shapes
+  meet API shapes: if the mockup gains a field, add it there and to `FT`/`FS`.
+  `test_web.py` fails loudly if a redesign renames a global that live.js hooks.
+- Still sample data (labeled in the UI): Channels block on Today, Reporting, Loops, the metric
+  page splits. No UI yet to pick the Top 3 (Claude can via MCP).
+- Wrap-up and usage record (schema v6): `activity_log` is an append-only record of everything
+  (task/subtask/test created, completed, reopened, deleted; comments; Top 3 changes; syncs; wrap-ups;
+  rollovers) with the actor (`ui` = the page, `claude` = the MCP server, `system`). Every `_log(...)`
+  call sits inside the same transaction as the change it records. `sessions` holds when the app was
+  open and active (page pings once a minute while you are using it; a reload within 30 minutes
+  continues the session). `wrapups` has the note and `finished_at` (set the first time only).
+  `daily_plans` has kind `plan` (tomorrow's Top 3 chosen at wrap-up) and kind `snapshot` (who was in a
+  day's Top 3 when it closed; done/not done is derived from the tasks, so finishing at 6 pm counts).
+  `rollover()` runs once per day on first use: closes out the last used day, drops finished items
+  from the Top 3, applies the plan, otherwise unfinished Top 3 items carry over. Perfect Top 3 day =
+  done >= min(3, planned). `usage_stats()` computes everything from the record, so history never
+  changes. The wrap-up prompt time is the `wrapup_time` setting (default 17:00).
+- Tests can simulate other days: set `db.CLOCK` to a function returning a datetime (see test_wrapup.py).
+  Never call `datetime.now()` / `date.today()` in db.py; use `_nowdt()`.
+- `web/wrapup.js` + `wrapup.css` (injected by build_web.py after live.js): the Wrap up screen, the
+  shared Top 3 picker (inline, no modal), the gentle prompt, last night's note and "Choose your top 3"
+  on Today. live.js pings sessions and dispatches `live:ready` / `live:render` events it listens to.
+- The Friday update (live.js buildMail) lists every task finished that week grouped by loop, tests
+  running / started / closed, the wrap-up notes, KPI movement and priorities.
+- Schema v7: `tasks.position` / `tests.position` hold the manual order (drag to reorder); lists come back
+  in that order. `db.reorder_items(kind, project, ids)` orders one group (and moves any listed item in
+  from another group), `db.reorder_subtasks`, and `set_groups` orders the groups. The loop rule is no
+  longer a database CHECK (the app validates `LOOPS`, so adding a loop needs no upgrade); OL1 "Other" is
+  the catch-all loop and is left off the Loops reporting page. The channel list has "Other" too.
+  `init_db()` copies an existing database to `data/backups/` before any upgrade.
+- `web/reorder.js` + `reorder.css` (injected after wrapup.js): grips on task/subtask/test rows and group
+  headers, pointer + keyboard dragging in Project view (no sort/filter). It only rearranges TASKS / TESTS /
+  SUBS / GROUPS / TG; live.js (`orderNow` / `syncOrder`) notices and saves the new order.
+- Subtasks live in their own `subtasks` table (title, status, priority, owner, due_date, position;
+  comments allowed) and never appear in Top 3, counts, the weekly update or the calendar. Deleting
+  a task deletes its subtasks and their comments. UI ids are 'K<task>.s<id>'.
+- Ids: tasks 'K<id>', tests 'T-<id>', events 'E<id>' in the UI; new rows keep their local id for
+  the session. Owner is plain text on the server, initials in the UI.
+
+- Campaigns (schema v8, e.g. BFCM): a `campaigns` row (name, status Planning/Open/Closed, objective,
+  success_metric, target, why, start/end dates, `ready_by`, `workstreams` JSON list, notes, `close_note`,
+  `opened_at` stamped the first time only, `closed_at` cleared on reopen) plus a tag, nothing copied:
+  `tasks.campaign_id` / `tasks.workstream` and `calendar_items.campaign_id` (a calendar item with a campaign
+  is a key date / milestone). No loop, no tests, no sends. Status moves only through
+  `open_campaign` / `close_campaign(note)` / `reopen_campaign` (closing with open tasks is allowed, `health.open`
+  says how many). `get_campaign` / `list_campaigns` return a `health` summary (done/overdue/no owner/no date/
+  after ready_by/no revenue link, per-workstream progress, milestones, next milestone). A workstream a task names
+  is added to its campaign's list; leaving a campaign or moving to another clears the workstream; dropping a
+  workstream clears it on its tasks. Deleting a campaign untags its tasks and deletes its key dates and comments.
+  Comments allow entity_type `campaign` (the v8 migration rebuilds `comments`, CHECK can't be altered).
+  `get_calendar(campaign_id=)` returns just that campaign's band (kind `camp`), key dates and task dates.
+  Bootstrap, today, weekly facts and export all include campaigns.
+- `web/campaigns.js` + `campaigns.css` (injected last by build_web.py; classes all start `cmp-`): the Campaigns
+  page (Overview, Tasks, Notes). The Tasks tab IS the Projects board: campaigns.js moves the real Projects
+  toolbar/table (`#ptb`, `#ptable`, `#pboard`, `#pgantt`) into the tab and scopes it with `window.CMP_SCOPE`
+  (wrappers around visibleTasks / groupsFor / visCols / renderTable / renderToolbar / addTask / cpBody /
+  renderGantt; groups are the campaign's workstreams by default), then moves it all back and restores Projects'
+  own filters when you leave. Keep those mockup function and element names stable (test_web.py checks them).
+  Dragging uses reorder.js unchanged: in the campaign view it asks `window.RD_WS` (from campaigns.js) which workstream a task
+  is in and saves a new workstream order on the campaign; "No workstream" is fixed last and renaming it turns it into a real one.
+  Overview is the at-a-glance page: progress split by status, in progress now,
+  needs a look, workstreams, and a timeline of the window, key dates and every dated task) and a campaign tag on task rows / Today's Top 3 / a Today strip.
+  Tasks live in the board's TASKS global with `cid` / `ws` (tracked in live.js `FT`, so edits save like any
+  task field); campaign details, key dates and notes go straight to the API, then `settle()` + `pull(true)`.
+  The Friday update has a Campaigns section (`buildMail`).
+
+- Attached links (schema v9): `attachments` (entity_type task/subtask/test/campaign, `kind` = 'link', title, url, note,
+  created_at; no CHECKs so file uploads can be added later without a rebuild). `db.add_attachment` accepts http(s) only
+  (a bare address gets https://; `javascript:`, `data:`, `file:` are refused) and defaults the title to the site name.
+  Logged as `attachment_added` / `attachment_removed`; deleting the task / subtask / test / campaign deletes its links.
+  Tasks carry `attachment_count`; bootstrap has `attachments` grouped like comments; export includes the table. API
+  `/api/<entity>s/<id>/attachments` + `DELETE /api/attachments/<id>`; MCP `add_attachment` / `list_attachments` /
+  `delete_attachment`. UI: a Links section at the top of the comment drawer (mockup `renderThread` / `postLink`, items in
+  `x.at`) and a link count on the row's comment cell. live.js `mkAt` / `withAts` / `syncAttachments`: new links save
+  at once, removals wait out the 7 s Undo like row deletes. The Friday update lists a finished task's / closed test's links after its line
+  (`week_facts` adds `attachments` to `completed_tasks` and `closed_tests`; live.js `mailLinks`). Not built yet: file uploads.
+- Completion moment (mockup, all project boards): `P.hideDone` (default true, Filter popover "Hide completed", saved per
+  campaign board in campaigns.js `pstate`) drops Completed tasks from `visibleTasks()`. Marking a task Completed in `setStatus`
+  puts it in `LINGER` for `FW_HOLD`+`FW_LEAVE` ms (warm tint, `FW` canvas sparks anchored on the status pill / card, then
+  fade and fold, `settleLinger` re-renders). `CELEBRATED` = first completion this session only; subtasks fold quietly.
+  Group counters (`cntHTML`) count OPEN tasks from `scopeTasks()` (RAW, ignores filters); zero shows a check. Reduced motion skips sparks.
+- AI search report (`#reporting/ai`; the mockup's `aiBodyHTML` / `aiDraw` / `aiModel`): outcome overlay chart
+  (AI referral sessions, trial starts, paid signups, trial-start rate, every line indexed to the first week = 100),
+  proxy signals (crawler activity, GSC AI impressions, Bing AI citations), blended GSC + Bing pages table, crawler by bot,
+  and a predictiveness matrix of small scatter plots. Bing only exports citations (not impressions/clicks) and the GSC AI
+  report starts 2026-05-18, so both are short histories; verdicts say "Not enough data" under 8 weeks of change.
+  `db.ai_predictiveness()` (API `/api/ai/predictiveness`, MCP `get_ai_predictiveness`) is the single source of the
+  statistics: Pearson r of week-over-week % changes on complete Mon-Sun weeks, best lead of 0-3 weeks, direction
+  agreement, verdict (tracks needs r >= 0.5 and t >= 2.5; < 8 weeks = not_enough; < 20 = early read). The mockup has
+  a JS port (`aiCompute`) used only for its labeled sample data; keep the two in step. New KPI keys:
+  `ai_referral_sessions`, `ai_key_events` (the chart and matrix use these two; `ai_trial_starts`, `ai_paid_signups`,
+  `ai_trial_rate` are defined but no longer shown). `db.ai_revenue_link()` (`/api/ai/revenue-link`, MCP `get_ai_revenue_link`)
+  relates AI sessions to overall revenue (`sales_usd`), revenue 0-3 weeks later, with `usd_per_10pct`; JS port `aiRevLink`. Breakdown col type `intn`
+  = blank allowed, shown as a dash (a page one source never reported is not zero). live.js `setAi()` sets
+  `window.AI_LIVE` / `AI_PAGES` / `AI_BOTS` once there are 2+ weeks of AI sessions; until then the page shows sample.
+
+- People and owners (schema v10): `people` (name, initials, role, `active`) is the list owners are picked from and
+  `task_owners` (entity_type task/subtask/test, entity_id, person_id, `position`) assigns one or more people to a
+  row; position 0 is the primary owner. The old `owner` text column stays and mirrors the primary owner's name
+  (so `no_owner`, older callers and exports keep working): never write it directly. Tasks, subtasks and tests
+  return `owners: [{id, name, initials, active}]` (via an `owners_json` subselect in TASK_SELECT / SUBTASK_SELECT /
+  TEST_SELECT; a raw `SELECT *` that goes through `_task_out` / `_test_out` must use `TASK_STAR` / `TEST_STAR`).
+  Writes take `owners=[ids or names]` (a new name creates a person, an archived name restores one) or the old
+  single `owner` string (replaces the owner set). Removing someone is archive by default (`archive_person`, they
+  stay on old work, greyed, and leave the pickers); `delete_person` is refused while they own anything unless
+  `unassign=True`. Filters (`list_tasks` / `list_tests` `owner=`) match ANY owner by name or person id. Changes are
+  logged as `owner_added` / `owner_removed` / `person_added|renamed|archived|restored|deleted`. API `/api/people`
+  (+ `/archive`, `/restore`, `DELETE ?unassign=1`) and `PUT /api/<task|subtask|test>s/<id>/owners`; MCP
+  `list_people`, `add_person`, `update_person`, `archive_person`, `restore_person`, `delete_person`, `set_owners`.
+  `get_bootstrap` and export include `people` / `task_owners`. UI: the mockup keeps `PEOPLE = [initials, "Name (Role)", id]`
+  (+ `PEOPLE_OFF` for archived) and per row `x.owns` (initials, first = primary) with `x.own` mirroring the primary;
+  always change owners with `setOwns(x, list)` and read them with `ownsOf(x)`. The Owner cell shows stacked avatars
+  (`avatars(x)`), the picker is multi-select with "Add a person" and "Manage people" (`openPeople`), filters match any
+  owner and Group by Owner lists a task under each of its owners. live.js tracks `owns` (sends person ids), loads
+  `PEOPLE` from the bootstrap (`setPeople`) and exposes `window.livePeople` for the people dialog.
+
+## Data model (schema version 2)
+- Tasks carry several `channels` (JSON list), `priority`, `owner`, `project`, `start_date`/`due_date`,
+  free-text `est`, a one-line `comment`, and `top3_rank` (1-3, unique). Blank `revenue_note` = no
+  revenue link (shown as a gap). Completing a task clears its rank.
+- Tests: Planned, Running, Won, Lost, Inconclusive (Won/Lost/Inconclusive = closed).
+- KPIs: `kpi_defs.agg` is sum | avg | last | ratio. Ratios (trial_to_paid, organic_ctr) are
+  computed from two stored series and never written. Comparisons: yoy (364 days), sem (uses the
+  `semester_start` / `prior_semester_start` settings), prev. Periods: yesterday, 7d, 28d, mtd, sem.
+- Reporting tables live in `breakdown_tables` / `breakdown_rows` (define, then replace per date).
+- Calendar: tests and projects appear automatically from their own dates; `calendar_items` holds
+  manual one-offs. `schedule_events` is the timed meeting list for a single day.
+- Schema changes: bump `SCHEMA_VERSION`, add a `_migrate_vN_to_vM` in db.py, and a test like
+  `test_migration.py`. Back up first (`db.backup()`).
+
+## Conventions
+- KPIs are long format (`kpi_snapshots`: metric_key, date, value). New metric = row in
+  `kpi_defs`, never a new column. `upsert_kpis` rejects unknown keys on purpose.
+- MCP tools returning a list send one content block per item; tests use `items()` for those.
+- Never invent KPI numbers; targets stay NULL until Jack sets them. Mockup data is synthetic
+  and must be labeled.
+- Never print to stdout in `mcp_server.py` (it is the protocol channel).
+- Credentials are never stored in this repo. Source data arrives via Claude's MCPs
+  (see docs/daily-sync.md), CSV import, or manual entry.
+- Git (local only, branch `main`, no remote). `data/`, `logs/` and the generated `web/index.html` are
+  ignored: the database is never committed. `core.autocrlf=false` because files mix LF and CRLF; leave
+  line endings as they are. Commit after each finished change (run `test.bat` first) so any edit can be
+  rolled back.
+
+## Commands (Windows, Python 3.13 per-user)
+- Run app: `start.bat` (seeds, rebuilds web/index.html, serves http://127.0.0.1:5000).
+  `start-hidden.bat` runs the same server with no window (opens the browser; `stop.bat` stops it). Its
+  log is `logs/server.log` (previous run: `server.old.log`), startup + errors only (`DASHBOARD_QUIET=1`).
+  Run all tests: `test.bat` (db, migration, wrapup, api, mcp, web; all use throwaway DBs).
+- To try the UI without touching real data: set `DASHBOARD_DB` to a scratch file and `PORT` to
+  another port before `python app/api.py`. Never test edits against `data/dashboard.db`.
+- Python: `C:\Users\Jack.Lightner\AppData\Local\Programs\Python\Python313\python.exe`
+- Deps: `pip install --user flask "mcp<2"` (mcp 2.x renamed the server API; stay on 1.x).

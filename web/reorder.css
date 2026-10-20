@@ -1,0 +1,31 @@
+/* Drag-to-reorder: the grip, the lifted row, and the insertion line. Uses the mockup's own tokens. */
+
+.rd-grip { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); width: 12px; height: 24px; padding: 0; border: 0;
+  border-radius: 5px; background: none; color: var(--text-3); display: grid; place-items: center; cursor: grab; opacity: 0;
+  touch-action: none; transition: opacity .12s, color .12s, background .12s; }
+.rd-grip svg { width: 8px; height: 14px; fill: currentColor; pointer-events: none; }
+.rd-grip:hover { color: var(--text); background: rgba(250, 246, 236, .08); }
+.rd-grip:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+.mrow:hover > div:first-child > .rd-grip, .mg-bar:hover > .rd-grip, .rd-grip:active { opacity: 1; }
+.rd-on .mrow > div:first-child { position: relative; }
+.rd-on .mrow[draggable="true"] { cursor: auto; }
+.mrow.sub .rd-grip { left: 44px; }
+
+/* the project / test group header: the grip sits inline before the chevron */
+.mg-bar > .rd-grip { position: static; transform: none; width: 18px; height: 28px; flex: none; margin-right: -2px; }
+
+/* the lifted copy that follows the pointer */
+.rd-ghost { position: fixed; z-index: 1000; pointer-events: none; display: grid; align-items: center; overflow: hidden;
+  background: var(--surface-2); color: var(--text-2); font-size: 15px; border-radius: 8px; opacity: .97;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .35); will-change: transform; }
+.rd-ghost > div { padding: 8px 12px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rd-ghost.rd-bar { display: flex; gap: 8px; padding: 6px 12px; margin: 0; color: var(--text); }
+.rd-line { position: fixed; z-index: 999; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.rd-line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.rd-src { opacity: .35; }
+body.rd-dragging, body.rd-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+.rd-hint { margin: 0 0 12px; color: var(--text-3); font-size: 14px; }
+
+@media (hover: none) { .rd-grip { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .rd-grip { transition: none; } }

@@ -1,0 +1,37 @@
+/* Added by build_web.py on top of the mockup's own styles. */
+
+/* hold the page back until the first real data arrives, so sample data never flashes */
+body.live-loading .app { visibility: hidden; }
+#live-splash {
+  position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+  font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #a8a49c; background: #1f1e1c; z-index: 9999;
+}
+body.live-loading #live-splash { display: flex; }
+
+/* server unreachable: never let anyone edit sample data thinking it is saved */
+#live-fatal {
+  position: fixed; inset: 0; display: none; flex-direction: column; gap: 14px; align-items: center; justify-content: center;
+  background: #1f1e1c; color: #e8e6e1; z-index: 10000; text-align: center; padding: 24px;
+  font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+#live-fatal.show { display: flex; }
+#live-fatal b { font: 400 24px/1.2 Georgia, serif; }
+#live-fatal p { max-width: 46ch; color: #a8a49c; margin: 0; }
+#live-fatal button { background: #d97757; color: #1f1e1c; border: 0; border-radius: 8px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+
+/* connection dropped after load: edits are queued, say so */
+#live-offline {
+  position: fixed; left: 50%; top: 12px; transform: translateX(-50%); display: none; z-index: 9000;
+  background: #3a2a24; color: #f0c9b8; border: 1px solid #d97757; border-radius: 10px; padding: 8px 14px;
+  font: 14px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+#live-offline.show { display: block; }
+
+/* a quiet note on the parts that are still sample data */
+.live-banner {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 18px; padding: 9px 14px; border-radius: 10px;
+  background: var(--surface, #272623); border: 1px dashed var(--line-2, #4a4943); color: var(--text-3, #a8a49c); font-size: 14px;
+}
+.live-banner b { color: var(--text-2, #cfccc4); font-weight: 600; }
+.live-empty { color: var(--text-3, #a8a49c); padding: 14px 4px; font-size: 15px; }
+.live-note { color: var(--text-3, #a8a49c); font-size: 13px; margin-top: 8px; }

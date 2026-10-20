@@ -1,0 +1,3027 @@
+"""Single data layer for the dashboard.
+
+Both the Flask API and the MCP server call these functions, so business rules
+(Top 3 ranking, completed_at stamping, KPI comparisons) live in exactly one place.
+"""
+import contextvars
+import csv
+import io
+import json
+import os
+import re
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
+SCHEMA_PATH = os.path.join(HERE, "schema.sql")
+SCHEMA_VERSION = 10
+def _owners_sql(kind, table):
+    """Subselect: the row's owners as a JSON list, primary owner first."""
+    return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
+            "'initials', q.initials, 'active', q.active)), '[]') FROM "
+            "(SELECT p.id, p.name, p.initials, p.active FROM task_owners o JOIN people p ON p.id=o.person_id "
+            f"WHERE o.entity_type='{kind}' AND o.entity_id={table}.id ORDER BY o.position) q) AS owners_json")
+
+
+TASK_SELECT = ("SELECT tasks.*, (SELECT COUNT(*) FROM comments WHERE entity_type='task' "
+               "AND entity_id=tasks.id) AS comment_count, "
+               "(SELECT COUNT(*) FROM attachments WHERE entity_type='task' "
+               "AND entity_id=tasks.id) AS attachment_count, "
+               "(SELECT COUNT(*) FROM subtasks WHERE task_id=tasks.id) AS subtask_count, "
+               "(SELECT COUNT(*) FROM subtasks WHERE task_id=tasks.id AND status='Completed') AS subtasks_done, "
+               + _owners_sql("task", "tasks") + " FROM tasks")
+TEST_SELECT = ("SELECT tests.*, (SELECT COUNT(*) FROM comments WHERE entity_type='test' "
+               "AND entity_id=tests.id) AS comment_count, " + _owners_sql("test", "tests") + " FROM tests")
+SUBTASK_SELECT = ("SELECT subtasks.*, (SELECT COUNT(*) FROM comments WHERE entity_type='subtask' "
+                  "AND entity_id=subtasks.id) AS comment_count, " + _owners_sql("subtask", "subtasks")
+                  + " FROM subtasks")
+TASK_STAR = "SELECT tasks.*, " + _owners_sql("task", "tasks") + " FROM tasks"
+TEST_STAR = "SELECT tests.*, " + _owners_sql("test", "tests") + " FROM tests"
+COMMENT_TYPES = ("task", "test", "subtask", "campaign")
+COMMENT_TABLES = {"task": "tasks", "test": "tests", "subtask": "subtasks", "campaign": "campaigns"}
+CAMPAIGN_STATUSES = ("Planning", "Open", "Closed")
+CAMPAIGN_FIELDS = ("name", "objective", "success_metric", "target", "why", "start_date", "end_date",
+                   "ready_by", "workstreams", "notes", "close_note")
+TEXT_CAMPAIGN = ("objective", "success_metric", "target", "why", "notes", "close_note")
+SUB_FIELDS = ("title", "status", "priority", "due_date")
+
+STATUSES = ("Planned", "In progress", "Review", "Engineering review", "Completed")
+PRIORITIES = ("High", "Medium", "Low")
+LOOPS = ("GL1", "GL2", "GL3", "GL4", "DL1", "OL1")   # OL1 = Other: a catch-all outside the growth loops
+CHANNELS = ("SEO", "AI search", "Lifecycle", "CRO", "Campaigns", "Other")
+TEST_STATUSES = ("Planned", "Running", "Won", "Lost", "Inconclusive")
+TEST_OPEN = ("Planned", "Running")
+TEST_CLOSED = ("Won", "Lost", "Inconclusive")
+SOURCES = ("claude_sync", "csv", "manual")
+GROUPS = ("Owned", "Earned")
+AGGS = ("sum", "avg", "last", "ratio")
+FMTS = ("int", "k", "pct", "usd", "score")
+PANELS = ("organic", "ai", "klaviyo")
+PERIODS = ("yesterday", "7d", "28d", "mtd", "sem")
+COMPARES = ("yoy", "sem", "prev")
+CAL_KINDS = ("event", "proj", "test")
+COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
+SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover")
+DEFAULT_WRAPUP_TIME = "17:00"
+TOP3_MAX = 3
+AUTO_RANK = "auto"   # internal marker: "put this task in the first free Top 3 slot"
+
+TASK_FIELDS = ("title", "status", "loop", "channels", "project", "priority",
+               "start_date", "end_date", "due_date", "est", "top3_rank", "revenue_linked",
+               "revenue_note", "comment", "notes", "campaign_id", "workstream")
+GROUP_KINDS = ("task", "test")
+TEST_FIELDS = ("title", "hypothesis", "informing_data", "status", "loop", "channels", "project",
+               "primary_metric", "design", "start_date", "end_date", "result",
+               "result_note", "next_step", "writeup")
+TEXT_TASK = ("project", "est", "revenue_note", "comment", "notes", "workstream")
+TEXT_TEST = ("hypothesis", "informing_data", "project", "primary_metric", "design",
+             "result", "result_note", "next_step")
+
+
+class DashboardError(ValueError):
+    """Invalid input; the API maps it to 400, MCP returns it as a tool error."""
+
+
+# ------------------------------------------------------------ connection / setup
+
+def connect():
+    path = os.path.abspath(DB_PATH)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL")   # Flask + MCP processes share the file
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+@contextmanager
+def tx():
+    conn = connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _read_schema():
+    with open(SCHEMA_PATH, encoding="utf-8") as f:
+        return f.read()
+
+
+def init_db():
+    """Create or upgrade the database. Safe to call on every start."""
+    conn = connect()
+    try:
+        ver = conn.execute("PRAGMA user_version").fetchone()[0]
+        if ver >= SCHEMA_VERSION:
+            return
+        has_tasks = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone()
+        if has_tasks:
+            backup()                                    # an existing database is copied before any upgrade
+        if has_tasks and ver < 2:
+            _migrate_v1_to_v2(conn)
+        else:
+            conn.executescript(_read_schema())
+            _add_missing_columns(conn)
+        _migrate_v6_to_v7(conn)
+        _migrate_v7_to_v8(conn)
+        _migrate_v8_to_v9(conn)
+        _migrate_v9_to_v10(conn)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _add_missing_columns(conn):
+    """Columns added after version 2 (CREATE TABLE IF NOT EXISTS won't add them to old tables)."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+    if "end_date" not in have:
+        conn.execute("ALTER TABLE tasks ADD COLUMN end_date TEXT")
+    if "revenue_linked" not in have:
+        conn.execute("ALTER TABLE tasks ADD COLUMN revenue_linked INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE tasks SET revenue_linked=1 "
+                     "WHERE revenue_note IS NOT NULL AND TRIM(revenue_note)!=''")
+    # version 5: comments may now belong to subtasks; SQLite can't alter a CHECK, so rebuild the table
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='comments'").fetchone()
+    if row and "subtask" not in row[0]:
+        conn.executescript("DROP INDEX IF EXISTS idx_comments_entity;"
+                           "ALTER TABLE comments RENAME TO comments_old;")
+        conn.executescript(_read_schema())               # recreates comments with the new rule
+        conn.execute("INSERT INTO comments (id,entity_type,entity_id,author,body,created_at) "
+                     "SELECT id,entity_type,entity_id,author,body,created_at FROM comments_old")
+        conn.execute("DROP TABLE comments_old")
+
+
+def _table_ddl(table):
+    """The CREATE TABLE statement for `table` as written in schema.sql."""
+    m = re.search(r"CREATE TABLE IF NOT EXISTS " + table + r" \(.*?\n\);", _read_schema(), re.S)
+    return m.group(0)
+
+
+def _migrate_v6_to_v7(conn):
+    """v7: loops are no longer limited by a database rule (so OL1 'Other' works, and any later loop
+    needs no upgrade), and tasks/tests get a `position` for drag-to-reorder. SQLite can't loosen a
+    rule in place, so each table is rebuilt: copy every row across, then swap. Existing rows keep their
+    ids and every field; positions start from the order you were already seeing."""
+    order = {"tasks": "top3_rank IS NULL, top3_rank, due_date IS NULL, due_date, id",
+             "tests": "closed_at IS NOT NULL, opened_at DESC, id DESC"}
+    todo = []
+    for t in ("tasks", "tests", "kpi_defs", "calendar_items"):
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()
+        if not row:
+            continue
+        cols = [r[1] for r in conn.execute(f"PRAGMA table_info({t})")]
+        if "loop IN (" in row[0] or (t in order and "position" not in cols):
+            todo.append(t)
+    if not todo:
+        return
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")           # must be set outside a transaction
+    try:
+        conn.execute("BEGIN")
+        for t in todo:
+            old_cols = [r[1] for r in conn.execute(f"PRAGMA table_info({t})")]
+            seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name=?", (t,)).fetchone()
+            conn.execute(f"DROP TABLE IF EXISTS {t}_new")
+            conn.execute(_table_ddl(t).replace(f"EXISTS {t} (", f"EXISTS {t}_new (", 1))
+            new_cols = [r[1] for r in conn.execute(f"PRAGMA table_info({t}_new)")]
+            common = ", ".join(c for c in new_cols if c in old_cols)
+            conn.execute(f"INSERT INTO {t}_new ({common}) SELECT {common} FROM {t}")
+            conn.execute(f"DROP TABLE {t}")
+            conn.execute(f"ALTER TABLE {t}_new RENAME TO {t}")
+            if seq:
+                conn.execute("UPDATE sqlite_sequence SET seq=MAX(seq, ?) WHERE name=?", (seq[0], t))
+            if t in order:
+                for pos, (rid,) in enumerate(conn.execute(f"SELECT id FROM {t} ORDER BY {order[t]}").fetchall()):
+                    conn.execute(f"UPDATE {t} SET position=? WHERE id=?", (pos, rid))
+        bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise DashboardError("upgrade stopped: a link between tables would break; nothing was changed")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(_read_schema())                  # recreates the indexes the rebuild dropped
+
+
+def _migrate_v7_to_v8(conn):
+    """v8: campaigns. Adds the `campaigns` table (from schema.sql), `campaign_id` / `workstream` on tasks
+    and `campaign_id` on calendar_items, and lets comments belong to a campaign. SQLite can't change a
+    CHECK in place, so comments is rebuilt: every row is copied across with its id and date."""
+    conn.executescript(_read_schema())                  # creates `campaigns` on an older database
+    for table, cols in (("tasks", ("campaign_id INTEGER", "workstream TEXT")),
+                        ("calendar_items", ("campaign_id INTEGER",))):
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for col in cols:
+            if col.split()[0] not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_campaign ON tasks(campaign_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cal_campaign ON calendar_items(campaign_id)")
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='comments'").fetchone()
+    if row and "'campaign'" not in row[0]:
+        conn.commit()
+        try:
+            conn.execute("BEGIN")
+            conn.execute("DROP INDEX IF EXISTS idx_comments_entity")
+            conn.execute("ALTER TABLE comments RENAME TO comments_old")
+            conn.execute(_table_ddl("comments"))
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_comments_entity ON comments(entity_type, entity_id)")
+            conn.execute("INSERT INTO comments (id,entity_type,entity_id,author,body,created_at) "
+                         "SELECT id,entity_type,entity_id,author,body,created_at FROM comments_old")
+            conn.execute("DROP TABLE comments_old")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+
+def _migrate_v8_to_v9(conn):
+    """v9: links attached to tasks, subtasks, tests and campaigns. Only adds the `attachments` table
+    (from schema.sql); nothing existing is touched."""
+    conn.executescript(_read_schema())
+
+
+def _migrate_v9_to_v10(conn):
+    """v10: people and multiple owners. Creates `people` / `task_owners` (from schema.sql), then turns every
+    distinct existing owner text into a person and links each task, subtask and test to them. Names are
+    matched ignoring case and spaces, and a trailing role such as "Priya (Design)" becomes the name plus a
+    role. The old `owner` column is left as it is (it mirrors the primary owner from now on). Safe to re-run."""
+    conn.executescript(_read_schema())
+    if conn.execute("SELECT 1 FROM people LIMIT 1").fetchone():
+        return
+    by_name = {}
+    for kind, table in (("task", "tasks"), ("subtask", "subtasks"), ("test", "tests")):
+        for rid, raw in conn.execute(f"SELECT id, owner FROM {table} WHERE owner IS NOT NULL AND TRIM(owner)!='' "
+                                     "ORDER BY id").fetchall():
+            name, role = _split_person(raw)
+            key = name.lower()
+            if key not in by_name:
+                ini = _free_initials(conn, name)
+                cur = conn.execute("INSERT INTO people (name, initials, role) VALUES (?,?,?)", (name, ini, role))
+                by_name[key] = cur.lastrowid
+            elif role:
+                conn.execute("UPDATE people SET role=COALESCE(role, ?) WHERE id=?", (role, by_name[key]))
+            conn.execute("INSERT OR IGNORE INTO task_owners (entity_type, entity_id, person_id, position) "
+                         "VALUES (?,?,?,0)", (kind, rid, by_name[key]))
+            canon = conn.execute("SELECT name FROM people WHERE id=?", (by_name[key],)).fetchone()[0]
+            conn.execute(f"UPDATE {table} SET owner=? WHERE id=?", (canon, rid))
+
+
+def _split_person(raw):
+    m = re.match(r"^\s*(.*?)\s*\((.*)\)\s*$", str(raw))
+    if m and m.group(1):
+        return m.group(1).strip(), m.group(2).strip() or None
+    return " ".join(str(raw).split()), None
+
+
+def _free_initials(conn, name, exclude=None):
+    """Shortest upper-case prefix of the name that no one else uses (J, then Ja, ...)."""
+    taken = {r[0].lower() for r in conn.execute("SELECT initials FROM people WHERE id IS NOT ?", (exclude,))}
+    base = re.sub(r"[^A-Za-z0-9]", "", name) or "X"
+    for n in range(1, len(base) + 1):
+        cand = base[:n].upper()
+        if cand.lower() not in taken:
+            return cand
+    n = 2
+    while f"{base.upper()}{n}".lower() in taken:
+        n += 1
+    return f"{base.upper()}{n}"
+
+
+def _migrate_v1_to_v2(conn):
+    """v1 -> v2: channel -> channels list, is_top3 -> top3_rank, est_minutes -> est text,
+    test statuses to Won/Lost/Inconclusive, plus the new tables and columns."""
+    conn.executescript("""
+        DROP INDEX IF EXISTS idx_tasks_status;
+        DROP INDEX IF EXISTS idx_tasks_loop;
+        ALTER TABLE tasks RENAME TO tasks_v1;
+        ALTER TABLE tests RENAME TO tests_v1;
+    """)
+    have = {r[1] for r in conn.execute("PRAGMA table_info(kpi_defs)")}
+    for name, ddl in (("agg", "TEXT NOT NULL DEFAULT 'sum'"), ("numerator_key", "TEXT"),
+                      ("denominator_key", "TEXT"), ("fmt", "TEXT NOT NULL DEFAULT 'int'"),
+                      ("panel", "TEXT"), ("headline", "INTEGER NOT NULL DEFAULT 0")):
+        if name not in have:
+            conn.execute(f"ALTER TABLE kpi_defs ADD COLUMN {name} {ddl}")
+    have = {r[1] for r in conn.execute("PRAGMA table_info(weekly_updates)")}
+    if "options" not in have:
+        conn.execute("ALTER TABLE weekly_updates ADD COLUMN options TEXT")
+    conn.executescript(_read_schema())      # creates the new tasks/tests and new tables
+
+    rank = 0
+    for r in conn.execute("SELECT * FROM tasks_v1 ORDER BY id").fetchall():
+        r = dict(r)
+        is_rank = None
+        if r["is_top3"] and r["status"] != "Completed" and rank < TOP3_MAX:
+            rank += 1
+            is_rank = rank
+        conn.execute(
+            """INSERT INTO tasks (id,title,status,loop,channels,est,due_date,top3_rank,revenue_linked,
+               revenue_note,notes,created_at,updated_at,completed_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (r["id"], r["title"], r["status"], r["loop"],
+             json.dumps([r["channel"]] if r["channel"] else []),
+             f"{r['est_minutes']}m" if r["est_minutes"] else None, r["due_date"], is_rank,
+             1 if (r["revenue_note"] or "").strip() else 0,
+             r["revenue_note"], r["notes"], r["created_at"], r["updated_at"], r["completed_at"]))
+    status_map = {"Planned": "Planned", "Running": "Running",
+                  "Concluded": "Inconclusive", "Abandoned": "Inconclusive"}
+    for r in conn.execute("SELECT * FROM tests_v1 ORDER BY id").fetchall():
+        r = dict(r)
+        conn.execute(
+            """INSERT INTO tests (id,title,hypothesis,informing_data,status,loop,channels,result,
+               opened_at,closed_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (r["id"], r["title"], r["hypothesis"], r["informing_data"],
+             status_map.get(r["status"], "Planned"), r["loop"],
+             json.dumps([r["channel"]] if r["channel"] else []), r["result"],
+             r["opened_at"], r["closed_at"], r["updated_at"]))
+    conn.executescript("DROP TABLE tasks_v1; DROP TABLE tests_v1;")
+
+
+# ---------------------------------------------------------------------- helpers
+
+def _rows(cur, fn=None):
+    out = [dict(r) for r in cur.fetchall()]
+    return [fn(r) for r in out] if fn else out
+
+
+def _one(cur, fn=None):
+    r = cur.fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    return fn(d) if fn else d
+
+
+CLOCK = datetime.now        # tests replace this to simulate other days and times
+
+
+def _nowdt():
+    return CLOCK()
+
+
+def _now():
+    return _nowdt().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _today():
+    return _nowdt().date().isoformat()
+
+
+# Who made a change: 'ui' (the page), 'claude' (the MCP server), or 'system'. The API sets it per
+# request and the MCP server sets it once at start-up; it is recorded in the activity log.
+_ACTOR = contextvars.ContextVar("actor", default=None)
+DEFAULT_ACTOR = "system"
+
+
+def set_actor(name):
+    """Tag changes made in the current request/thread (the API uses this per request)."""
+    _ACTOR.set(name)
+
+
+def set_default_actor(name):
+    """Tag every change made by this process (the MCP server sets this to 'claude')."""
+    global DEFAULT_ACTOR
+    DEFAULT_ACTOR = name
+
+
+def _log(c, kind, entity_type=None, entity_id=None, title=None, **detail):
+    """Append one row to the activity log, inside the caller's transaction."""
+    now = _now()
+    c.execute("INSERT INTO activity_log (at,day,kind,entity_type,entity_id,title,actor,detail) "
+              "VALUES (?,?,?,?,?,?,?,?)",
+              (now, now[:10], kind, entity_type, entity_id, title, _ACTOR.get() or DEFAULT_ACTOR,
+               json.dumps(detail) if detail else None))
+
+
+def _d(s):
+    return datetime.strptime(s, "%Y-%m-%d").date()
+
+
+def _check(value, allowed, name, nullable=True):
+    if value is None or value == "":
+        if nullable:
+            return None
+        raise DashboardError(f"{name} is required")
+    if value not in allowed:
+        raise DashboardError(f"invalid {name} '{value}'; allowed: {', '.join(allowed)}")
+    return value
+
+
+def _check_date(value, name="date"):
+    if value in (None, ""):
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        raise DashboardError(f"{name} must be YYYY-MM-DD, got '{value}'")
+    return value
+
+
+def _jlist(v):
+    if v is None or v == "":
+        return []
+    if isinstance(v, str):
+        s = v.strip()
+        if s.startswith("["):
+            try:
+                return list(json.loads(s))
+            except ValueError:
+                raise DashboardError(f"bad list: {v!r}")
+        return [p.strip() for p in s.split(",") if p.strip()]
+    try:
+        return list(v)
+    except TypeError:
+        raise DashboardError(f"expected a list, got {v!r}")
+
+
+def _channels(v):
+    out = []
+    for ch in _jlist(v):
+        _check(ch, CHANNELS, "channel")
+        if ch not in out:
+            out.append(ch)
+    return out
+
+
+def _text(v):
+    if v is None:
+        return None
+    s = str(v).strip()
+    return s or None
+
+
+# ----------------------------------------------------------------------- people / owners
+
+OWNER_KINDS = ("task", "subtask", "test")
+OWNER_TABLES = {"task": "tasks", "subtask": "subtasks", "test": "tests"}
+
+
+def _person_out(r):
+    r["active"] = bool(r["active"])
+    return r
+
+
+def _person_select():
+    return ("SELECT people.*, (SELECT COUNT(*) FROM task_owners WHERE person_id=people.id) AS assigned "
+            "FROM people")
+
+
+def list_people(include_archived=False):
+    q = _person_select() + ("" if include_archived else " WHERE active=1") + " ORDER BY LOWER(name)"
+    with tx() as c:
+        return _rows(c.execute(q), _person_out)
+
+
+def get_person(person_id):
+    with tx() as c:
+        return _one(c.execute(_person_select() + " WHERE id=?", (person_id,)), _person_out)
+
+
+def add_person(name, initials=None, role=None):
+    """Add someone to the owner list. A name that was archived is brought back instead of duplicated."""
+    name = _text(name)
+    if not name:
+        raise DashboardError("name is required")
+    name = " ".join(name.split())
+    with tx() as c:
+        have = c.execute("SELECT id, active FROM people WHERE LOWER(name)=?", (name.lower(),)).fetchone()
+        if have:
+            if not have[1]:
+                c.execute("UPDATE people SET active=1 WHERE id=?", (have[0],))
+                _log(c, "person_restored", "person", have[0], name)
+            return _one(c.execute(_person_select() + " WHERE id=?", (have[0],)), _person_out)
+        ini = _text(initials)
+        if ini:
+            if c.execute("SELECT 1 FROM people WHERE LOWER(initials)=?", (ini.lower(),)).fetchone():
+                raise DashboardError(f"initials '{ini}' are already used")
+        else:
+            ini = _free_initials(c, name)
+        cur = c.execute("INSERT INTO people (name, initials, role) VALUES (?,?,?)", (name, ini, _text(role)))
+        _log(c, "person_added", "person", cur.lastrowid, name)
+        return _one(c.execute(_person_select() + " WHERE id=?", (cur.lastrowid,)), _person_out)
+
+
+def update_person(person_id, name=None, initials=None, role=None):
+    """Rename someone or change their initials / role. A new name is copied to the text owner column of
+    every row they are the primary owner of, so older readers stay in step."""
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM people WHERE id=?", (person_id,)))
+        if not row:
+            raise DashboardError(f"person {person_id} not found")
+        sets = {}
+        if name is not None:
+            n = " ".join((_text(name) or "").split())
+            if not n:
+                raise DashboardError("name is required")
+            if c.execute("SELECT 1 FROM people WHERE LOWER(name)=? AND id!=?", (n.lower(), person_id)).fetchone():
+                raise DashboardError(f"'{n}' is already on the list")
+            sets["name"] = n
+        if initials is not None:
+            i = _text(initials)
+            if not i:
+                raise DashboardError("initials are required")
+            if c.execute("SELECT 1 FROM people WHERE LOWER(initials)=? AND id!=?", (i.lower(), person_id)).fetchone():
+                raise DashboardError(f"initials '{i}' are already used")
+            sets["initials"] = i
+        if role is not None:
+            sets["role"] = _text(role)
+        if not sets:
+            raise DashboardError("nothing to update")
+        c.execute(f"UPDATE people SET {', '.join(k + '=?' for k in sets)} WHERE id=?", [*sets.values(), person_id])
+        if "name" in sets:
+            for kind, table in OWNER_TABLES.items():
+                c.execute(f"UPDATE {table} SET owner=? WHERE id IN (SELECT entity_id FROM task_owners "
+                          "WHERE entity_type=? AND person_id=? AND position=0)", (sets["name"], kind, person_id))
+            _log(c, "person_renamed", "person", person_id, sets["name"], frm=row["name"])
+        return _one(c.execute(_person_select() + " WHERE id=?", (person_id,)), _person_out)
+
+
+def archive_person(person_id):
+    """Take someone off the list for new assignments. Their existing tasks keep them."""
+    with tx() as c:
+        row = c.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"person {person_id} not found")
+        c.execute("UPDATE people SET active=0 WHERE id=?", (person_id,))
+        _log(c, "person_archived", "person", person_id, row[0])
+        return _one(c.execute(_person_select() + " WHERE id=?", (person_id,)), _person_out)
+
+
+def restore_person(person_id):
+    with tx() as c:
+        row = c.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"person {person_id} not found")
+        c.execute("UPDATE people SET active=1 WHERE id=?", (person_id,))
+        _log(c, "person_restored", "person", person_id, row[0])
+        return _one(c.execute(_person_select() + " WHERE id=?", (person_id,)), _person_out)
+
+
+def delete_person(person_id, unassign=False):
+    """Delete someone for good. Refused while they own anything, unless unassign=True, which first removes
+    them from every task, subtask and test (each keeps its other owners). Archiving is the gentler choice."""
+    with tx() as c:
+        row = c.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"person {person_id} not found")
+        rows = c.execute("SELECT entity_type, entity_id FROM task_owners WHERE person_id=?", (person_id,)).fetchall()
+        if rows and not unassign:
+            raise DashboardError(f"{row[0]} owns {len(rows)} item(s); archive them instead, or pass "
+                                 "unassign=true to remove them from those items first")
+        c.execute("DELETE FROM task_owners WHERE person_id=?", (person_id,))
+        for kind, rid in rows:
+            _renumber_owners(c, kind, rid)
+        c.execute("DELETE FROM people WHERE id=?", (person_id,))
+        _log(c, "person_deleted", "person", person_id, row[0], unassigned=len(rows))
+    return {"deleted": person_id, "unassigned": len(rows)}
+
+
+def _renumber_owners(c, kind, entity_id):
+    """Close gaps in positions and mirror the primary owner's name into the row's owner text."""
+    ids = [r[0] for r in c.execute("SELECT person_id FROM task_owners WHERE entity_type=? AND entity_id=? "
+                                   "ORDER BY position, person_id", (kind, entity_id))]
+    for pos, pid in enumerate(ids):
+        c.execute("UPDATE task_owners SET position=? WHERE entity_type=? AND entity_id=? AND person_id=?",
+                  (pos, kind, entity_id, pid))
+    first = c.execute("SELECT name FROM people WHERE id=?", (ids[0],)).fetchone() if ids else None
+    c.execute(f"UPDATE {OWNER_TABLES[kind]} SET owner=? WHERE id=?", (first[0] if first else None, entity_id))
+
+
+def _resolve_people(c, owners):
+    """A list of person ids and/or names -> person ids (a new name creates a person; archived names are
+    brought back). Order is kept, duplicates dropped."""
+    ids = []
+    for o in _jlist(owners):
+        if isinstance(o, dict):
+            o = o.get("id", o.get("name"))
+        if isinstance(o, int) or (isinstance(o, str) and o.strip().isdigit()):
+            pid = int(o)
+            if not c.execute("SELECT 1 FROM people WHERE id=?", (pid,)).fetchone():
+                raise DashboardError(f"person {pid} not found")
+        else:
+            name = " ".join((_text(o) or "").split())
+            if not name:
+                continue
+            m, role = _split_person(name)
+            r = c.execute("SELECT id, active FROM people WHERE LOWER(name)=?", (m.lower(),)).fetchone()
+            if r:
+                pid = r[0]
+                if not r[1]:
+                    c.execute("UPDATE people SET active=1 WHERE id=?", (pid,))
+            else:
+                pid = c.execute("INSERT INTO people (name, initials, role) VALUES (?,?,?)",
+                                (m, _free_initials(c, m), role)).lastrowid
+                _log(c, "person_added", "person", pid, m)
+        if pid not in ids:
+            ids.append(pid)
+    return ids
+
+
+def _split_owner_args(fields):
+    """Pull `owners` (a list) or the older single `owner` out of a write's fields. Returns
+    (fields_without_them, owners or None); None means "leave the owners alone"."""
+    f = dict(fields)
+    owners, given = None, False
+    if "owners" in f:
+        owners, given = f.pop("owners"), True
+    if "owner" in f:
+        single = f.pop("owner")
+        if not given:
+            owners, given = ([] if _text(single) is None else [single]), True
+    return f, (owners if given else None)
+
+
+def _set_owners(c, kind, entity_id, owners, title=None):
+    """Replace the owners of one task / subtask / test (first one is primary) and log what changed."""
+    ids = _resolve_people(c, owners)
+    before = [r[0] for r in c.execute("SELECT person_id FROM task_owners WHERE entity_type=? AND entity_id=? "
+                                      "ORDER BY position", (kind, entity_id))]
+    if before == ids:
+        return
+    c.execute("DELETE FROM task_owners WHERE entity_type=? AND entity_id=?", (kind, entity_id))
+    for pos, pid in enumerate(ids):
+        c.execute("INSERT INTO task_owners (entity_type, entity_id, person_id, position) VALUES (?,?,?,?)",
+                  (kind, entity_id, pid, pos))
+    _renumber_owners(c, kind, entity_id)
+    names = dict(c.execute("SELECT id, name FROM people").fetchall())
+    for pid in ids:
+        if pid not in before:
+            _log(c, "owner_added", kind, entity_id, title, person=names[pid])
+    for pid in before:
+        if pid not in ids:
+            _log(c, "owner_removed", kind, entity_id, title, person=names.get(pid))
+
+
+def set_owners(kind, entity_id, owners):
+    """Set the full owner list of a task, subtask or test. Returns the updated row."""
+    if kind not in OWNER_KINDS:
+        raise DashboardError(f"kind must be one of: {', '.join(OWNER_KINDS)}")
+    sel = {"task": (TASK_SELECT, "tasks", _task_out), "subtask": (SUBTASK_SELECT, "subtasks", _sub_out),
+           "test": (TEST_SELECT, "tests", _test_out)}[kind]
+    with tx() as c:
+        row = c.execute(f"SELECT title FROM {sel[1]} WHERE id=?", (entity_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"{kind} {entity_id} not found")
+        _set_owners(c, kind, entity_id, owners, row[0])
+        return _one(c.execute(sel[0] + f" WHERE {sel[1]}.id=?", (entity_id,)), sel[2])
+
+
+def _drop_owners(c, kind, entity_id):
+    c.execute("DELETE FROM task_owners WHERE entity_type=? AND entity_id=?", (kind, entity_id))
+
+
+def _owner_filter(q, args, table, kind, owner):
+    """Add "has this owner" (a name, or a person id) to a list query, matching any of the row's owners."""
+    q.append(f"AND EXISTS (SELECT 1 FROM task_owners o JOIN people p ON p.id=o.person_id "
+             f"WHERE o.entity_type='{kind}' AND o.entity_id={table}.id AND (LOWER(p.name)=LOWER(?) OR p.id=?))")
+    args.extend([str(owner), int(owner) if str(owner).isdigit() else -1])
+
+
+# ------------------------------------------------------------------------ tasks
+
+def _with_owners(d):
+    d["owners"] = json.loads(d.pop("owners_json", None) or "[]")
+    for o in d["owners"]:
+        o["active"] = bool(o.get("active"))
+    return d
+
+
+def _task_out(d):
+    _with_owners(d)
+    d["channels"] = json.loads(d.get("channels") or "[]")
+    d["is_top3"] = d.get("top3_rank") is not None
+    d.setdefault("comment_count", 0)
+    d["revenue_linked"] = bool(d.get("revenue_linked"))
+    return d
+
+
+def _prep_task_fields(fields):
+    f = dict(fields)
+    if "channel" in f:                         # convenience alias for a single channel
+        ch = f.pop("channel")
+        f.setdefault("channels", ch)
+    if "is_top3" in f:                         # convenience: true = first free slot
+        v = f.pop("is_top3")
+        f.setdefault("top3_rank", AUTO_RANK if v else None)
+    out = {}
+    for k, v in f.items():
+        if k not in TASK_FIELDS:
+            raise DashboardError(f"unknown task field '{k}'")
+        if k == "title":
+            if not (v and str(v).strip()):
+                raise DashboardError("title is required")
+            v = str(v).strip()
+        elif k == "status":
+            v = _check(v, STATUSES, "status", nullable=False)
+        elif k == "priority":
+            v = _check(v, PRIORITIES, "priority", nullable=False)
+        elif k == "loop":
+            v = _check(v, LOOPS, "loop")
+        elif k == "channels":
+            v = json.dumps(_channels(v))
+        elif k in ("start_date", "end_date", "due_date"):
+            v = _check_date(v, k)
+        elif k == "revenue_linked":
+            v = 1 if v else 0
+        elif k == "campaign_id":
+            if v in (None, "", 0):
+                v = None
+            else:
+                try:
+                    v = int(v)
+                except (TypeError, ValueError):
+                    raise DashboardError(f"campaign_id must be a campaign number, got {v!r}")
+        elif k == "top3_rank":
+            if v in (None, ""):
+                v = None
+            elif v != AUTO_RANK:
+                try:
+                    v = int(v)
+                except (TypeError, ValueError):
+                    raise DashboardError(f"top3_rank must be 1, 2 or 3, got {v!r}")
+                if v not in (1, 2, 3):
+                    raise DashboardError(f"top3_rank must be 1, 2 or 3, got {v}")
+        elif k in TEXT_TASK:
+            v = _text(v)
+        out[k] = v
+    s, e = out.get("start_date"), out.get("end_date") or out.get("due_date")
+    if s and e and s > e:
+        raise DashboardError("start_date is after the end/due date")
+    return out
+
+
+def _resolve_rank(c, rank, exclude_id):
+    """Pick/validate a Top 3 slot. Only open tasks hold slots (finished ones keep their rank
+    as a record of today's Top 3 but don't block it)."""
+    taken = {r[0]: r[1] for r in c.execute(
+        "SELECT top3_rank, id FROM tasks WHERE top3_rank IS NOT NULL AND status!='Completed' "
+        "AND id IS NOT ?", (exclude_id,))}
+    if rank == AUTO_RANK:
+        for n in (1, 2, 3):
+            if n not in taken:
+                return n
+        raise DashboardError(f"Top {TOP3_MAX} is full; remove one first")
+    if rank in taken:
+        raise DashboardError(f"Top 3 slot {rank} is taken by task {taken[rank]}; use set_top3 to reorder")
+    return rank
+
+
+def _apply_campaign_fields(c, f, current=None):
+    """Validate campaign_id / workstream in `f` (a task's prepared fields, edited in place).
+    Moving a task to another campaign, or out of one, clears its workstream unless a new one is given;
+    a workstream the campaign doesn't have yet is added to its list."""
+    old = current["campaign_id"] if current else None
+    cid = f["campaign_id"] if "campaign_id" in f else old
+    if cid is not None and not c.execute("SELECT 1 FROM campaigns WHERE id=?", (cid,)).fetchone():
+        raise DashboardError(f"campaign {cid} not found")
+    if "campaign_id" in f and cid != old and "workstream" not in f:
+        f["workstream"] = None
+    ws = f.get("workstream")
+    if ws is not None:
+        if cid is None:
+            raise DashboardError("a workstream needs a campaign: set campaign_id as well")
+        _ensure_workstream(c, cid, ws)
+
+
+def get_task(task_id):
+    with tx() as c:
+        return _one(c.execute(TASK_SELECT + " WHERE tasks.id=?", (task_id,)), _task_out)
+
+
+def add_task(title, **fields):
+    fields["title"] = title
+    fields, owners = _split_owner_args(fields)
+    f = _prep_task_fields(fields)
+    f.setdefault("status", "Planned")
+    if f.get("revenue_note") and "revenue_linked" not in f:
+        f["revenue_linked"] = 1                    # giving a revenue reason implies the link
+    with tx() as c:
+        rank = f.pop("top3_rank", None)
+        if rank is not None and f["status"] != "Completed":
+            rank = _resolve_rank(c, rank, None)
+        elif rank == AUTO_RANK:
+            rank = None
+        f["top3_rank"] = rank
+        _apply_campaign_fields(c, f)
+        _ensure_group(c, "task", f.get("project"))
+        f["position"] = c.execute("SELECT COALESCE(MAX(position)+1, 0) FROM tasks").fetchone()[0]   # new tasks go last
+        cols = ", ".join(f)
+        marks = ", ".join("?" for _ in f)
+        cur = c.execute(f"INSERT INTO tasks ({cols}) VALUES ({marks})", list(f.values()))
+        tid = cur.lastrowid
+        if f["status"] == "Completed":
+            c.execute("UPDATE tasks SET completed_at=? WHERE id=?", (_now(), tid))
+        _log(c, "task_created", "task", tid, f["title"], loop=f.get("loop"), project=f.get("project"))
+        if owners:
+            _set_owners(c, "task", tid, owners, f["title"])
+        if f["status"] == "Completed":
+            _log(c, "task_completed", "task", tid, f["title"], loop=f.get("loop"))
+        return _one(c.execute(TASK_SELECT + " WHERE tasks.id=?", (tid,)), _task_out)
+
+
+def update_task(task_id, **fields):
+    fields, owners = _split_owner_args(fields)
+    f = _prep_task_fields(fields)
+    if not f and owners is None:
+        raise DashboardError("nothing to update")
+    with tx() as c:
+        cur_row = _one(c.execute("SELECT * FROM tasks WHERE id=?", (task_id,)))
+        if not cur_row:
+            raise DashboardError(f"task {task_id} not found")
+        new_status = f.get("status", cur_row["status"])
+        was_done = cur_row["status"] == "Completed"
+        if new_status == "Completed":
+            if f.get("top3_rank") is not None and was_done:
+                raise DashboardError("completed tasks can't be put in the Top 3")
+            f.pop("top3_rank", None)               # a finished task keeps the rank it had
+        elif f.get("top3_rank") is not None:
+            f["top3_rank"] = _resolve_rank(c, f["top3_rank"], task_id)
+        elif was_done and "top3_rank" not in f and cur_row["top3_rank"] is not None:
+            # reopening: take the old slot back only if nobody else holds it
+            try:
+                _resolve_rank(c, cur_row["top3_rank"], task_id)
+            except DashboardError:
+                f["top3_rank"] = None
+        sets = dict(f)
+        if "status" in f:
+            if f["status"] == "Completed" and cur_row["status"] != "Completed":
+                sets["completed_at"] = _now()
+            elif f["status"] != "Completed" and cur_row["status"] == "Completed":
+                sets["completed_at"] = None        # reopened
+        s = sets.get("start_date", cur_row["start_date"])
+        e = sets.get("end_date", cur_row["end_date"]) or sets.get("due_date", cur_row["due_date"])
+        if s and e and s > e:
+            raise DashboardError("start_date is after the end/due date")
+        _apply_campaign_fields(c, f, cur_row)
+        sets.update({k: f[k] for k in ("campaign_id", "workstream") if k in f})
+        _ensure_group(c, "task", f.get("project"))
+        sets["updated_at"] = _now()
+        assign = ", ".join(f"{k}=?" for k in sets)
+        c.execute(f"UPDATE tasks SET {assign} WHERE id=?", [*sets.values(), task_id])
+        if "status" in f and f["status"] != cur_row["status"]:
+            kind = "task_completed" if f["status"] == "Completed" else \
+                   "task_reopened" if was_done else "task_status"
+            _log(c, kind, "task", task_id, cur_row["title"], loop=cur_row["loop"],
+                 frm=cur_row["status"], to=f["status"])
+        if owners is not None:
+            _set_owners(c, "task", task_id, owners, cur_row["title"])
+        if "campaign_id" in f and f["campaign_id"] != cur_row["campaign_id"]:
+            _log(c, "task_campaign", "task", task_id, cur_row["title"],
+                 frm=cur_row["campaign_id"], to=f["campaign_id"])
+        return _one(c.execute(TASK_SELECT + " WHERE tasks.id=?", (task_id,)), _task_out)
+
+
+def complete_task(task_id):
+    return update_task(task_id, status="Completed")
+
+
+def delete_task(task_id):
+    """Delete a task together with its subtasks and every comment attached to them."""
+    with tx() as c:
+        gone = c.execute("SELECT title FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not gone:
+            raise DashboardError(f"task {task_id} not found")
+        _log(c, "task_deleted", "task", task_id, gone[0])
+        for table in ("comments", "attachments"):
+            c.execute(f"DELETE FROM {table} WHERE entity_type='subtask' AND entity_id IN "
+                      "(SELECT id FROM subtasks WHERE task_id=?)", (task_id,))
+        for (sid,) in c.execute("SELECT id FROM subtasks WHERE task_id=?", (task_id,)).fetchall():
+            _drop_owners(c, "subtask", sid)
+        _drop_owners(c, "task", task_id)
+        c.execute("DELETE FROM subtasks WHERE task_id=?", (task_id,))
+        c.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+        c.execute("DELETE FROM comments WHERE entity_type='task' AND entity_id=?", (task_id,))
+        c.execute("DELETE FROM attachments WHERE entity_type='task' AND entity_id=?", (task_id,))
+    return {"deleted": task_id}
+
+
+# ---------------------------------------------------------------------- subtasks
+
+def _sub_out(d):
+    return _with_owners(d)
+
+
+def _prep_sub_fields(fields):
+    out = {}
+    for k, v in fields.items():
+        if k not in SUB_FIELDS:
+            raise DashboardError(f"unknown subtask field '{k}'")
+        if k == "title":
+            if not (v and str(v).strip()):
+                raise DashboardError("title is required")
+            v = str(v).strip()
+        elif k == "status":
+            v = _check(v, STATUSES, "status", nullable=False)
+        elif k == "priority":
+            v = _check(v, PRIORITIES, "priority", nullable=False)
+        elif k == "due_date":
+            v = _check_date(v, "due_date")
+        out[k] = v
+    return out
+
+
+def get_subtask(subtask_id):
+    with tx() as c:
+        return _one(c.execute(SUBTASK_SELECT + " WHERE subtasks.id=?", (subtask_id,)), _sub_out)
+
+
+def add_subtask(task_id, title, **fields):
+    """Add a subtask to a task. It goes at the end of that task's list."""
+    fields["title"] = title
+    fields, owners = _split_owner_args(fields)
+    f = _prep_sub_fields(fields)
+    f.setdefault("status", "Planned")
+    with tx() as c:
+        parent = c.execute("SELECT title FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not parent:
+            raise DashboardError(f"task {task_id} not found")
+        pos = c.execute("SELECT COALESCE(MAX(position)+1, 0) FROM subtasks WHERE task_id=?",
+                        (task_id,)).fetchone()[0]
+        f["task_id"], f["position"] = task_id, pos
+        cols = ", ".join(f)
+        marks = ", ".join("?" for _ in f)
+        cur = c.execute(f"INSERT INTO subtasks ({cols}) VALUES ({marks})", list(f.values()))
+        sid = cur.lastrowid
+        if f["status"] == "Completed":
+            c.execute("UPDATE subtasks SET completed_at=? WHERE id=?", (_now(), sid))
+        _log(c, "subtask_created", "subtask", sid, f["title"], task_id=task_id, parent=parent[0])
+        if owners:
+            _set_owners(c, "subtask", sid, owners, f["title"])
+        if f["status"] == "Completed":
+            _log(c, "subtask_completed", "subtask", sid, f["title"], task_id=task_id, parent=parent[0])
+        return _one(c.execute(SUBTASK_SELECT + " WHERE subtasks.id=?", (sid,)), _sub_out)
+
+
+def update_subtask(subtask_id, **fields):
+    fields, owners = _split_owner_args(fields)
+    f = _prep_sub_fields(fields)
+    if not f and owners is None:
+        raise DashboardError("nothing to update")
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM subtasks WHERE id=?", (subtask_id,)))
+        if not row:
+            raise DashboardError(f"subtask {subtask_id} not found")
+        sets = dict(f)
+        if "status" in f:
+            if f["status"] == "Completed" and row["status"] != "Completed":
+                sets["completed_at"] = _now()
+            elif f["status"] != "Completed" and row["status"] == "Completed":
+                sets["completed_at"] = None            # reopened
+        sets["updated_at"] = _now()
+        assign = ", ".join(f"{k}=?" for k in sets)
+        c.execute(f"UPDATE subtasks SET {assign} WHERE id=?", [*sets.values(), subtask_id])
+        if owners is not None:
+            _set_owners(c, "subtask", subtask_id, owners, row["title"])
+        if "status" in f and f["status"] != row["status"]:
+            parent = c.execute("SELECT title FROM tasks WHERE id=?", (row["task_id"],)).fetchone()
+            kind = "subtask_completed" if f["status"] == "Completed" else \
+                   "subtask_reopened" if row["status"] == "Completed" else "subtask_status"
+            _log(c, kind, "subtask", subtask_id, row["title"], task_id=row["task_id"],
+                 parent=parent[0] if parent else None, frm=row["status"], to=f["status"])
+        return _one(c.execute(SUBTASK_SELECT + " WHERE subtasks.id=?", (subtask_id,)), _sub_out)
+
+
+def complete_subtask(subtask_id):
+    return update_subtask(subtask_id, status="Completed")
+
+
+def delete_subtask(subtask_id):
+    with tx() as c:
+        row = c.execute("SELECT title, task_id FROM subtasks WHERE id=?", (subtask_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"subtask {subtask_id} not found")
+        c.execute("DELETE FROM subtasks WHERE id=?", (subtask_id,))
+        _drop_owners(c, "subtask", subtask_id)
+        c.execute("DELETE FROM comments WHERE entity_type='subtask' AND entity_id=?", (subtask_id,))
+        c.execute("DELETE FROM attachments WHERE entity_type='subtask' AND entity_id=?", (subtask_id,))
+        _log(c, "subtask_deleted", "subtask", subtask_id, row[0], task_id=row[1])
+    return {"deleted": subtask_id}
+
+
+def list_subtasks(task_id=None, include_completed=True):
+    """Subtasks in the order they were added; for one task, or for every task."""
+    q, args = [SUBTASK_SELECT + " WHERE 1=1"], []
+    if task_id is not None:
+        q.append("AND task_id=?"); args.append(task_id)
+    if not include_completed:
+        q.append("AND status!='Completed'")
+    q.append("ORDER BY task_id, position, id")
+    with tx() as c:
+        return _rows(c.execute(" ".join(q), args), _sub_out)
+
+
+def reorder_subtasks(task_id, ids):
+    """Put a task's subtasks in the given order (any not listed keep their order, after the listed ones)."""
+    ids = list(dict.fromkeys(int(i) for i in ids))
+    with tx() as c:
+        have = [r[0] for r in c.execute("SELECT id FROM subtasks WHERE task_id=? ORDER BY position, id", (task_id,))]
+        for i in ids:
+            if i not in have:
+                raise DashboardError(f"subtask {i} does not belong to task {task_id}")
+        for pos, i in enumerate(ids + [h for h in have if h not in ids]):
+            c.execute("UPDATE subtasks SET position=? WHERE id=?", (pos, i))
+    return [s["id"] for s in list_subtasks(task_id)]
+
+
+def list_all_subtasks():
+    """Every subtask grouped by parent task id: {"12": [...], ...}."""
+    out = {}
+    for s in list_subtasks():
+        out.setdefault(str(s["task_id"]), []).append(s)
+    return out
+
+
+def list_tasks(status=None, loop=None, channel=None, top3=None, include_completed=False,
+               due_on_or_before=None, project=None, owner=None, priority=None, limit=500,
+               campaign_id=None):
+    q, args = [TASK_SELECT + " WHERE 1=1"], []
+    if campaign_id:
+        q.append("AND campaign_id=?"); args.append(int(campaign_id))
+    if status:
+        q.append("AND status=?"); args.append(_check(status, STATUSES, "status"))
+    elif not include_completed:
+        q.append("AND status!='Completed'")
+    if loop:
+        q.append("AND loop=?"); args.append(_check(loop, LOOPS, "loop"))
+    if channel:
+        q.append("AND EXISTS (SELECT 1 FROM json_each(tasks.channels) WHERE value=?)")
+        args.append(_check(channel, CHANNELS, "channel"))
+    if top3 is not None:
+        q.append("AND top3_rank IS NOT NULL" if top3 else "AND top3_rank IS NULL")
+    if project:
+        q.append("AND project=?"); args.append(project)
+    if owner:
+        _owner_filter(q, args, "tasks", "task", owner)
+    if priority:
+        q.append("AND priority=?"); args.append(_check(priority, PRIORITIES, "priority"))
+    if due_on_or_before:
+        q.append("AND due_date IS NOT NULL AND due_date<=?")
+        args.append(_check_date(due_on_or_before, "due_on_or_before"))
+    q.append("ORDER BY top3_rank, position, id LIMIT ?" if top3 else "ORDER BY position, id LIMIT ?")
+    args.append(int(limit))
+    with tx() as c:
+        return _rows(c.execute(" ".join(q), args), _task_out)
+
+
+def _apply_top3(c, task_ids):
+    """Validate and apply a ranked Top 3 inside a transaction. Returns the titles, in rank order."""
+    ids = list(dict.fromkeys(int(i) for i in task_ids))
+    if len(ids) > TOP3_MAX:
+        raise DashboardError(f"Top {TOP3_MAX} accepts at most {TOP3_MAX} tasks, got {len(ids)}")
+    titles = []
+    for i in ids:
+        r = _one(c.execute("SELECT status, title FROM tasks WHERE id=?", (i,)))
+        if not r:
+            raise DashboardError(f"task {i} not found")
+        if r["status"] == "Completed":
+            raise DashboardError(f"task {i} is already completed")
+        titles.append(r["title"])
+    c.execute("UPDATE tasks SET top3_rank=NULL, updated_at=? "
+              "WHERE top3_rank IS NOT NULL AND status!='Completed'", (_now(),))
+    for rank, i in enumerate(ids, start=1):
+        c.execute("UPDATE tasks SET top3_rank=?, updated_at=? WHERE id=?", (rank, _now(), i))
+    return ids, titles
+
+
+def set_top3(task_ids):
+    """Replace the Top 3 with exactly these task ids, ranked in the order given."""
+    with tx() as c:
+        ids, titles = _apply_top3(c, task_ids)
+        _log(c, "top3_set", None, None, None, task_ids=ids, titles=titles)
+    return list_tasks(top3=True)
+
+
+# ------------------------------------------------------------------------ tests
+
+def _test_out(d):
+    _with_owners(d)
+    d["channels"] = json.loads(d.get("channels") or "[]")
+    d.setdefault("comment_count", 0)
+    w = d.get("writeup")
+    d["writeup"] = json.loads(w) if w else None
+    d["progress"] = None
+    if d["status"] == "Running" and d.get("start_date") and d.get("end_date"):
+        s, e = _d(d["start_date"]), _d(d["end_date"])
+        n = (e - s).days + 1
+        day = min(max((_nowdt().date() - s).days + 1, 1), n)
+        d["progress"] = f"Day {day} of {n}"
+    return d
+
+
+def _prep_test_fields(fields):
+    f = dict(fields)
+    if "channel" in f:
+        ch = f.pop("channel")
+        f.setdefault("channels", ch)
+    out = {}
+    for k, v in f.items():
+        if k not in TEST_FIELDS:
+            raise DashboardError(f"unknown test field '{k}'")
+        if k == "title":
+            if not (v and str(v).strip()):
+                raise DashboardError("title is required")
+            v = str(v).strip()
+        elif k == "status":
+            v = _check(v, TEST_STATUSES, "status", nullable=False)
+        elif k == "loop":
+            v = _check(v, LOOPS, "loop")
+        elif k == "channels":
+            v = json.dumps(_channels(v))
+        elif k in ("start_date", "end_date"):
+            v = _check_date(v, k)
+        elif k == "writeup":
+            if v in (None, ""):
+                v = None
+            elif isinstance(v, str):
+                try:
+                    json.loads(v)
+                except ValueError:
+                    raise DashboardError("writeup must be a JSON object")
+            else:
+                v = json.dumps(v)
+        elif k in TEXT_TEST:
+            v = _text(v)
+        out[k] = v
+    s, e = out.get("start_date"), out.get("end_date")
+    if s and e and s > e:
+        raise DashboardError("start_date is after end_date")
+    return out
+
+
+def get_test(test_id):
+    with tx() as c:
+        return _one(c.execute(TEST_SELECT + " WHERE tests.id=?", (test_id,)), _test_out)
+
+
+def add_test(title, **fields):
+    fields["title"] = title
+    fields, owners = _split_owner_args(fields)
+    f = _prep_test_fields(fields)
+    f.setdefault("status", "Planned")
+    with tx() as c:
+        _ensure_group(c, "test", f.get("project"))
+        f["position"] = c.execute("SELECT COALESCE(MAX(position)+1, 0) FROM tests").fetchone()[0]
+        cols = ", ".join(f)
+        marks = ", ".join("?" for _ in f)
+        cur = c.execute(f"INSERT INTO tests ({cols}) VALUES ({marks})", list(f.values()))
+        tid = cur.lastrowid
+        if f["status"] in TEST_CLOSED:
+            c.execute("UPDATE tests SET closed_at=? WHERE id=?", (_now(), tid))
+        _log(c, "test_created", "test", tid, f["title"], loop=f.get("loop"))
+        if owners:
+            _set_owners(c, "test", tid, owners, f["title"])
+        if f["status"] == "Running":
+            _log(c, "test_started", "test", tid, f["title"], loop=f.get("loop"))
+        elif f["status"] in TEST_CLOSED:
+            _log(c, "test_closed", "test", tid, f["title"], loop=f.get("loop"), outcome=f["status"])
+        return _one(c.execute(TEST_SELECT + " WHERE tests.id=?", (tid,)), _test_out)
+
+
+def update_test(test_id, **fields):
+    fields, owners = _split_owner_args(fields)
+    f = _prep_test_fields(fields)
+    if not f and owners is None:
+        raise DashboardError("nothing to update")
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM tests WHERE id=?", (test_id,)))
+        if not row:
+            raise DashboardError(f"test {test_id} not found")
+        sets = dict(f)
+        if "status" in f:
+            if f["status"] in TEST_CLOSED and not row["closed_at"]:
+                sets["closed_at"] = _now()
+            elif f["status"] in TEST_OPEN:
+                sets["closed_at"] = None
+        s = sets.get("start_date", row["start_date"])
+        e = sets.get("end_date", row["end_date"])
+        if s and e and s > e:
+            raise DashboardError("start_date is after end_date")
+        _ensure_group(c, "test", f.get("project"))
+        sets["updated_at"] = _now()
+        assign = ", ".join(f"{k}=?" for k in sets)
+        c.execute(f"UPDATE tests SET {assign} WHERE id=?", [*sets.values(), test_id])
+        if owners is not None:
+            _set_owners(c, "test", test_id, owners, row["title"])
+        new = f.get("status")
+        if new and new != row["status"]:
+            if new == "Running":
+                _log(c, "test_started", "test", test_id, row["title"], loop=row["loop"], frm=row["status"])
+            elif new in TEST_CLOSED:
+                _log(c, "test_closed", "test", test_id, row["title"], loop=row["loop"], outcome=new,
+                     frm=row["status"])
+            elif row["status"] in TEST_CLOSED:
+                _log(c, "test_reopened", "test", test_id, row["title"], frm=row["status"], to=new)
+        return _one(c.execute(TEST_SELECT + " WHERE tests.id=?", (test_id,)), _test_out)
+
+
+def close_test(test_id, status, result=None, result_note=None, next_step=None):
+    """Close a test as Won, Lost or Inconclusive."""
+    if status not in TEST_CLOSED:
+        raise DashboardError(f"status must be one of: {', '.join(TEST_CLOSED)}")
+    extra = {k: v for k, v in (("result", result), ("result_note", result_note),
+                               ("next_step", next_step)) if v is not None}
+    return update_test(test_id, status=status, **extra)
+
+
+def delete_test(test_id):
+    with tx() as c:
+        row = c.execute("SELECT title FROM tests WHERE id=?", (test_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"test {test_id} not found")
+        c.execute("DELETE FROM tests WHERE id=?", (test_id,))
+        _drop_owners(c, "test", test_id)
+        c.execute("DELETE FROM comments WHERE entity_type='test' AND entity_id=?", (test_id,))
+        c.execute("DELETE FROM attachments WHERE entity_type='test' AND entity_id=?", (test_id,))
+        _log(c, "test_deleted", "test", test_id, row[0])
+    return {"deleted": test_id}
+
+
+# ----------------------------------------------------------------------- groups
+
+def _group_table(kind):
+    _check(kind, GROUP_KINDS, "kind", nullable=False)
+    return "tasks" if kind == "task" else "tests"
+
+
+def _ensure_group(c, kind, name):
+    """Make sure a named group exists (appended last). Called when a task/test gets a project."""
+    if not name:
+        return
+    if not c.execute("SELECT 1 FROM project_groups WHERE kind=? AND name=?", (kind, name)).fetchone():
+        pos = c.execute("SELECT COALESCE(MAX(position)+1, 0) FROM project_groups WHERE kind=?",
+                        (kind,)).fetchone()[0]
+        c.execute("INSERT INTO project_groups (kind,name,position) VALUES (?,?,?)", (kind, name, pos))
+
+
+def list_groups(kind):
+    """Ordered group names for tasks or tests. Includes empty groups and any project names
+    that tasks/tests carry but the group list hasn't seen yet."""
+    table = _group_table(kind)
+    with tx() as c:
+        for r in c.execute(f"SELECT DISTINCT project FROM {table} WHERE project IS NOT NULL").fetchall():
+            _ensure_group(c, kind, r[0])
+        return [{"name": r["name"], "position": r["position"],
+                 "count": c.execute(f"SELECT COUNT(*) FROM {table} WHERE project=?", (r["name"],)).fetchone()[0]}
+                for r in c.execute("SELECT * FROM project_groups WHERE kind=? ORDER BY position, name", (kind,))]
+
+
+def set_groups(kind, names):
+    """Create any missing groups and set the order to exactly `names` (groups not listed go last)."""
+    _group_table(kind)
+    names = [n.strip() for n in names if n and n.strip()]
+    if len(set(names)) != len(names):
+        raise DashboardError("duplicate group names")
+    with tx() as c:
+        for n in names:
+            _ensure_group(c, kind, n)
+        rest = [r[0] for r in c.execute("SELECT name FROM project_groups WHERE kind=? ORDER BY position, name",
+                                        (kind,)) if r[0] not in names]
+        for pos, n in enumerate(names + rest):
+            c.execute("UPDATE project_groups SET position=? WHERE kind=? AND name=?", (pos, kind, n))
+    return list_groups(kind)
+
+
+def reorder_items(kind, project, ids):
+    """Put tasks (or tests) in the given order inside a project/group. An item listed here that
+    was in another group moves into this one at that spot, so one call covers both a reorder and
+    a move. Items already in the group but not listed keep their order, after the listed ones.
+    `project` None/blank = no project."""
+    table = _group_table(kind)
+    project = _text(project)
+    ids = list(dict.fromkeys(int(i) for i in ids))
+    with tx() as c:
+        for i in ids:
+            if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (i,)).fetchone():
+                raise DashboardError(f"{kind} {i} not found")
+        _ensure_group(c, kind, project)
+        members = [r[0] for r in c.execute(f"SELECT id FROM {table} WHERE project IS ? ORDER BY position, id",
+                                           (project,))]
+        final = ids + [m for m in members if m not in ids]
+        base = c.execute(f"SELECT COALESCE(MIN(position), 0) FROM {table} WHERE id IN ({','.join('?' * len(final))})",
+                         final).fetchone()[0] if final else 0
+        for n, i in enumerate(final):
+            c.execute(f"UPDATE {table} SET project=?, position=? WHERE id=?", (project, base + n, i))
+    return final
+
+
+def rename_group(kind, old, new):
+    """Rename a group and everything in it."""
+    table = _group_table(kind)
+    new = (new or "").strip()
+    if not new:
+        raise DashboardError("new group name is required")
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM project_groups WHERE kind=? AND name=?", (kind, old)).fetchone():
+            raise DashboardError(f"group '{old}' not found")
+        if new != old and c.execute("SELECT 1 FROM project_groups WHERE kind=? AND name=?", (kind, new)).fetchone():
+            raise DashboardError(f"a group named '{new}' already exists")
+        c.execute("UPDATE project_groups SET name=? WHERE kind=? AND name=?", (new, kind, old))
+        c.execute(f"UPDATE {table} SET project=? WHERE project=?", (new, old))
+    return list_groups(kind)
+
+
+def delete_group(kind, name, move_to=None):
+    """Delete a group; its tasks/tests move to `move_to` (required when it isn't empty)."""
+    table = _group_table(kind)
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM project_groups WHERE kind=? AND name=?", (kind, name)).fetchone():
+            raise DashboardError(f"group '{name}' not found")
+        n = c.execute(f"SELECT COUNT(*) FROM {table} WHERE project=?", (name,)).fetchone()[0]
+        if n:
+            if not move_to or move_to == name:
+                raise DashboardError(f"'{name}' has {n} item(s); say where to move them (move_to)")
+            if not c.execute("SELECT 1 FROM project_groups WHERE kind=? AND name=?", (kind, move_to)).fetchone():
+                raise DashboardError(f"group '{move_to}' not found")
+            c.execute(f"UPDATE {table} SET project=? WHERE project=?", (move_to, name))
+        c.execute("DELETE FROM project_groups WHERE kind=? AND name=?", (kind, name))
+    return list_groups(kind)
+
+
+# ---------------------------------------------------------------------- campaigns
+
+def _campaign_out(d):
+    d["workstreams"] = json.loads(d.get("workstreams") or "[]")
+    return d
+
+
+def _prep_campaign_fields(fields):
+    out = {}
+    for k, v in fields.items():
+        if k not in CAMPAIGN_FIELDS:
+            raise DashboardError(f"unknown campaign field '{k}'")
+        if k == "name":
+            if not (v and str(v).strip()):
+                raise DashboardError("name is required")
+            v = str(v).strip()
+        elif k in ("start_date", "end_date", "ready_by"):
+            v = _check_date(v, k)
+        elif k == "workstreams":
+            names = []
+            for n in _jlist(v):
+                n = _text(n)
+                if n and n not in names:
+                    names.append(n)
+            v = json.dumps(names)
+        elif k in TEXT_CAMPAIGN:
+            v = _text(v)
+        out[k] = v
+    return out
+
+
+def _ensure_workstream(c, campaign_id, name):
+    """Make sure `name` is on the campaign's workstream list (added at the end if it is new)."""
+    row = c.execute("SELECT workstreams FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+    names = json.loads(row[0] or "[]")
+    if name not in names:
+        names.append(name)
+        c.execute("UPDATE campaigns SET workstreams=?, updated_at=? WHERE id=?",
+                  (json.dumps(names), _now(), campaign_id))
+
+
+def _campaign_health(c, camp):
+    """Counts the Overview tab shows. Nothing is scored; these are the things worth a look."""
+    today = _today()
+    tasks = _rows(c.execute("SELECT * FROM tasks WHERE campaign_id=?", (camp["id"],)))
+    open_ = [t for t in tasks if t["status"] != "Completed"]
+    ready = camp.get("ready_by")
+    streams = {}
+    for t in tasks:
+        s = streams.setdefault(t["workstream"], {"total": 0, "done": 0})
+        s["total"] += 1
+        s["done"] += t["status"] == "Completed"
+    by_ws = [{"name": n, "total": streams.get(n, {}).get("total", 0), "done": streams.get(n, {}).get("done", 0)}
+             for n in camp["workstreams"]]
+    if None in streams:
+        by_ws.append({"name": None, "total": streams[None]["total"], "done": streams[None]["done"]})
+    miles = _rows(c.execute("SELECT * FROM calendar_items WHERE campaign_id=? ORDER BY start_date, id",
+                            (camp["id"],)))
+    for m in miles:
+        m["days_until"] = (_d(m["start_date"]) - _d(today)).days
+    nxt = next((m for m in miles if m["end_date"] >= today), None)
+    return {
+        "total": len(tasks), "done": len(tasks) - len(open_), "open": len(open_),
+        "overdue": sum(1 for t in open_ if t["due_date"] and t["due_date"] < today),
+        "no_owner": sum(1 for t in open_ if not t["owner"]),
+        "no_date": sum(1 for t in open_ if not t["due_date"]),
+        "no_revenue_note": sum(1 for t in open_ if not t["revenue_linked"]),
+        "after_ready_by": sum(1 for t in open_ if ready and t["due_date"] and t["due_date"] > ready),
+        "days_to_ready_by": (_d(ready) - _d(today)).days if ready else None,
+        "days_to_start": (_d(camp["start_date"]) - _d(today)).days if camp.get("start_date") else None,
+        "workstreams": by_ws, "milestones": miles,
+        "next_milestone": ({"id": nxt["id"], "title": nxt["title"], "date": nxt["start_date"],
+                            "days_until": nxt["days_until"]} if nxt else None),
+    }
+
+
+def _campaign_full(c, row):
+    camp = _campaign_out(row)
+    camp["health"] = _campaign_health(c, camp)
+    return camp
+
+
+def get_campaign(campaign_id):
+    """One campaign with its health summary, milestones and every task tagged to it."""
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        camp = _campaign_full(c, row)
+        camp["comment_count"] = c.execute("SELECT COUNT(*) FROM comments WHERE entity_type='campaign' "
+                                          "AND entity_id=?", (campaign_id,)).fetchone()[0]
+    camp["tasks"] = list_tasks(include_completed=True, campaign_id=campaign_id)
+    return camp
+
+
+def list_campaigns(status=None):
+    """Every campaign (Open first, then Planning, then Closed), each with its health summary."""
+    _check(status, CAMPAIGN_STATUSES, "status")
+    with tx() as c:
+        rows = _rows(c.execute(
+            "SELECT * FROM campaigns " + ("WHERE status=? " if status else "") +
+            "ORDER BY CASE status WHEN 'Open' THEN 0 WHEN 'Planning' THEN 1 ELSE 2 END, "
+            "COALESCE(start_date, created_at) DESC, id DESC", (status,) if status else ()))
+        return [_campaign_full(c, r) for r in rows]
+
+
+def add_campaign(name, **fields):
+    fields["name"] = name
+    f = _prep_campaign_fields(fields)
+    if f.get("start_date") and f.get("end_date") and f["start_date"] > f["end_date"]:
+        raise DashboardError("start_date is after end_date")
+    with tx() as c:
+        cols = ", ".join(f)
+        cur = c.execute(f"INSERT INTO campaigns ({cols}) VALUES ({', '.join('?' for _ in f)})", list(f.values()))
+        cid = cur.lastrowid
+        _log(c, "campaign_created", "campaign", cid, f["name"])
+        return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (cid,))))
+
+
+def update_campaign(campaign_id, **fields):
+    """Edit the descriptive fields. Status changes go through open/close/reopen_campaign.
+    Dropping a workstream from the list clears it on the tasks that used it."""
+    f = _prep_campaign_fields(fields)
+    if not f:
+        raise DashboardError("nothing to update")
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        s = f.get("start_date", row["start_date"])
+        e = f.get("end_date", row["end_date"])
+        if s and e and s > e:
+            raise DashboardError("start_date is after end_date")
+        if "workstreams" in f:
+            c.execute("UPDATE tasks SET workstream=NULL, updated_at=? WHERE campaign_id=? "
+                      "AND workstream IS NOT NULL AND workstream NOT IN (SELECT value FROM json_each(?))",
+                      (_now(), campaign_id, f["workstreams"]))
+        f["updated_at"] = _now()
+        c.execute(f"UPDATE campaigns SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), campaign_id])
+        return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
+
+
+def rename_workstream(campaign_id, old, new):
+    """Rename a workstream everywhere: in the campaign's list (keeping its place) and on its tasks."""
+    old, new = _text(old), _text(new)
+    if not (old and new):
+        raise DashboardError("old and new workstream names are required")
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        names = json.loads(row["workstreams"] or "[]")
+        if old not in names:
+            raise DashboardError(f"workstream '{old}' not found")
+        if new in names and new != old:
+            raise DashboardError(f"workstream '{new}' already exists")
+        names[names.index(old)] = new
+        c.execute("UPDATE campaigns SET workstreams=?, updated_at=? WHERE id=?",
+                  (json.dumps(names), _now(), campaign_id))
+        c.execute("UPDATE tasks SET workstream=?, updated_at=? WHERE campaign_id=? AND workstream=?",
+                  (new, _now(), campaign_id, old))
+        return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
+
+
+def _set_campaign_status(campaign_id, allowed_from, to, kind, **extra):
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        if row["status"] not in allowed_from:
+            raise DashboardError(f"campaign is {row['status']}; it can only be {to.lower()} from "
+                                 f"{' or '.join(allowed_from)}")
+        now = _now()
+        sets = {"status": to, "updated_at": now, **extra}
+        if to == "Open" and not row["opened_at"]:
+            sets["opened_at"] = now                       # the first time only
+        if to == "Open":
+            sets["closed_at"] = None                      # reopened
+        if to == "Closed":
+            sets["closed_at"] = now
+        c.execute(f"UPDATE campaigns SET {', '.join(k + '=?' for k in sets)} WHERE id=?",
+                  [*sets.values(), campaign_id])
+        unfinished = c.execute("SELECT COUNT(*) FROM tasks WHERE campaign_id=? AND status!='Completed'",
+                               (campaign_id,)).fetchone()[0]
+        _log(c, kind, "campaign", campaign_id, row["name"], unfinished_tasks=unfinished)
+        return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
+
+
+def open_campaign(campaign_id):
+    """Planning -> Open. Stamps opened_at the first time only."""
+    return _set_campaign_status(campaign_id, ("Planning",), "Open", "campaign_opened")
+
+
+def close_campaign(campaign_id, close_note=None):
+    """Close a campaign with an optional close-out note (what happened, what to change). Closing with
+    unfinished tasks is allowed; health.open in the result says how many were left."""
+    return _set_campaign_status(campaign_id, ("Planning", "Open"), "Closed", "campaign_closed",
+                                close_note=_text(close_note))
+
+
+def reopen_campaign(campaign_id):
+    """Closed -> Open again (clears closed_at; keeps opened_at and the close-out note)."""
+    return _set_campaign_status(campaign_id, ("Closed",), "Open", "campaign_reopened")
+
+
+def delete_campaign(campaign_id):
+    """Delete the campaign and its milestones and comments. Its tasks are kept, just untagged."""
+    with tx() as c:
+        row = c.execute("SELECT name FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        n = c.execute("UPDATE tasks SET campaign_id=NULL, workstream=NULL, updated_at=? WHERE campaign_id=?",
+                      (_now(), campaign_id)).rowcount
+        c.execute("DELETE FROM calendar_items WHERE campaign_id=?", (campaign_id,))
+        c.execute("DELETE FROM comments WHERE entity_type='campaign' AND entity_id=?", (campaign_id,))
+        c.execute("DELETE FROM attachments WHERE entity_type='campaign' AND entity_id=?", (campaign_id,))
+        c.execute("DELETE FROM campaigns WHERE id=?", (campaign_id,))
+        _log(c, "campaign_deleted", "campaign", campaign_id, row[0], tasks_untagged=n)
+    return {"deleted": campaign_id, "tasks_untagged": n}
+
+
+def _campaign_brief(camp):
+    h = camp["health"]
+    return {"id": camp["id"], "name": camp["name"], "status": camp["status"], "objective": camp["objective"],
+            "done": h["done"], "total": h["total"], "overdue": h["overdue"],
+            "next_milestone": h["next_milestone"], "close_note": camp["close_note"],
+            "closed_at": camp["closed_at"]}
+
+
+# --------------------------------------------------------------------- comments
+
+def add_comment(entity_type, entity_id, author, body):
+    """Add a comment to a task or test. Author is plain text (e.g. 'Jack')."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    body = _text(body)
+    author = _text(author)
+    if not body:
+        raise DashboardError("comment text is required")
+    if not author:
+        raise DashboardError("author is required")
+    table = COMMENT_TABLES[entity_type]
+    with tx() as c:
+        if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (entity_id,)).fetchone():
+            raise DashboardError(f"{entity_type} {entity_id} not found")
+        cur = c.execute("INSERT INTO comments (entity_type,entity_id,author,body,created_at) VALUES (?,?,?,?,?)",
+                        (entity_type, entity_id, author, body, _now()))
+        _log(c, "comment_added", entity_type, entity_id, None, author=author)
+        return _one(c.execute("SELECT * FROM comments WHERE id=?", (cur.lastrowid,)))
+
+
+def list_comments(entity_type, entity_id):
+    """Comments on one task or test, oldest first."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    with tx() as c:
+        return _rows(c.execute(
+            "SELECT * FROM comments WHERE entity_type=? AND entity_id=? ORDER BY created_at, id",
+            (entity_type, entity_id)))
+
+
+def list_all_comments(entity_type):
+    """Every comment on tasks (or tests), grouped by entity id: {"12": [..], ...}.
+    One call for the whole board instead of one per row."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    out = {}
+    with tx() as c:
+        for r in c.execute("SELECT * FROM comments WHERE entity_type=? ORDER BY created_at, id",
+                           (entity_type,)):
+            out.setdefault(str(r["entity_id"]), []).append(dict(r))
+    return out
+
+
+def delete_comment(comment_id):
+    with tx() as c:
+        if not c.execute("DELETE FROM comments WHERE id=?", (comment_id,)).rowcount:
+            raise DashboardError(f"comment {comment_id} not found")
+    return {"deleted": comment_id}
+
+
+# ------------------------------------------------------------------ attachments (links)
+
+ATTACH_SCHEMES = ("http", "https")
+
+
+def _clean_url(url):
+    """Only web links: `javascript:`, `data:` and the like are refused. A bare 'drive.google.com/x'
+    gets https:// in front."""
+    u = _text(url)
+    if not u:
+        raise DashboardError("url is required")
+    if re.search(r"\s", u):
+        raise DashboardError("a link can't contain spaces")
+    m = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*):", u)
+    if m and not re.match(r"^[^/]+:\d+(/|$)", u):          # 'host:8080/x' is a host, not a scheme
+        if m.group(1).lower() not in ATTACH_SCHEMES:
+            raise DashboardError(f"only http and https links are allowed, got '{m.group(1)}:'")
+        if not re.match(r"^[A-Za-z]+://[^/\s]", u):
+            raise DashboardError("that link has no address")
+    else:
+        u = "https://" + u
+    return u
+
+
+def _host(u):
+    m = re.match(r"^[A-Za-z]+://(?:[^/@]*@)?([^/:?#]+)", u)
+    return re.sub(r"^www\.", "", m.group(1)) if m else u
+
+
+def add_attachment(entity_type, entity_id, url, title=None, note=None):
+    """Attach a link to a task, subtask, test or campaign. Title defaults to the site name."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    url = _clean_url(url)
+    title = _text(title) or _host(url)
+    note = _text(note)
+    table = COMMENT_TABLES[entity_type]
+    with tx() as c:
+        if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (entity_id,)).fetchone():
+            raise DashboardError(f"{entity_type} {entity_id} not found")
+        cur = c.execute("INSERT INTO attachments (entity_type,entity_id,kind,title,url,note,created_at) "
+                        "VALUES (?,?,?,?,?,?,?)", (entity_type, entity_id, "link", title, url, note, _now()))
+        _log(c, "attachment_added", entity_type, entity_id, title, url=url)
+        return _one(c.execute("SELECT * FROM attachments WHERE id=?", (cur.lastrowid,)))
+
+
+def list_attachments(entity_type, entity_id):
+    """Links on one task, subtask, test or campaign, oldest first."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    with tx() as c:
+        return _rows(c.execute(
+            "SELECT * FROM attachments WHERE entity_type=? AND entity_id=? ORDER BY created_at, id",
+            (entity_type, entity_id)))
+
+
+def list_all_attachments(entity_type):
+    """Every link on tasks (or subtasks, tests, campaigns), grouped by entity id: {"12": [..], ...}."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    out = {}
+    with tx() as c:
+        for r in c.execute("SELECT * FROM attachments WHERE entity_type=? ORDER BY created_at, id",
+                           (entity_type,)):
+            out.setdefault(str(r["entity_id"]), []).append(dict(r))
+    return out
+
+
+def delete_attachment(attachment_id):
+    with tx() as c:
+        row = c.execute("SELECT entity_type, entity_id, title FROM attachments WHERE id=?",
+                        (attachment_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"attachment {attachment_id} not found")
+        c.execute("DELETE FROM attachments WHERE id=?", (attachment_id,))
+        _log(c, "attachment_removed", row[0], row[1], row[2])
+    return {"deleted": attachment_id}
+
+
+def list_tests(status=None, loop=None, open_only=False, project=None, owner=None, channel=None):
+    q, args = [TEST_SELECT + " WHERE 1=1"], []
+    if status:
+        q.append("AND status=?"); args.append(_check(status, TEST_STATUSES, "status"))
+    if open_only:
+        q.append("AND status IN ('Planned','Running')")
+    if loop:
+        q.append("AND loop=?"); args.append(_check(loop, LOOPS, "loop"))
+    if channel:
+        q.append("AND EXISTS (SELECT 1 FROM json_each(tests.channels) WHERE value=?)")
+        args.append(_check(channel, CHANNELS, "channel"))
+    if project:
+        q.append("AND project=?"); args.append(project)
+    if owner:
+        _owner_filter(q, args, "tests", "test", owner)
+    q.append("ORDER BY position, id")
+    with tx() as c:
+        return _rows(c.execute(" ".join(q), args), _test_out)
+
+
+# --------------------------------------------------------------------- settings
+
+def _settings(c):
+    return {r[0]: r[1] for r in c.execute("SELECT key, value FROM settings")}
+
+
+def get_settings():
+    with tx() as c:
+        return _settings(c)
+
+
+def wrapup_time(c=None):
+    """The time of day the wrap-up prompt appears (HH:MM, default 17:00)."""
+    if c is None:
+        with tx() as c2:
+            return _settings(c2).get("wrapup_time") or DEFAULT_WRAPUP_TIME
+    return _settings(c).get("wrapup_time") or DEFAULT_WRAPUP_TIME
+
+
+def set_setting(key, value):
+    _check(key, SETTING_KEYS, "setting key", nullable=False)
+    if key == "wrapup_time":
+        if value not in (None, ""):
+            try:
+                datetime.strptime(value, "%H:%M")
+            except (ValueError, TypeError):
+                raise DashboardError(f"wrapup_time must be HH:MM (24 hour), got '{value}'")
+    else:
+        value = _check_date(value, key)
+    with tx() as c:
+        if value is None:
+            c.execute("DELETE FROM settings WHERE key=?", (key,))
+        else:
+            c.execute("""INSERT INTO settings (key,value) VALUES (?,?)
+                         ON CONFLICT(key) DO UPDATE SET value=excluded.value""", (key, value))
+        return _settings(c)
+
+
+# ------------------------------------------------------------------- KPI catalog
+
+def upsert_kpi_def(metric_key, label, grp="Owned", loop=None, unit=None, target=None,
+                   sort_order=100, agg="sum", numerator_key=None, denominator_key=None,
+                   fmt="int", panel=None, headline=False):
+    _check(grp, GROUPS, "grp", nullable=False)
+    _check(loop, LOOPS, "loop")
+    _check(agg, AGGS, "agg", nullable=False)
+    _check(fmt, FMTS, "fmt", nullable=False)
+    _check(panel, PANELS, "panel")
+    with tx() as c:
+        if agg == "ratio":
+            if not (numerator_key and denominator_key):
+                raise DashboardError("ratio metrics need numerator_key and denominator_key")
+            for k in (numerator_key, denominator_key):
+                r = _one(c.execute("SELECT agg FROM kpi_defs WHERE metric_key=?", (k,)))
+                if not r:
+                    raise DashboardError(f"define '{k}' before using it in a ratio")
+                if r["agg"] == "ratio":
+                    raise DashboardError("a ratio can't be built from another ratio")
+        else:
+            numerator_key = denominator_key = None
+        c.execute(
+            """INSERT INTO kpi_defs (metric_key,label,grp,loop,unit,target,sort_order,agg,
+               numerator_key,denominator_key,fmt,panel,headline)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(metric_key) DO UPDATE SET label=excluded.label, grp=excluded.grp,
+               loop=excluded.loop, unit=excluded.unit, target=excluded.target,
+               sort_order=excluded.sort_order, agg=excluded.agg,
+               numerator_key=excluded.numerator_key, denominator_key=excluded.denominator_key,
+               fmt=excluded.fmt, panel=excluded.panel, headline=excluded.headline""",
+            (metric_key, label, grp, loop, unit, target, sort_order, agg, numerator_key,
+             denominator_key, fmt, panel, 1 if headline else 0))
+        return _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
+
+
+def delete_kpi_def(metric_key):
+    """Remove a metric definition. Refuses if it has data or another metric depends on it."""
+    with tx() as c:
+        if c.execute("SELECT 1 FROM kpi_snapshots WHERE metric_key=? LIMIT 1", (metric_key,)).fetchone():
+            raise DashboardError(f"'{metric_key}' has data; refusing to delete")
+        if c.execute("SELECT 1 FROM kpi_defs WHERE numerator_key=? OR denominator_key=?",
+                     (metric_key, metric_key)).fetchone():
+            raise DashboardError(f"another metric is built from '{metric_key}'")
+        c.execute("DELETE FROM kpi_defs WHERE metric_key=?", (metric_key,))
+    return {"deleted": metric_key}
+
+
+def list_kpi_defs():
+    with tx() as c:
+        return _rows(c.execute("SELECT * FROM kpi_defs ORDER BY grp, sort_order, label"))
+
+
+# ------------------------------------------------------------------ KPI values
+
+def upsert_kpis(rows, source="claude_sync", log=True):
+    """Batch write. rows: [{metric_key, date, value}]. Unknown metrics and ratio metrics
+    (which are computed, not stored) are rejected so typos don't silently create junk."""
+    _check(source, SOURCES, "source", nullable=False)
+    clean = []
+    for r in rows:
+        try:
+            key, d, v = r["metric_key"], _check_date(r["date"]), float(r["value"])
+        except (KeyError, TypeError, ValueError):
+            raise DashboardError(f"bad kpi row: {r!r}")
+        if not d:
+            raise DashboardError(f"missing date in row: {r!r}")
+        clean.append((key, d, v, source, _now()))
+    with tx() as c:
+        known = {r[0]: r[1] for r in c.execute("SELECT metric_key, agg FROM kpi_defs")}
+        unknown = sorted({k for k, *_ in clean} - set(known))
+        if unknown:
+            raise DashboardError(f"unknown metric_key(s): {', '.join(unknown)}")
+        ratios = sorted({k for k, *_ in clean if known[k] == "ratio"})
+        if ratios:
+            raise DashboardError(f"{', '.join(ratios)} is computed from other metrics; write its inputs instead")
+        c.executemany(
+            """INSERT INTO kpi_snapshots (metric_key,date,value,source,updated_at)
+               VALUES (?,?,?,?,?)
+               ON CONFLICT(metric_key,date) DO UPDATE SET value=excluded.value,
+               source=excluded.source, updated_at=excluded.updated_at""", clean)
+        if log:
+            c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)",
+                      (source, "upsert_kpis", len(clean)))
+            _log(c, "kpi_sync", None, None, None, source=source, rows=len(clean),
+                 metrics=sorted({k for k, *_ in clean}))
+    return {"written": len(clean)}
+
+
+def import_kpis_csv(text, source="csv"):
+    """Import long-format CSV with header: metric_key,date,value. Validates every row
+    before writing anything, so a bad file changes nothing."""
+    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
+    need = {"metric_key", "date", "value"}
+    if not reader.fieldnames or not need <= {h.strip() for h in reader.fieldnames}:
+        raise DashboardError("CSV needs a header row: metric_key,date,value")
+    rows = []
+    for n, r in enumerate(reader, start=2):
+        r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+        if not any(r.values()):
+            continue
+        try:
+            float(r["value"])
+        except ValueError:
+            raise DashboardError(f"line {n}: value '{r['value']}' is not a number")
+        rows.append({"metric_key": r["metric_key"], "date": r["date"], "value": r["value"]})
+    if not rows:
+        raise DashboardError("CSV has no data rows")
+    return upsert_kpis(rows, source=source)
+
+
+def get_kpi_series(metric_key, start, end):
+    """Daily stored values (ratio metrics are computed per day from their two series)."""
+    start, end = _check_date(start), _check_date(end)
+    with tx() as c:
+        d = _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
+        if not d:
+            raise DashboardError(f"unknown metric_key '{metric_key}'")
+        if d["agg"] != "ratio":
+            return _rows(c.execute(
+                """SELECT date, value, source FROM kpi_snapshots
+                   WHERE metric_key=? AND date BETWEEN ? AND ? ORDER BY date""",
+                (metric_key, start, end)))
+        out, day = [], _d(start)
+        while day <= _d(end):
+            v, n = _metric_value(c, d, day.isoformat(), day.isoformat())
+            if v is not None:
+                out.append({"date": day.isoformat(), "value": v, "source": "computed"})
+            day += timedelta(days=1)
+        return out
+
+
+# ------------------------------------------------------- KPI periods / comparisons
+
+def _raw(c, key, start, end, how):
+    fn = {"sum": "SUM(value)", "avg": "AVG(value)"}[how]
+    r = c.execute(f"SELECT {fn}, COUNT(*) FROM kpi_snapshots WHERE metric_key=? AND date BETWEEN ? AND ?",
+                  (key, start, end)).fetchone()
+    return r[0], r[1]
+
+
+def _metric_value(c, d, start, end):
+    """Aggregate one metric over [start, end]. Returns (value or None, days_with_data)."""
+    agg = d["agg"]
+    if agg == "ratio":
+        num, nn = _raw(c, d["numerator_key"], start, end, "sum")
+        den, dn = _raw(c, d["denominator_key"], start, end, "sum")
+        if num is None or not den:
+            return None, min(nn, dn)
+        return num / den * 100.0, min(nn, dn)
+    if agg == "last":
+        r = c.execute("""SELECT value FROM kpi_snapshots WHERE metric_key=? AND date BETWEEN ? AND ?
+                         ORDER BY date DESC LIMIT 1""", (d["metric_key"], start, end)).fetchone()
+        n = c.execute("SELECT COUNT(*) FROM kpi_snapshots WHERE metric_key=? AND date BETWEEN ? AND ?",
+                      (d["metric_key"], start, end)).fetchone()[0]
+        return (r[0] if r else None), n
+    return _raw(c, d["metric_key"], start, end, agg)
+
+
+def _delta(d, cur, prior):
+    kind = "pt" if (d["agg"] == "ratio" or d["fmt"] in ("pct", "score")) else "pct"
+    if cur is None or prior is None:
+        return None, kind
+    if kind == "pt":
+        return round(cur - prior, 2), kind
+    if prior == 0:
+        return None, kind
+    return round((cur - prior) / prior * 100.0, 1), kind
+
+
+def _latest_data_date(c):
+    r = c.execute("SELECT MAX(date) FROM kpi_snapshots").fetchone()[0]
+    return _d(r) if r else _nowdt().date() - timedelta(days=1)
+
+
+def _period_window(period, end_d, sem_start):
+    if period == "yesterday":
+        return end_d, end_d
+    if period == "7d":
+        return end_d - timedelta(days=6), end_d
+    if period == "28d":
+        return end_d - timedelta(days=27), end_d
+    if period == "mtd":
+        return end_d.replace(day=1), end_d
+    if not sem_start:
+        raise DashboardError("set the 'semester_start' setting first (period 'sem')")
+    s = _d(sem_start)
+    if s > end_d:
+        raise DashboardError(f"semester_start {sem_start} is after the data end {end_d}")
+    return s, end_d
+
+
+def _shift_days(compare, settings):
+    """Days to shift back for yoy / sem. Returns (days, aligned). 364 = 52 weeks so weekdays line up;
+    'sem' uses the real semester-start gap when both semester dates are set."""
+    if compare == "sem":
+        cur, prior = settings.get("semester_start"), settings.get("prior_semester_start")
+        if cur and prior:
+            return (_d(cur) - _d(prior)).days, True
+        return 364, False
+    return 364, True
+
+
+def _compare_window(compare, s, e, settings):
+    if compare == "prev":
+        n = (e - s).days + 1
+        return s - timedelta(days=n), s - timedelta(days=1), True
+    shift, aligned = _shift_days(compare, settings)
+    return s - timedelta(days=shift), e - timedelta(days=shift), aligned
+
+
+def kpi_summary(period="28d", compare="yoy", end=None, panel=None, headline=None, loop=None):
+    """Every (filtered) metric for a period with its comparison.
+    period: yesterday|7d|28d|mtd|sem. compare: yoy|sem|prev.
+    `end` defaults to the newest day that has data. delta is a percent for counts and
+    money, and percentage points for rates and scores (delta_kind tells which)."""
+    _check(period, PERIODS, "period", nullable=False)
+    _check(compare, COMPARES, "compare", nullable=False)
+    with tx() as c:
+        settings = _settings(c)
+        end_d = _d(_check_date(end)) if end else _latest_data_date(c)
+        s, e = _period_window(period, end_d, settings.get("semester_start"))
+        ps, pe, aligned = _compare_window(compare, s, e, settings)
+        q, args = ["SELECT * FROM kpi_defs WHERE 1=1"], []
+        if panel:
+            q.append("AND panel=?"); args.append(_check(panel, PANELS, "panel"))
+        if headline is not None:
+            q.append("AND headline=?"); args.append(1 if headline else 0)
+        if loop:
+            q.append("AND loop=?"); args.append(_check(loop, LOOPS, "loop"))
+        q.append("ORDER BY grp, sort_order, label")
+        metrics = []
+        for d in _rows(c.execute(" ".join(q), args)):
+            cur, cn = _metric_value(c, d, s.isoformat(), e.isoformat())
+            pri, pn = _metric_value(c, d, ps.isoformat(), pe.isoformat())
+            delta, kind = _delta(d, cur, pri)
+            metrics.append({**d, "current": cur, "prior": pri, "delta": delta, "delta_kind": kind,
+                            "days_with_data": {"current": cn, "prior": pn}})
+    return {"period": period, "compare": compare, "as_of": end_d.isoformat(),
+            "window": [s.isoformat(), e.isoformat()], "window_days": (e - s).days + 1,
+            "prior_window": [ps.isoformat(), pe.isoformat()], "aligned": aligned,
+            "metrics": metrics}
+
+
+def kpi_trend(metric_key, grain="weekly", buckets=None, end=None, compare="yoy"):
+    """Chart series: weekly (Monday-start; the newest week may be partial) or daily buckets,
+    each with the comparison value for the same days (so a partial week is compared fairly)."""
+    _check(grain, ("weekly", "daily"), "grain", nullable=False)
+    _check(compare, COMPARES, "compare", nullable=False)
+    n = int(buckets or (12 if grain == "weekly" else 28))
+    with tx() as c:
+        d = _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
+        if not d:
+            raise DashboardError(f"unknown metric_key '{metric_key}'")
+        settings = _settings(c)
+        end_d = _d(_check_date(end)) if end else _latest_data_date(c)
+        if grain == "weekly":
+            last = _d(monday_of(end_d))
+            wins = [(last - timedelta(days=7 * i), min(last - timedelta(days=7 * i) + timedelta(days=6), end_d))
+                    for i in reversed(range(n))]
+        else:
+            wins = [(end_d - timedelta(days=i), end_d - timedelta(days=i)) for i in reversed(range(n))]
+        out = []
+        for s, e in wins:
+            ps, pe, _ = _compare_window(compare, s, e, settings)
+            cur, _n = _metric_value(c, d, s.isoformat(), e.isoformat())
+            pri, _m = _metric_value(c, d, ps.isoformat(), pe.isoformat())
+            out.append({"start": s.isoformat(), "end": e.isoformat(), "value": cur, "prior": pri})
+    return {"metric_key": metric_key, "grain": grain, "compare": compare, "points": out}
+
+
+def get_yoy(metric_key, end=None, days=7, offset_days=364):
+    """Sum/aggregate of the last `days` ending `end` vs the same window `offset_days` earlier."""
+    with tx() as c:
+        d = _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
+        if not d:
+            raise DashboardError(f"unknown metric_key '{metric_key}'")
+        end_d = _d(_check_date(end)) if end else _latest_data_date(c)
+        start_d = end_d - timedelta(days=days - 1)
+        p_end, p_start = end_d - timedelta(days=offset_days), start_d - timedelta(days=offset_days)
+        cur, cn = _metric_value(c, d, start_d.isoformat(), end_d.isoformat())
+        prior, pn = _metric_value(c, d, p_start.isoformat(), p_end.isoformat())
+    delta, kind = _delta(d, cur, prior)
+    return {"metric_key": metric_key, "window": [start_d.isoformat(), end_d.isoformat()],
+            "current": cur, "prior": prior, "pct_change": delta if kind == "pct" else None,
+            "delta": delta, "delta_kind": kind, "days_with_data": {"current": cn, "prior": pn}}
+
+
+# -------------------------------------------------------------- AI search: do the proxies predict the outcome?
+
+AI_PROXIES = [("ai_crawler_hits", "AI crawler activity"), ("ai_gsc_impressions", "GSC AI impressions"),
+              ("bing_ai_citations", "Bing AI citations")]
+AI_OUTCOMES = [("ai_referral_sessions", "AI referral sessions"), ("ai_key_events", "Key events from AI")]
+AI_MIN_PAIRS, AI_EARLY_PAIRS, AI_T_MIN = 8, 20, 2.5
+
+
+def _pearson(x, y):
+    n = len(x)
+    if n < 3:
+        return None
+    mx, my = sum(x) / n, sum(y) / n
+    sxx = sum((a - mx) ** 2 for a in x)
+    syy = sum((b - my) ** 2 for b in y)
+    if sxx == 0 or syy == 0:
+        return None
+    return sum((a - mx) * (b - my) for a, b in zip(x, y)) / (sxx * syy) ** 0.5
+
+
+def _pct_changes(vals):
+    """Week-over-week % change; None where either week is missing or the earlier week is zero."""
+    return [None if (a is None or b is None or a == 0) else (b - a) / a * 100.0
+            for a, b in zip(vals, vals[1:])]
+
+
+def _ai_pair(proxy, outcome, max_lag):
+    """Best lag (the proxy leads the outcome by `lag` weeks) by |r| over week-over-week changes."""
+    best = None
+    for lag in range(0, max_lag + 1):
+        xs, ys = [], []
+        for t in range(lag, len(outcome)):
+            x, y = proxy[t - lag], outcome[t]
+            if x is not None and y is not None:
+                xs.append(x)
+                ys.append(y)
+        r = _pearson(xs, ys)
+        if r is None:
+            continue
+        if best is None or abs(r) > abs(best["r"]):
+            moved = [(x > 0) == (y > 0) for x, y in zip(xs, ys) if x != 0 and y != 0]
+            t = r * ((len(xs) - 2) / (1 - r * r)) ** 0.5 if abs(r) < 1 else 99.0 * (1 if r > 0 else -1)
+            best = {"r": round(r, 3), "lag": lag, "n": len(xs), "t": round(t, 2),
+                    "same_direction": sum(moved), "moved": len(moved)}
+    return best
+
+
+def _ai_weekly(keys, end, weeks):
+    """Complete Monday-Sunday weekly totals (None where a week lacks 7 days of data), oldest first."""
+    weeks = max(6, min(int(weeks), 104))
+    with tx() as c:
+        defs = {k: _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (k,))) for k in keys}
+        missing = [k for k, d in defs.items() if not d]
+        if missing:
+            raise DashboardError(f"missing metric definitions: {', '.join(missing)} (run seed)")
+        end_d = _d(_check_date(end)) if end else _latest_data_date(c)
+        last_monday = _d(monday_of(end_d))
+        if end_d - last_monday < timedelta(days=6):      # newest week is partial: use the one before
+            last_monday -= timedelta(days=7)
+        starts = [last_monday - timedelta(days=7 * i) for i in reversed(range(weeks))]
+        series = {}
+        for k in keys:
+            vals = []
+            for s in starts:
+                v, n = _metric_value(c, defs[k], s.isoformat(), (s + timedelta(days=6)).isoformat())
+                vals.append(v if (v is not None and n >= 7) else None)
+            series[k] = vals
+    return starts, series
+
+
+def _ai_verdict(b):
+    if b["r"] >= 0.5 and b["t"] >= AI_T_MIN:
+        return "tracks"
+    if b["r"] <= -0.5 and b["t"] <= -AI_T_MIN:
+        return "opposite"
+    return "weak" if abs(b["r"]) >= 0.3 else "none"
+
+
+def ai_predictiveness(end=None, weeks=26, max_lag=3):
+    """Association between each AI proxy and each outcome (AI sessions, key events), on week-over-week
+    changes of complete Monday-Sunday weeks. Not causation: a verdict is 'tracks' only with r >= 0.5 and
+    t >= 2.5 (a high bar because the best of several lags is picked). Fewer than 8 usable weeks of change =
+    'not_enough'; fewer than 20 = flagged 'early'. Also returns the weekly series for the chart."""
+    max_lag = max(0, min(int(max_lag), 6))
+    starts, series = _ai_weekly([k for k, _ in AI_PROXIES + AI_OUTCOMES], end, weeks)
+    changes = {k: _pct_changes(v) for k, v in series.items()}
+    labels = dict(AI_PROXIES + AI_OUTCOMES)
+    rows = []
+    for pk, _ in AI_PROXIES:
+        cells = {}
+        for ok, _ in AI_OUTCOMES:
+            b = _ai_pair(changes[pk], changes[ok], max_lag)
+            if not b or b["n"] < AI_MIN_PAIRS:
+                cells[ok] = {"verdict": "not_enough", "n": b["n"] if b else 0}
+                continue
+            b.update(verdict=_ai_verdict(b), early=b["n"] < AI_EARLY_PAIRS)
+            cells[ok] = b
+        rows.append({"proxy": pk, "label": labels[pk], "outcomes": cells})
+    return {"weeks": [s.isoformat() for s in starts], "basis": "week-over-week % change",
+            "proxies": [{"key": k, "label": l} for k, l in AI_PROXIES],
+            "outcomes": [{"key": k, "label": l} for k, l in AI_OUTCOMES],
+            "rows": rows, "series": series, "note": "Association, not proof of cause."}
+
+
+def ai_revenue_link(end=None, weeks=26, max_lag=3):
+    """How week-over-week changes in total AI referral sessions go with changes in overall revenue
+    (`sales_usd`), with revenue `lag` weeks after the traffic change (0..max_lag). Per lag: r, t, the weeks
+    used, the regression slope, and `usd_per_10pct`: the weekly revenue that goes with a 10% rise in AI
+    sessions (slope x average weekly revenue x 0.1). Overall revenue is mostly other channels, so expect
+    weak links; 'best' is the lag with the strongest |r|. Association, not proof of cause."""
+    max_lag = max(0, min(int(max_lag), 6))
+    starts, series = _ai_weekly(["ai_referral_sessions", "sales_usd"], end, weeks)
+    x, y = _pct_changes(series["ai_referral_sessions"]), _pct_changes(series["sales_usd"])
+    known = [v for v in series["sales_usd"] if v is not None]
+    avg_rev = sum(known) / len(known) if known else None
+    lags = []
+    for lag in range(0, max_lag + 1):
+        xs, ys = [], []
+        for t in range(lag, len(y)):
+            if x[t - lag] is not None and y[t] is not None:
+                xs.append(x[t - lag])
+                ys.append(y[t])
+        r = _pearson(xs, ys)
+        if r is None or len(xs) < AI_MIN_PAIRS:
+            lags.append({"lag": lag, "verdict": "not_enough", "n": len(xs)})
+            continue
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        slope = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / sum((a - mx) ** 2 for a in xs)
+        t = r * ((len(xs) - 2) / (1 - r * r)) ** 0.5 if abs(r) < 1 else 99.0 * (1 if r > 0 else -1)
+        cell = {"lag": lag, "r": round(r, 3), "t": round(t, 2), "n": len(xs), "slope": round(slope, 4),
+                "usd_per_10pct": None if avg_rev is None else round(avg_rev * slope * 0.1, 2),
+                "early": len(xs) < AI_EARLY_PAIRS}
+        cell["verdict"] = _ai_verdict(cell)
+        lags.append(cell)
+    scored = [c for c in lags if "r" in c]
+    best = max(scored, key=lambda c: abs(c["r"]))["lag"] if scored else None
+    return {"weeks": [s.isoformat() for s in starts], "basis": "week-over-week % change", "lags": lags,
+            "best_lag": best, "avg_weekly_revenue": None if avg_rev is None else round(avg_rev, 2),
+            "series": series, "note": "Association, not proof of cause."}
+
+
+# -------------------------------------------------------------- Reporting tables
+
+def define_breakdown(panel, table_key, title, columns, wide=False, sort_order=100):
+    """Define a Reporting table. columns: [{"key","label","type"}]; type is one of
+    name,int,intn (blank allowed, shown as a dash),txt,delta,dpt,share,money,status. Redefining keeps existing rows."""
+    _check(panel, PANELS, "panel", nullable=False)
+    cols = []
+    for col in columns:
+        try:
+            key, label, typ = col["key"], col["label"], col.get("type", "txt")
+        except (KeyError, TypeError, AttributeError):
+            raise DashboardError(f"bad column: {col!r}")
+        _check(typ, COL_TYPES, "column type", nullable=False)
+        cols.append({"key": key, "label": label, "type": typ})
+    if not cols:
+        raise DashboardError("a table needs at least one column")
+    with tx() as c:
+        c.execute(
+            """INSERT INTO breakdown_tables (panel,table_key,title,columns,wide,sort_order)
+               VALUES (?,?,?,?,?,?) ON CONFLICT(panel,table_key) DO UPDATE SET title=excluded.title,
+               columns=excluded.columns, wide=excluded.wide, sort_order=excluded.sort_order""",
+            (panel, table_key, title, json.dumps(cols), 1 if wide else 0, sort_order))
+    return {"panel": panel, "table_key": table_key, "title": title, "columns": cols}
+
+
+def replace_breakdown(panel, table_key, as_of, rows):
+    """Replace the rows of one table for one snapshot date.
+    rows: [{"label": "...", <column_key>: value, ...}] in display order."""
+    as_of = _check_date(as_of)
+    if not as_of:
+        raise DashboardError("as_of is required")
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM breakdown_tables WHERE panel=? AND table_key=?",
+                         (panel, table_key)).fetchone():
+            raise DashboardError(f"define_breakdown for {panel}/{table_key} first")
+        prepared = []
+        for pos, r in enumerate(rows):
+            if not isinstance(r, dict) or not r.get("label"):
+                raise DashboardError(f"each row needs a 'label': {r!r}")
+            prepared.append((panel, table_key, as_of, pos, str(r["label"]),
+                             json.dumps({k: v for k, v in r.items() if k != "label"})))
+        c.execute("DELETE FROM breakdown_rows WHERE panel=? AND table_key=? AND as_of=?",
+                  (panel, table_key, as_of))
+        c.executemany("""INSERT INTO breakdown_rows (panel,table_key,as_of,position,label,vals)
+                         VALUES (?,?,?,?,?,?)""", prepared)
+        c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)",
+                  ("claude_sync", f"breakdown {panel}/{table_key} {as_of}", len(prepared)))
+        _log(c, "breakdown_sync", None, None, f"{panel}/{table_key}", rows=len(prepared), as_of=as_of)
+    return {"panel": panel, "table_key": table_key, "as_of": as_of, "rows": len(prepared)}
+
+
+def get_breakdown(panel, as_of=None):
+    """All tables of a Reporting panel, each with its newest rows (or the given as_of)."""
+    _check(panel, PANELS, "panel", nullable=False)
+    as_of = _check_date(as_of)
+    out = []
+    with tx() as c:
+        for t in _rows(c.execute(
+                "SELECT * FROM breakdown_tables WHERE panel=? ORDER BY sort_order, title", (panel,))):
+            when = as_of or (c.execute(
+                "SELECT MAX(as_of) FROM breakdown_rows WHERE panel=? AND table_key=?",
+                (panel, t["table_key"])).fetchone()[0])
+            rows = []
+            if when:
+                for r in c.execute(
+                        """SELECT label, vals FROM breakdown_rows WHERE panel=? AND table_key=?
+                           AND as_of=? ORDER BY position""", (panel, t["table_key"], when)):
+                    rows.append({"label": r["label"], **json.loads(r["vals"])})
+            out.append({"table_key": t["table_key"], "title": t["title"], "wide": bool(t["wide"]),
+                        "columns": json.loads(t["columns"]), "as_of": when, "rows": rows})
+    return {"panel": panel, "tables": out}
+
+
+# -------------------------------------------------------------------- calendar
+
+def _cal_item_check(kind, title, start, end):
+    _check(kind, CAL_KINDS, "kind", nullable=False)
+    if not (title and str(title).strip()):
+        raise DashboardError("title is required")
+    start = _check_date(start, "start_date")
+    if not start:
+        raise DashboardError("start_date is required")
+    end = _check_date(end, "end_date") or start
+    if end < start:
+        raise DashboardError("end_date is before start_date")
+    return start, end
+
+
+def _check_campaign(c, campaign_id):
+    if campaign_id in (None, "", 0):
+        return None
+    try:
+        cid = int(campaign_id)
+    except (TypeError, ValueError):
+        raise DashboardError(f"campaign_id must be a campaign number, got {campaign_id!r}")
+    if not c.execute("SELECT 1 FROM campaigns WHERE id=?", (cid,)).fetchone():
+        raise DashboardError(f"campaign {cid} not found")
+    return cid
+
+
+def add_calendar_item(title, start_date, end_date=None, kind="event", loop=None, notes=None,
+                      campaign_id=None):
+    """A manual calendar item. With campaign_id it is a milestone of that campaign."""
+    start, end = _cal_item_check(kind, title, start_date, end_date)
+    _check(loop, LOOPS, "loop")
+    with tx() as c:
+        cid = _check_campaign(c, campaign_id)
+        cur = c.execute(
+            "INSERT INTO calendar_items (kind,title,start_date,end_date,loop,notes,campaign_id) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (kind, str(title).strip(), start, end, loop, _text(notes), cid))
+        return _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (cur.lastrowid,)))
+
+
+def update_calendar_item(item_id, **fields):
+    allowed = ("title", "start_date", "end_date", "kind", "loop", "notes", "campaign_id")
+    for k in fields:
+        if k not in allowed:
+            raise DashboardError(f"unknown calendar field '{k}'")
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (item_id,)))
+        if not row:
+            raise DashboardError(f"calendar item {item_id} not found")
+        merged = {**row, **fields}
+        start, end = _cal_item_check(merged["kind"], merged["title"], merged["start_date"], merged["end_date"])
+        _check(merged["loop"], LOOPS, "loop")
+        cid = _check_campaign(c, merged["campaign_id"])
+        c.execute("""UPDATE calendar_items SET kind=?,title=?,start_date=?,end_date=?,loop=?,notes=?,campaign_id=?
+                     WHERE id=?""", (merged["kind"], str(merged["title"]).strip(), start, end,
+                                     merged["loop"], _text(merged["notes"]), cid, item_id))
+        return _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (item_id,)))
+
+
+def delete_calendar_item(item_id):
+    with tx() as c:
+        if not c.execute("DELETE FROM calendar_items WHERE id=?", (item_id,)).rowcount:
+            raise DashboardError(f"calendar item {item_id} not found")
+    return {"deleted": item_id}
+
+
+def get_calendar(start, end, include_closed=False, campaign_id=None):
+    """Items overlapping [start, end]: manual items, plus tests and projects derived from their
+    own dates (so nothing is typed twice). Projects span their tasks' start..due dates. Open and
+    planned campaigns with dates appear as bands (kind 'camp'). With campaign_id, only that
+    campaign: its band, its milestones and its tasks' own dates."""
+    start, end = _check_date(start), _check_date(end)
+    if not (start and end):
+        raise DashboardError("start and end are required")
+    items = []
+    with tx() as c:
+        if campaign_id:
+            cid = _check_campaign(c, campaign_id)
+            camp = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (cid,)), _campaign_out)
+            if camp["start_date"] or camp["end_date"]:
+                s = camp["start_date"] or camp["end_date"]
+                items.append({"source": "campaign", "id": cid, "campaign_id": cid, "kind": "camp",
+                              "title": camp["name"], "start": s, "end": max(s, camp["end_date"] or s),
+                              "status": camp["status"]})
+            for r in c.execute("SELECT * FROM calendar_items WHERE campaign_id=?", (cid,)):
+                items.append({"source": "manual", "id": r["id"], "campaign_id": cid, "kind": r["kind"],
+                              "title": r["title"], "start": r["start_date"], "end": r["end_date"],
+                              "loop": r["loop"], "notes": r["notes"]})
+            for t in _rows(c.execute(
+                    TASK_STAR + " WHERE campaign_id=? AND (start_date IS NOT NULL OR due_date IS NOT NULL)",
+                    (cid,)), _task_out):
+                s = t["start_date"] or t["due_date"]
+                e = t["end_date"] or t["due_date"] or t["start_date"]
+                items.append({"source": "task", "id": t["id"], "campaign_id": cid, "kind": "task",
+                              "title": t["title"], "start": s, "end": max(s, e), "loop": t["loop"],
+                              "status": t["status"], "workstream": t["workstream"]})
+        else:
+            for r in c.execute("SELECT * FROM calendar_items"):
+                items.append({"source": "manual", "id": r["id"], "kind": r["kind"], "title": r["title"],
+                              "start": r["start_date"], "end": r["end_date"], "loop": r["loop"],
+                              "notes": r["notes"], "campaign_id": r["campaign_id"]})
+            for cp in _rows(c.execute("SELECT * FROM campaigns WHERE start_date IS NOT NULL "
+                                      "OR end_date IS NOT NULL"), _campaign_out):
+                if cp["status"] == "Closed" and not include_closed:
+                    continue
+                s = cp["start_date"] or cp["end_date"]
+                items.append({"source": "campaign", "id": cp["id"], "campaign_id": cp["id"], "kind": "camp",
+                              "title": cp["name"], "start": s, "end": max(s, cp["end_date"] or s),
+                              "status": cp["status"]})
+            for t in _rows(c.execute(TEST_STAR), _test_out):
+                closed = t["status"] in TEST_CLOSED
+                if closed and not include_closed:
+                    continue
+                s = t["start_date"] or t["opened_at"][:10]
+                e = t["end_date"] or (t["closed_at"] or t["opened_at"])[:10]
+                items.append({"source": "test", "id": t["id"], "kind": "test", "title": t["title"],
+                              "start": s, "end": max(s, e), "loop": t["loop"], "status": t["status"]})
+            projects = {}
+            for t in _rows(c.execute(
+                    TASK_STAR + " WHERE project IS NOT NULL AND status!='Completed' "
+                    "AND (start_date IS NOT NULL OR due_date IS NOT NULL)"), _task_out):
+                s = t["start_date"] or t["due_date"]
+                e = t["end_date"] or t["due_date"] or t["start_date"]
+                p = projects.setdefault(t["project"], {"start": s, "end": e, "loops": []})
+                p["start"], p["end"] = min(p["start"], s), max(p["end"], e)
+                if t["loop"]:
+                    p["loops"].append(t["loop"])
+            for name, p in projects.items():
+                loops = p["loops"]
+                items.append({"source": "project", "id": None, "kind": "proj", "title": name,
+                              "start": p["start"], "end": p["end"],
+                              "loop": max(set(loops), key=loops.count) if loops else None})
+    items = [i for i in items if i["start"] <= end and i["end"] >= start]
+    items.sort(key=lambda i: (i["start"], i["kind"], i["title"]))
+    return items
+
+
+# --------------------------------------------------------------------- schedule
+
+def replace_schedule(day, events, source="claude_sync"):
+    """Replace one day's timed events from a source (the daily Outlook sync)."""
+    day = _check_date(day)
+    with tx() as c:
+        c.execute("DELETE FROM schedule_events WHERE date=? AND source=?", (day, source))
+        for e in events:
+            c.execute(
+                """INSERT INTO schedule_events (date,start_time,end_time,title,source,external_id)
+                   VALUES (?,?,?,?,?,?)""",
+                (day, e["start_time"], e.get("end_time"), e["title"], source, e.get("external_id")))
+        c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)",
+                  (source, f"schedule {day}", len(events)))
+        _log(c, "schedule_sync", None, None, day, rows=len(events))
+    return get_schedule(day)
+
+
+def add_event(day, start_time, title, end_time=None):
+    with tx() as c:
+        cur = c.execute(
+            "INSERT INTO schedule_events (date,start_time,end_time,title,source) VALUES (?,?,?,?,'manual')",
+            (_check_date(day), start_time, end_time, title))
+        return _one(c.execute("SELECT * FROM schedule_events WHERE id=?", (cur.lastrowid,)))
+
+
+def get_schedule(day=None):
+    with tx() as c:
+        return _rows(c.execute(
+            "SELECT * FROM schedule_events WHERE date=? ORDER BY start_time",
+            (_check_date(day) or _today(),)))
+
+
+# ----------------------------------------------------------------------- weekly
+
+def monday_of(d):
+    d = _d(d) if isinstance(d, str) else d
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
+def week_facts(week_start=None):
+    """Raw material for the weekly update: what finished, which tests closed, KPI deltas."""
+    ws = monday_of(week_start or _today())
+    we = (_d(ws) + timedelta(days=6)).isoformat()
+    with tx() as c:
+        done = _rows(c.execute(
+            TASK_STAR + """ WHERE status='Completed'
+               AND date(completed_at) BETWEEN ? AND ? ORDER BY completed_at""", (ws, we)), _task_out)
+        closed = _rows(c.execute(
+            TEST_STAR + """ WHERE closed_at IS NOT NULL
+               AND date(closed_at) BETWEEN ? AND ?""", (ws, we)), _test_out)
+        for etype, rows in (("task", done), ("test", closed)):          # attached links ride along for the update
+            for r in rows:
+                r["attachments"] = [{"title": a["title"], "url": a["url"]} for a in c.execute(
+                    "SELECT title, url FROM attachments WHERE entity_type=? AND entity_id=? ORDER BY created_at, id",
+                    (etype, r["id"]))]
+        running = _rows(c.execute(TEST_STAR + " WHERE status='Running'"), _test_out)
+        upcoming = _rows(c.execute(
+            TASK_STAR + """ WHERE status!='Completed'
+               ORDER BY top3_rank IS NULL, top3_rank, due_date IS NULL, due_date LIMIT 15"""), _task_out)
+        subs_done = _rows(c.execute(
+            "SELECT s.*, t.title AS parent_title FROM subtasks s JOIN tasks t ON t.id=s.task_id "
+            "WHERE s.status='Completed' AND date(s.completed_at) BETWEEN ? AND ? ORDER BY s.completed_at",
+            (ws, we)))
+        started = [t for t in (_one(c.execute(TEST_STAR + " WHERE id=?", (r[0],)), _test_out)
+                               for r in c.execute("SELECT DISTINCT entity_id FROM activity_log "
+                                                  "WHERE kind='test_started' AND day BETWEEN ? AND ?", (ws, we))) if t]
+        created = _rows(c.execute(TEST_STAR + " WHERE date(opened_at) BETWEEN ? AND ?", (ws, we)),
+                        _test_out)
+        notes = [{"day": r["day"], "note": r["note"], "finished_at": r["finished_at"]} for r in c.execute(
+            "SELECT day, note, finished_at FROM wrapups WHERE day BETWEEN ? AND ? AND note IS NOT NULL "
+            "AND TRIM(note)!='' ORDER BY day", (ws, we))]
+    usage = usage_stats(ws, we)
+    camps = list_campaigns()
+    campaigns = {"active": [_campaign_brief(x) for x in camps if x["status"] != "Closed"],
+                 "closed_this_week": [_campaign_brief(x) for x in camps
+                                      if x["closed_at"] and ws <= x["closed_at"][:10] <= we]}
+    return {"week_start": ws, "week_end": we, "campaigns": campaigns, "completed_tasks": done, "completed_subtasks": subs_done,
+            "closed_tests": closed, "running_tests": running, "started_tests": started,
+            "new_tests": created, "wrapup_notes": notes, "open_tasks": upcoming,
+            "usage": usage["totals"],
+            "kpis": kpi_summary(period="7d", compare="yoy", end=_kpi_end(we))}
+
+
+def _kpi_end(week_end):
+    """The week's last day, or the newest day with data if that comes first, so days that
+    haven't synced yet don't drag every comparison down."""
+    with tx() as c:
+        latest = _latest_data_date(c)
+    return min(_d(week_end), latest).isoformat()
+
+
+def save_weekly_draft(week_start, summary, priorities, status="draft", options=None):
+    _check(status, ("draft", "reviewed", "sent"), "status", nullable=False)
+    ws = monday_of(_check_date(week_start))
+    opts = None if options is None else json.dumps(options)
+    with tx() as c:
+        c.execute(
+            """INSERT INTO weekly_updates (week_start,summary,priorities,options,status,updated_at)
+               VALUES (?,?,?,?,?,?) ON CONFLICT(week_start) DO UPDATE SET
+               summary=excluded.summary, priorities=excluded.priorities,
+               options=COALESCE(excluded.options, weekly_updates.options),
+               status=excluded.status, updated_at=excluded.updated_at""",
+            (ws, summary, priorities, opts, status, _now()))
+        _log(c, "weekly_saved", None, None, ws, status=status)
+        return _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,))))
+
+
+def _weekly_out(d):
+    if d:
+        d["options"] = json.loads(d["options"]) if d.get("options") else None
+    return d
+
+
+def get_weekly(week_start=None):
+    with tx() as c:
+        return _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?",
+                                          (monday_of(week_start or _today()),))))
+
+
+# =========================================================== sessions and activity
+
+SESSION_GAP = timedelta(minutes=30)     # a reload inside this gap continues the same session
+PING_CAP_SECONDS = 120                  # a ping counts at most this much active time
+
+
+def _dt(s):
+    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
+
+
+def _hm(s):
+    return s[11:16] if s else None
+
+
+def session_ping(session_id=None, source="ui"):
+    """Record that the app is open and in use. Call on page load and then about once a minute
+    while you are actually using it. Returns the session and today's first-open time."""
+    rollover()
+    now = _nowdt()
+    nows = now.strftime("%Y-%m-%d %H:%M:%S")
+    with tx() as c:
+        row = None
+        if session_id:
+            row = _one(c.execute("SELECT * FROM sessions WHERE id=?", (session_id,)))
+        if not row:
+            row = _one(c.execute("SELECT * FROM sessions WHERE source=? ORDER BY id DESC LIMIT 1", (source,)))
+        new = False
+        if row and row["day"] == nows[:10] and now - _dt(row["last_seen_at"]) <= SESSION_GAP:
+            gap = (now - _dt(row["last_seen_at"])).total_seconds()
+            c.execute("UPDATE sessions SET last_seen_at=?, active_seconds=active_seconds+? WHERE id=?",
+                      (nows, int(min(max(gap, 0), PING_CAP_SECONDS)), row["id"]))
+            sid = row["id"]
+        else:
+            sid = c.execute("INSERT INTO sessions (day,started_at,last_seen_at,source) VALUES (?,?,?,?)",
+                            (nows[:10], nows, nows, source)).lastrowid
+            new = True
+            _log(c, "session_start", "session", sid, None, source=source)
+        first = c.execute("SELECT MIN(started_at) FROM sessions WHERE day=?", (nows[:10],)).fetchone()[0]
+        s = _one(c.execute("SELECT * FROM sessions WHERE id=?", (sid,)))
+    return {**s, "new": new, "first_open_today": first}
+
+
+def get_activity(start=None, end=None, kind=None, limit=200):
+    """The activity record, newest first."""
+    end = _check_date(end) or _today()
+    start = _check_date(start) or (_d(end) - timedelta(days=6)).isoformat()
+    q, args = ["SELECT * FROM activity_log WHERE day BETWEEN ? AND ?"], [start, end]
+    if kind:
+        q.append("AND kind=?"); args.append(kind)
+    q.append("ORDER BY id DESC LIMIT ?"); args.append(int(limit))
+    with tx() as c:
+        rows = _rows(c.execute(" ".join(q), args))
+    for r in rows:
+        r["detail"] = json.loads(r["detail"]) if r["detail"] else None
+    return rows
+
+
+# ===================================================== the daily plan and wrap-up
+
+def next_working_day(d):
+    """The next Monday-to-Friday day after d (Friday's wrap-up plans Monday)."""
+    d = _d(d) if isinstance(d, str) else d
+    n = d + timedelta(days=1)
+    while n.weekday() >= 5:
+        n += timedelta(days=1)
+    return n
+
+
+def _snapshot_day(c, day):
+    """Remember who was in this day's Top 3: ranked tasks that are open, or finished on that day."""
+    rows = c.execute(
+        """SELECT id, title FROM tasks WHERE top3_rank IS NOT NULL
+           AND (status!='Completed' OR date(completed_at)=?) ORDER BY top3_rank, id""", (day,)).fetchall()
+    c.execute("DELETE FROM daily_plans WHERE plan_date=? AND kind='snapshot'", (day,))
+    for pos, r in enumerate(rows):
+        c.execute("INSERT INTO daily_plans (plan_date,kind,position,task_id,title,applied) VALUES (?,?,?,?,?,1)",
+                  (day, "snapshot", pos, r["id"], r["title"]))
+
+
+def _day_top3(c, day):
+    """That day's Top 3 with done / not done. Done = the task was completed on that very day."""
+    rows = c.execute(
+        """SELECT p.task_id, p.title, t.status, t.completed_at FROM daily_plans p
+           LEFT JOIN tasks t ON t.id = p.task_id WHERE p.plan_date=? AND p.kind='snapshot'
+           ORDER BY p.position""", (day,)).fetchall()
+    if not rows and day == _today():                    # today isn't closed yet: use the live ranks
+        rows = c.execute(
+            """SELECT id AS task_id, title, status, completed_at FROM tasks WHERE top3_rank IS NOT NULL
+               AND (status!='Completed' OR date(completed_at)=?) ORDER BY top3_rank, id""", (day,)).fetchall()
+    return [{"task_id": r["task_id"], "title": r["title"],
+             "done": bool(r["status"] == "Completed" and (r["completed_at"] or "")[:10] == day)} for r in rows]
+
+
+def rollover():
+    """Start of a new day, run once per day on first use: close out the last day you used the app,
+    drop finished items from yesterday's Top 3, then put tomorrow's plan (from the wrap-up) in place.
+    With no plan, unfinished Top 3 items simply carry over."""
+    today = _today()
+    with tx() as c:
+        if _settings(c).get("last_rollover") == today:
+            return None
+        used = c.execute(
+            "SELECT MAX(d) FROM (SELECT MAX(day) AS d FROM sessions WHERE day<? "
+            "UNION ALL SELECT MAX(day) FROM activity_log WHERE day<?)", (today, today)).fetchone()[0]
+        info = {"closed_day": None, "applied_plan": None, "carried": []}
+        if used and not c.execute("SELECT 1 FROM day_closes WHERE day=?", (used,)).fetchone():
+            _snapshot_day(c, used)
+            c.execute("INSERT INTO day_closes (day,closed_at,via) VALUES (?,?,'rollover')", (used, _now()))
+            info["closed_day"] = used
+        c.execute("UPDATE tasks SET top3_rank=NULL WHERE status='Completed' AND top3_rank IS NOT NULL "
+                  "AND date(completed_at)<?", (today,))
+        plan = c.execute("SELECT plan_date FROM daily_plans WHERE kind='plan' AND applied=0 AND plan_date<=? "
+                         "ORDER BY plan_date DESC LIMIT 1", (today,)).fetchone()
+        if plan:
+            ids = [r["task_id"] for r in c.execute(
+                "SELECT p.task_id FROM daily_plans p JOIN tasks t ON t.id=p.task_id "
+                "WHERE p.kind='plan' AND p.plan_date=? AND t.status!='Completed' ORDER BY p.position",
+                (plan[0],))]
+            if ids:
+                _apply_top3(c, ids)
+            c.execute("UPDATE daily_plans SET applied=1 WHERE kind='plan' AND applied=0 AND plan_date<=?", (today,))
+            info["applied_plan"] = plan[0]
+        info["carried"] = [r["title"] for r in c.execute(
+            "SELECT title FROM tasks WHERE top3_rank IS NOT NULL AND status!='Completed' ORDER BY top3_rank")]
+        c.execute("INSERT INTO settings (key,value) VALUES ('last_rollover',?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (today,))
+        _log(c, "rollover", None, None, None, **info)
+        return info
+
+
+def wrapup_candidates(for_day=None, limit=8):
+    """Suggested tasks for the next day's Top 3, each with a plain-language reason."""
+    for_day = _check_date(for_day) or next_working_day(_d(_today())).isoformat()
+    fd = _d(for_day)
+    out = []
+    for t in list_tasks():
+        score, why = 0, []
+        if t["is_top3"]:
+            score += 50; why.append("Carried over from today's Top 3")
+        if t["due_date"]:
+            dd, today = _d(t["due_date"]), _nowdt().date()
+            if dd < today:
+                score += 45; why.append("Overdue")
+            elif dd == today and today < fd:
+                score += 45; why.append("Due today")
+            elif dd == fd:
+                score += 40; why.append("Due " + fd.strftime("%a"))
+            elif dd <= fd + timedelta(days=3):
+                score += 15; why.append("Due soon")
+        if t["priority"] == "High":
+            score += 20; why.append("High priority")
+        elif t["priority"] == "Medium":
+            score += 8
+        if t["status"] in ("In progress", "Review", "Engineering review"):
+            score += 6; why.append("Already in progress")
+        if t["revenue_linked"]:
+            score += 10; why.append("Tied to revenue")
+        elif score:
+            why.append("No revenue link yet")
+        if t["start_date"] and t["start_date"] <= for_day and not t["due_date"]:
+            score += 4; why.append("Planned to start")
+        out.append({**t, "score": score, "reasons": why})
+    out.sort(key=lambda t: (-t["score"], t["due_date"] or "9999", t["id"]))
+    return out[:int(limit)]
+
+
+def _plan_rows(c, plan_date):
+    return _rows(c.execute("SELECT task_id, title, position FROM daily_plans "
+                           "WHERE kind='plan' AND plan_date=? ORDER BY position", (plan_date,)))
+
+
+def _session_summary(c, day):
+    r = c.execute("SELECT MIN(started_at), MAX(last_seen_at), COALESCE(SUM(active_seconds),0), COUNT(*) "
+                  "FROM sessions WHERE day=?", (day,)).fetchone()
+    return {"first_open": r[0], "last_seen": r[1], "active_minutes": round(r[2] / 60), "sessions": r[3]}
+
+
+def _done_titles(c, day):
+    """What got finished on a day, as plain lists of titles."""
+    tasks = [r["title"] for r in c.execute(
+        "SELECT title FROM tasks WHERE status='Completed' AND date(completed_at)=? ORDER BY completed_at", (day,))]
+    subs = [{"title": r["title"], "task": r["parent"]} for r in c.execute(
+        "SELECT s.title, t.title AS parent FROM subtasks s JOIN tasks t ON t.id=s.task_id "
+        "WHERE s.status='Completed' AND date(s.completed_at)=? ORDER BY s.completed_at", (day,))]
+    tests = [{"title": r["title"], "outcome": r["status"]} for r in c.execute(
+        "SELECT title, status FROM tests WHERE closed_at IS NOT NULL AND date(closed_at)=? ORDER BY closed_at", (day,))]
+    return {"tasks": tasks, "subtasks": subs, "tests_closed": tests}
+
+
+def wrapup_facts(day=None):
+    """Everything the wrap-up screen (or Claude) needs for a day: what got done, how the Top 3 went,
+    what is still in progress, suggestions for the next working day, and the note so far."""
+    rollover()
+    day = _check_date(day) or _today()
+    nd = next_working_day(_d(day)).isoformat()
+    cands = wrapup_candidates(nd)
+    with tx() as c:
+        completed_tasks = _rows(c.execute(
+            TASK_SELECT + " WHERE tasks.status='Completed' AND date(tasks.completed_at)=? ORDER BY tasks.completed_at",
+            (day,)), _task_out)
+        subs_done = _rows(c.execute(
+            "SELECT s.*, t.title AS parent_title FROM subtasks s JOIN tasks t ON t.id=s.task_id "
+            "WHERE s.status='Completed' AND date(s.completed_at)=? ORDER BY s.completed_at", (day,)))
+        tests_closed = _rows(c.execute(
+            TEST_SELECT + " WHERE tests.closed_at IS NOT NULL AND date(tests.closed_at)=?", (day,)), _test_out)
+        started_ids = [r[0] for r in c.execute(
+            "SELECT DISTINCT entity_id FROM activity_log WHERE kind='test_started' AND day=?", (day,))]
+        tests_started = [t for t in (_one(c.execute(TEST_SELECT + " WHERE tests.id=?", (i,)), _test_out)
+                                     for i in started_ids) if t]
+        in_progress = _rows(c.execute(
+            TASK_SELECT + " WHERE tasks.status!='Completed' AND (tasks.status IN ('In progress','Review','Engineering review') "
+            "OR tasks.top3_rank IS NOT NULL OR (tasks.due_date IS NOT NULL AND tasks.due_date<=?)) "
+            "ORDER BY tasks.top3_rank IS NULL, tasks.top3_rank, tasks.due_date IS NULL, tasks.due_date", (day,)), _task_out)
+        top3 = _day_top3(c, day)
+        row = _one(c.execute("SELECT * FROM wrapups WHERE day=?", (day,)))
+        plan = _plan_rows(c, nd)
+        session = _session_summary(c, day)
+        cutoff = wrapup_time(c)
+    n = len(top3)
+    return {"day": day, "next_day": nd, "next_day_label": _d(nd).strftime("%A"),
+            "completed": {"tasks": completed_tasks, "subtasks": subs_done, "tests_closed": tests_closed,
+                          "tests_started": tests_started},
+            "top3": top3, "top3_done": sum(1 for t in top3 if t["done"]),
+            "top3_perfect": bool(n and sum(1 for t in top3 if t["done"]) >= min(3, n)),
+            "in_progress": in_progress, "candidates": cands, "next_plan": plan,
+            "wrapup": _wrapup_out(row), "note": row["note"] if row else None,
+            "session": session, "wrapup_time": cutoff}
+
+
+def _wrapup_out(row):
+    if not row:
+        return None
+    d = dict(row)
+    d["completed"] = json.loads(d.pop("completed_json")) if d.get("completed_json") else None
+    return d
+
+
+def get_wrapup(day=None):
+    day = _check_date(day) or _today()
+    with tx() as c:
+        return _wrapup_out(_one(c.execute("SELECT * FROM wrapups WHERE day=?", (day,))))
+
+
+def list_wrapups(limit=30):
+    """Past wrap-ups, newest first: when you ended the day and the note you left yourself."""
+    with tx() as c:
+        return [_wrapup_out(r) for r in _rows(c.execute("SELECT * FROM wrapups ORDER BY day DESC LIMIT ?",
+                                                        (int(limit),)))]
+
+
+def save_wrapup(day=None, note=None, next_top3=None, complete_task_ids=None, finish=False):
+    """Save the wrap-up. note: your note to yourself. next_top3: task ids for the next working day,
+    in rank order (max 3). complete_task_ids: tasks you finished but hadn't ticked off.
+    finish=True stamps the time you ended the day (first time only) and closes the day out."""
+    rollover()
+    day = _check_date(day) or _today()
+    to_complete = list(dict.fromkeys(int(i) for i in (complete_task_ids or [])))
+    # check everything before changing anything, so a rejected save never leaves half of it done
+    for tid in to_complete:
+        if not get_task(tid):
+            raise DashboardError(f"task {tid} not found")
+    if next_top3 is not None:
+        for i in dict.fromkeys(int(i) for i in next_top3):
+            t = get_task(i)
+            if not t:
+                raise DashboardError(f"task {i} not found")
+            if i in to_complete:
+                raise DashboardError(f"'{t['title']}' is being marked done, so it can't be in the next top 3")
+            if t["status"] == "Completed":
+                raise DashboardError(f"task {i} is already completed")
+        if len(set(int(i) for i in next_top3)) > TOP3_MAX:
+            raise DashboardError(f"Top {TOP3_MAX} accepts at most {TOP3_MAX} tasks, got {len(set(int(i) for i in next_top3))}")
+    for tid in to_complete:
+        if get_task(tid)["status"] != "Completed":
+            complete_task(tid)
+    nd = next_working_day(_d(day)).isoformat()
+    with tx() as c:
+        if next_top3 is not None:
+            ids = list(dict.fromkeys(int(i) for i in next_top3))
+            if len(ids) > TOP3_MAX:
+                raise DashboardError(f"Top {TOP3_MAX} accepts at most {TOP3_MAX} tasks, got {len(ids)}")
+            titles = []
+            for i in ids:
+                r = c.execute("SELECT title, status FROM tasks WHERE id=?", (i,)).fetchone()
+                if not r:
+                    raise DashboardError(f"task {i} not found")
+                if r["status"] == "Completed":
+                    raise DashboardError(f"task {i} is already completed")
+                titles.append(r["title"])
+            c.execute("DELETE FROM daily_plans WHERE kind='plan' AND plan_date=?", (nd,))
+            for pos, (i, t) in enumerate(zip(ids, titles)):
+                c.execute("INSERT INTO daily_plans (plan_date,kind,position,task_id,title,applied) VALUES (?,?,?,?,?,0)",
+                          (nd, "plan", pos, i, t))
+            _log(c, "plan_set", None, None, None, plan_date=nd, task_ids=ids, titles=titles)
+        row = _one(c.execute("SELECT * FROM wrapups WHERE day=?", (day,)))
+        note_val = (row["note"] if row else None) if note is None else _text(note)
+        finished = row["finished_at"] if row else None
+        done_json = row["completed_json"] if row else None
+        first_finish = bool(finish and not finished)
+        if finish:
+            done_json = json.dumps(_done_titles(c, day))
+            finished = finished or _now()
+        c.execute("""INSERT INTO wrapups (day,note,finished_at,completed_json,updated_at) VALUES (?,?,?,?,?)
+                     ON CONFLICT(day) DO UPDATE SET note=excluded.note, finished_at=excluded.finished_at,
+                     completed_json=excluded.completed_json, updated_at=excluded.updated_at""",
+                  (day, note_val, finished, done_json, _now()))
+        if finish:
+            _snapshot_day(c, day)
+            c.execute("INSERT INTO day_closes (day,closed_at,via) VALUES (?,?,'wrapup') "
+                      "ON CONFLICT(day) DO UPDATE SET closed_at=excluded.closed_at, via='wrapup'", (day, _now()))
+            _log(c, "wrapup_finished" if first_finish else "wrapup_updated", None, None, day,
+                 has_note=bool(note_val), next_day=nd)
+        return _wrapup_out(_one(c.execute("SELECT * FROM wrapups WHERE day=?", (day,))))
+
+
+def _wrapup_state(c, day):
+    """The small wrap-up block that rides along with Today."""
+    row = _one(c.execute("SELECT * FROM wrapups WHERE day=?", (day,)))
+    last = _one(c.execute("SELECT day, note, finished_at FROM wrapups WHERE day<? AND note IS NOT NULL "
+                          "AND TRIM(note)!='' ORDER BY day DESC LIMIT 1", (day,)))
+    t = wrapup_time(c)
+    now = _nowdt()
+    finished = bool(row and row["finished_at"])
+    return {"time": t, "due": bool(day == _today() and now.strftime("%H:%M") >= t and not finished),
+            "finished_at": row["finished_at"] if row else None, "note": row["note"] if row else None,
+            "last_note": last, "next_plan": _plan_rows(c, next_working_day(_d(day)).isoformat())}
+
+
+# ============================================================== usage statistics
+
+def usage_stats(start=None, end=None):
+    """Day-by-day usage record plus totals: when you opened the app and ended the day, how long you
+    were active, and what you got done. Computed from the activity record, so it never changes."""
+    end = _check_date(end) or _today()
+    start = _check_date(start) or (_d(end) - timedelta(days=13)).isoformat()
+    if start > end:
+        raise DashboardError("start is after end")
+    days, counts = [], {}
+    with tx() as c:
+        for r in c.execute("SELECT day, kind, actor, COUNT(*) n FROM activity_log WHERE day BETWEEN ? AND ? "
+                           "GROUP BY day, kind, actor", (start, end)):
+            counts.setdefault(r["day"], {}).setdefault(r["kind"], {})[r["actor"]] = r["n"]
+        sess = {r["day"]: r for r in c.execute(
+            "SELECT day, MIN(started_at) f, MAX(last_seen_at) l, SUM(active_seconds) a, COUNT(*) n "
+            "FROM sessions WHERE day BETWEEN ? AND ? GROUP BY day", (start, end))}
+        wraps = {r["day"]: r for r in c.execute("SELECT day, finished_at FROM wrapups WHERE day BETWEEN ? AND ?",
+                                                (start, end))}
+        d = _d(start)
+        while d <= _d(end):
+            iso = d.isoformat()
+            k = counts.get(iso, {})
+            n = lambda kind: sum(k.get(kind, {}).values())
+            s, w = sess.get(iso), wraps.get(iso)
+            top3 = _day_top3(c, iso)
+            done = sum(1 for t in top3 if t["done"])
+            days.append({
+                "day": iso, "weekday": d.strftime("%a"),
+                "first_open": _hm(s["f"]) if s else None, "last_active": _hm(s["l"]) if s else None,
+                "active_minutes": round((s["a"] or 0) / 60) if s else 0, "sessions": s["n"] if s else 0,
+                "wrapup_done": bool(w and w["finished_at"]), "wrapup_at": _hm(w["finished_at"]) if w else None,
+                "tasks_created": n("task_created"), "tasks_completed": n("task_completed"),
+                "tasks_completed_by_claude": k.get("task_completed", {}).get("claude", 0),
+                "subtasks_completed": n("subtask_completed"),
+                "tests_started": n("test_started"), "tests_closed": n("test_closed"),
+                "tests_won": 0, "tests_lost": 0, "comments": n("comment_added"),
+                "top3_total": len(top3), "top3_done": done,
+                "top3_perfect": bool(top3 and done >= min(3, len(top3))), "events": sum(sum(v.values()) for v in k.values())})
+            d += timedelta(days=1)
+        for r in c.execute("SELECT day, json_extract(detail,'$.outcome') o, COUNT(*) n FROM activity_log "
+                           "WHERE kind='test_closed' AND day BETWEEN ? AND ? GROUP BY day, o", (start, end)):
+            row = next(x for x in days if x["day"] == r["day"])
+            if r["o"] == "Won":
+                row["tests_won"] = r["n"]
+            elif r["o"] == "Lost":
+                row["tests_lost"] = r["n"]
+    active = [x for x in days if x["sessions"] or x["events"]]
+
+    def avg_time(vals):
+        if not vals:
+            return None
+        m = sum(int(v[:2]) * 60 + int(v[3:]) for v in vals) // len(vals)
+        return f"{m // 60:02d}:{m % 60:02d}"
+    totals = {
+        "days": len(days), "days_active": len(active),
+        "wrapups": sum(1 for x in days if x["wrapup_done"]),
+        "perfect_top3_days": sum(1 for x in days if x["top3_perfect"]),
+        "days_with_top3": sum(1 for x in days if x["top3_total"]),
+        "top3_done": sum(x["top3_done"] for x in days), "top3_total": sum(x["top3_total"] for x in days),
+        "tasks_completed": sum(x["tasks_completed"] for x in days),
+        "tasks_completed_by_claude": sum(x["tasks_completed_by_claude"] for x in days),
+        "subtasks_completed": sum(x["subtasks_completed"] for x in days),
+        "tasks_created": sum(x["tasks_created"] for x in days),
+        "tests_started": sum(x["tests_started"] for x in days), "tests_closed": sum(x["tests_closed"] for x in days),
+        "tests_won": sum(x["tests_won"] for x in days), "tests_lost": sum(x["tests_lost"] for x in days),
+        "comments": sum(x["comments"] for x in days),
+        "active_minutes": sum(x["active_minutes"] for x in days),
+        "avg_first_open": avg_time([x["first_open"] for x in days if x["first_open"]]),
+        "avg_wrapup_time": avg_time([x["wrapup_at"] for x in days if x["wrapup_at"]]),
+    }
+    return {"start": start, "end": end, "days": days, "totals": totals}
+
+
+# ------------------------------------------------------------------- loops, today
+
+def get_loop(loop, period="28d", compare="yoy", days=30):
+    """One loop's view: its metrics with comparison, open work and revenue-link gaps,
+    and what recently moved it (finished tasks, closed tests)."""
+    _check(loop, LOOPS, "loop", nullable=False)
+    since = (_nowdt().date() - timedelta(days=days)).isoformat()
+    open_tasks = list_tasks(loop=loop)
+    with tx() as c:
+        done = _rows(c.execute(
+            TASK_STAR + """ WHERE loop=? AND status='Completed' AND date(completed_at)>=?
+               ORDER BY completed_at DESC""", (loop, since)), _task_out)
+        closed = _rows(c.execute(
+            TEST_STAR + """ WHERE loop=? AND closed_at IS NOT NULL AND date(closed_at)>=?
+               ORDER BY closed_at DESC""", (loop, since)), _test_out)
+    return {"loop": loop,
+            "kpis": kpi_summary(period=period, compare=compare, loop=loop),
+            "open_tasks": open_tasks,
+            "open_without_revenue_link": [t for t in open_tasks if not t["revenue_linked"]],
+            "open_tests": list_tests(loop=loop, open_only=True),
+            "recently_completed_tasks": done, "recently_closed_tests": closed}
+
+
+def get_today(day=None, period="28d", compare="yoy"):
+    """One call that feeds the whole Today screen (and Claude's morning check-in)."""
+    rollover()
+    day = _check_date(day) or _today()
+    loop_counts = {}
+    with tx() as c:
+        for r in c.execute(
+                "SELECT COALESCE(loop,'untagged') l, COUNT(*) n FROM tasks WHERE status!='Completed' GROUP BY l"):
+            loop_counts[r["l"]] = r["n"]
+        last_sync = _one(c.execute("SELECT * FROM sync_log ORDER BY id DESC LIMIT 1"))
+        wrap = _wrapup_state(c, day)
+        session = _session_summary(c, day)
+    open_tasks = list_tasks()
+    done_today = [t for t in list_tasks(top3=True, include_completed=True)
+                  if t["status"] == "Completed" and (t["completed_at"] or "")[:10] == day]
+    top3 = sorted([t for t in open_tasks if t["is_top3"]] + done_today,
+                  key=lambda t: (t["top3_rank"], t["status"] == "Completed"))
+    return {
+        "date": day,
+        "top3": top3,                      # rank order; includes today's finished Top 3 items
+        "tasks_due": [t for t in open_tasks if t["due_date"] and t["due_date"] <= day],
+        "no_revenue_link": [t for t in open_tasks if not t["revenue_linked"]],
+        "untagged_tasks": [t for t in open_tasks if not t["loop"]],
+        "open_task_counts_by_loop": loop_counts,
+        "schedule": get_schedule(day),
+        "kpis": kpi_summary(period=period, compare=compare),
+        "open_tests": list_tests(open_only=True),
+        "campaigns": [_campaign_brief(x) for x in list_campaigns() if x["status"] != "Closed"],
+        "last_sync": last_sync,
+        "wrapup": wrap,                    # prompt time, whether it's due, last night's note, tomorrow's plan
+        "session": session,                # when you first opened the app today, active minutes
+    }
+
+
+def get_bootstrap():
+    """Everything the board screens need in one call: tasks (including finished), tests, all
+    comments, ordered groups, settings."""
+    rollover()
+    with tx() as c:
+        wrap = _wrapup_state(c, _today())
+    return {"today": _today(), "wrapup": wrap,
+            "tasks": list_tasks(include_completed=True),
+            "subtasks": list_all_subtasks(),
+            "tests": list_tests(),
+            "campaigns": list_campaigns(),
+            "comments": {"task": list_all_comments("task"), "test": list_all_comments("test"),
+                         "subtask": list_all_comments("subtask"), "campaign": list_all_comments("campaign")},
+            "attachments": {k: list_all_attachments(k) for k in COMMENT_TYPES},
+            "people": list_people(include_archived=True),
+            "groups": {"task": list_groups("task"), "test": list_groups("test")},
+            "settings": get_settings()}
+
+
+# ------------------------------------------------------------- export / backup
+
+EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "breakdown_tables",
+                 "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
+                 "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes")
+
+
+def export_all():
+    with tx() as c:
+        return {t: _rows(c.execute(f"SELECT * FROM {t}")) for t in EXPORT_TABLES}
+
+
+def backup(dest_dir=None):
+    """Consistent copy of the live DB (SQLite online backup; safe while in use)."""
+    dest_dir = dest_dir or os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups")
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, f"dashboard-{datetime.now():%Y%m%d-%H%M%S}.db")
+    src = connect()
+    try:
+        out = sqlite3.connect(dest)
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+    finally:
+        src.close()
+    return dest

@@ -1,0 +1,92 @@
+"""Run: python app/test_web.py -- builds the live page from the mockup and checks it is served."""
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+os.environ["DASHBOARD_DB"] = os.path.join(tempfile.mkdtemp(), "web.db")
+sys.path.insert(0, HERE)
+
+subprocess.run([sys.executable, os.path.join(ROOT, "build_web.py")], check=True, stdout=subprocess.DEVNULL)
+import api  # noqa: E402
+
+c = api.app.test_client()
+H = {"Host": "127.0.0.1:5000"}
+
+page = c.get("/", headers=H)
+html = page.get_data(as_text=True)
+assert page.status_code == 200
+assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
+    "live.js must load after the mockup's own script"
+assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
+assert html.count("<script src=") == 4 and "</body>" in html
+assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
+assert 'href="campaigns.css"' in html
+assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
+assert html.index('src="wrapup.js"') > html.index('src="live.js"'), "wrapup.js builds on live.js"
+for name, marker in (("live.js", "syncAll"), ("live.css", "live-loading"), ("wrapup.js", "makePicker"),
+                     ("wrapup.css", "wr-slot"), ("reorder.js", "rd-grip"), ("reorder.css", "rd-ghost"),
+                     ("campaigns.js", "v-campaigns"), ("campaigns.css", "cmp-row")):
+    r = c.get("/" + name, headers=H)
+    assert r.status_code == 200 and marker in r.get_data(as_text=True), name
+assert c.get("/nope.js", headers=H).status_code == 404
+
+# the new screen's class names must not collide with the mockup's own (the Test write-up page owns "wu-")
+import re
+mock = open(os.path.join(ROOT, "mockups", "board.html"), encoding="utf-8").read()
+ours = set(re.findall(r"\.(wr-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "wrapup.css"), encoding="utf-8").read()))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
+assert not clash, "wrapup.css reuses class names the mockup already styles: " + ", ".join(clash)
+assert "wu-" not in open(os.path.join(ROOT, "web", "wrapup.css"), encoding="utf-8").read().replace("#wu", ""), \
+    "wrapup.css must not use the mockup's wu- prefix"
+
+ours = set(re.findall(r"\.(rd-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "reorder.css"), encoding="utf-8").read()))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
+assert not clash, "reorder.css reuses class names the mockup already styles: " + ", ".join(clash)
+ours = set(re.findall(r"\.(cmp-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "campaigns.css"), encoding="utf-8").read()))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"", mock))
+assert not clash, "campaigns.css reuses class names the mockup already styles: " + ", ".join(clash)
+for el_id in ("ptb", "ptable", "pboard", "pgantt", "newPop", "groupPop", "hidePop", "viewPop", "tbNew", "tbGroup", "tbSearch", "tbSearchBtn", "v-projects"):
+    assert 'id="' + el_id + '"' in mock, "campaigns.js moves the Projects board into its Tasks tab and needs #" + el_id
+for fn in ("renderTestsTable", "refreshTests", "renderProjects", "filtersActive", "tFiltersActive", "testById"):
+    assert ("function " + fn + "(") in mock, "reorder.js needs the mockup function " + fn
+
+# the mockup must still expose everything live.js hooks into; if a redesign renames one,
+# fail here with a clear message instead of a blank page
+needed = ["TASKS", "TESTS", "GROUPS", "TG", "EVENTS", "SUBS", "GLANCE", "WEEKLY", "WEEKS", "PEOPLE", "STATUS_OF", "TST",
+          "renderProjects", "renderTop3", "refreshTests", "commit", "renderGlance", "drawToday", "renderMetric",
+          "renderReporting", "renderLoop", "renderLive", "buildTiles", "route", "tlParse", "tlFmt", "iso2md",
+          "md2iso", "taskById", "testById", "tAlias", "tLabel", "personName", "setStatus", "drawBars", "ctlHTML",
+          "dailySeries", "parseNum", "deltaOf", "scaleF", "pctD", "ptD", "usd", "toast", "esc", "chip",
+          "cellHTML", "addTask", "toggleDone", "STATUS_OF", "PEOPLE",
+          "visibleTasks", "groupsFor", "visCols", "renderTable", "renderToolbar", "renderProjects", "renderGantt", "setPMode",
+          "aiBodyHTML", "aiDraw", "aiModel", "aiRevHTML", "kMetric", "rPanel",
+          "sortList", "optBtn", "cpBody", "cpOptions", "cpClose", "closePop", "commit",
+          "ownsOf", "setOwns", "avatars", "activePeople", "ownerPeople", "addPerson", "openPeople", "PEOPLE_OFF"]   # campaigns.js and live.js hook these (owners)
+missing = [n for n in needed if ("function " + n + "(") not in html and ("var " + n + "=") not in html
+           and ("var " + n + " =") not in html and (", " + n + "=") not in html and ("," + n + "=") not in html]
+assert not missing, "mockup no longer defines: " + ", ".join(missing)
+# completion moment + Hide completed: campaigns.js carries P.hideDone per board, and the counters, the exit
+# animation and the filter all live in the mockup
+for fn in ("scopeTasks", "hiddenDoneCount", "cntHTML", "lvAttr", "celebrate", "settleLinger", "fwAnchor", "showDone"):
+    assert ("function " + fn + "(") in mock, "completion feature needs the mockup function " + fn
+for marker in ("hideDone:true", "data-hd", "data-showdone", "var FW=", "if(RAW)return TASKS.slice()",
+               "P.hideDone&&x.col===4&&!LINGER[x.id]", "x.col!==4}).length,all.length"):
+    assert marker in mock, "mockup lost part of the completion feature: " + marker
+assert "hideDone: P.hideDone" in open(os.path.join(ROOT, "web", "campaigns.js"), encoding="utf-8").read(), \
+    "campaigns.js must save and restore each board's Hide completed setting"
+# attached links: the drawer lives in the mockup (x.at), live.js adapts it and the Undo window applies
+for fn in ("renderThread", "openThread", "postLink", "safeHref", "hostOf"):
+    assert ("function " + fn + "(") in mock, "links feature needs the mockup function " + fn
+for marker in ("data-adel", "#lkPost", "target=\"_blank\" rel=\"noopener noreferrer\""):
+    assert marker in mock, "mockup lost part of the links feature: " + marker
+live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
+for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(", "/attachments", "function mailLinks("):
+    assert marker in live, "live.js lost part of the links feature: " + marker
+# owners: live.js tracks the list ('owns') and loads people from the bootstrap, and the mockup's pickers use them
+live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
+assert "'owns'" in live and "setPeople(boot.people)" in live and "window.livePeople" in live,     "live.js must track owners as a list, load people from the server and expose livePeople"
+assert "owners" in live and "ownerIds(" in live
+print("web build test passed")

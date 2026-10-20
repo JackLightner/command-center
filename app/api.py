@@ -1,0 +1,596 @@
+"""Flask API: localhost only. One route per db.py function, no logic of its own.
+Also serves the front end from ../web if it exists (no build step)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from flask import Flask, jsonify, request, send_from_directory  # noqa: E402
+
+import db  # noqa: E402
+
+WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))
+app = Flask(__name__, static_folder=None)
+db.init_db()
+
+
+@app.errorhandler(db.DashboardError)
+def _bad_request(e):
+    return jsonify(error=str(e)), 400
+
+
+@app.errorhandler(404)
+def _not_found(e):
+    return jsonify(error="not found"), 404
+
+
+@app.after_request
+def _no_cache(resp):
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.before_request
+def _tag_actor():
+    db.set_actor("ui")          # everything that comes through the page is recorded as yours
+
+
+@app.before_request
+def _local_only():
+    # Belt and braces on top of binding 127.0.0.1: reject foreign Host headers (DNS rebinding).
+    host = (request.host or "").split(":")[0]
+    if host not in ("127.0.0.1", "localhost"):
+        return jsonify(error="localhost only"), 403
+
+
+def body():
+    return request.get_json(silent=True) or {}
+
+
+def qbool(name):
+    v = request.args.get(name)
+    return None if v is None else v.lower() in ("1", "true", "yes")
+
+
+def qint(name, default=None):
+    v = request.args.get(name)
+    try:
+        return int(v) if v not in (None, "") else default
+    except ValueError:
+        raise db.DashboardError(f"{name} must be a whole number")
+
+
+# --------------------------------------------------------------------- today
+@app.get("/api/today")
+def today():
+    a = request.args
+    return jsonify(db.get_today(a.get("date"), a.get("period", "28d"), a.get("compare", "yoy")))
+
+
+# --------------------------------------------------------------------- tasks
+@app.get("/api/tasks")
+def tasks_list():
+    a = request.args
+    return jsonify(db.list_tasks(a.get("status"), a.get("loop"), a.get("channel"), qbool("top3"),
+                                 bool(qbool("include_completed")), a.get("due_on_or_before"),
+                                 a.get("project"), a.get("owner"), a.get("priority"),
+                                 campaign_id=qint("campaign_id")))
+
+
+@app.post("/api/tasks")
+def tasks_add():
+    b = body()
+    title = b.pop("title", None)
+    return jsonify(db.add_task(title, **b)), 201
+
+
+@app.get("/api/tasks/<int:tid>")
+def tasks_get(tid):
+    t = db.get_task(tid)
+    return (jsonify(t), 200) if t else (jsonify(error="not found"), 404)
+
+
+@app.patch("/api/tasks/<int:tid>")
+def tasks_update(tid):
+    return jsonify(db.update_task(tid, **body()))
+
+
+@app.post("/api/tasks/<int:tid>/complete")
+def tasks_complete(tid):
+    return jsonify(db.complete_task(tid))
+
+
+@app.delete("/api/tasks/<int:tid>")
+def tasks_delete(tid):
+    return jsonify(db.delete_task(tid))
+
+
+@app.put("/api/top3")
+def top3_set():
+    """Body: {"task_ids": [first, second, third]}; position = rank."""
+    return jsonify(db.set_top3(body().get("task_ids", [])))
+
+
+# ------------------------------------------------- wrap-up, sessions, usage stats
+@app.get("/api/wrapup/facts")
+def wrapup_facts():
+    return jsonify(db.wrapup_facts(request.args.get("day")))
+
+
+@app.get("/api/wrapup")
+def wrapup_get():
+    return jsonify(db.get_wrapup(request.args.get("day")))
+
+
+@app.put("/api/wrapup")
+def wrapup_save():
+    b = body()
+    return jsonify(db.save_wrapup(b.get("day"), b.get("note"), b.get("next_top3"),
+                                  b.get("complete_task_ids"), bool(b.get("finish"))))
+
+
+@app.get("/api/wrapups")
+def wrapups_list():
+    return jsonify(db.list_wrapups(qint("limit", 30)))
+
+
+@app.get("/api/top3/candidates")
+def top3_candidates():
+    return jsonify(db.wrapup_candidates(request.args.get("for"), qint("limit", 8)))
+
+
+@app.post("/api/sessions/ping")
+def session_ping():
+    return jsonify(db.session_ping(body().get("session_id")))
+
+
+@app.get("/api/stats")
+def stats():
+    a = request.args
+    return jsonify(db.usage_stats(a.get("start"), a.get("end")))
+
+
+@app.get("/api/activity")
+def activity():
+    a = request.args
+    return jsonify(db.get_activity(a.get("start"), a.get("end"), a.get("kind"), qint("limit", 200)))
+
+
+# ------------------------------------------------------------------- subtasks
+@app.get("/api/tasks/<int:tid>/subtasks")
+def subtasks_list(tid):
+    return jsonify(db.list_subtasks(tid))
+
+
+@app.post("/api/tasks/<int:tid>/subtasks")
+def subtasks_add(tid):
+    b = body()
+    title = b.pop("title", None)
+    return jsonify(db.add_subtask(tid, title, **b)), 201
+
+
+@app.get("/api/subtasks/<int:sid>")
+def subtasks_get(sid):
+    s = db.get_subtask(sid)
+    return (jsonify(s), 200) if s else (jsonify(error="not found"), 404)
+
+
+@app.patch("/api/subtasks/<int:sid>")
+def subtasks_update(sid):
+    return jsonify(db.update_subtask(sid, **body()))
+
+
+@app.post("/api/subtasks/<int:sid>/complete")
+def subtasks_complete(sid):
+    return jsonify(db.complete_subtask(sid))
+
+
+@app.delete("/api/subtasks/<int:sid>")
+def subtasks_delete(sid):
+    return jsonify(db.delete_subtask(sid))
+
+
+# --------------------------------------------------------------------- tests
+@app.get("/api/tests")
+def tests_list():
+    a = request.args
+    return jsonify(db.list_tests(a.get("status"), a.get("loop"), bool(qbool("open_only")),
+                                 a.get("project"), a.get("owner"), a.get("channel")))
+
+
+@app.post("/api/tests")
+def tests_add():
+    b = body()
+    title = b.pop("title", None)
+    return jsonify(db.add_test(title, **b)), 201
+
+
+@app.get("/api/tests/<int:tid>")
+def tests_get(tid):
+    t = db.get_test(tid)
+    return (jsonify(t), 200) if t else (jsonify(error="not found"), 404)
+
+
+@app.patch("/api/tests/<int:tid>")
+def tests_update(tid):
+    return jsonify(db.update_test(tid, **body()))
+
+
+@app.post("/api/tests/<int:tid>/close")
+def tests_close(tid):
+    b = body()
+    return jsonify(db.close_test(tid, b.get("status"), b.get("result"), b.get("result_note"),
+                                 b.get("next_step")))
+
+
+@app.delete("/api/tests/<int:tid>")
+def tests_delete(tid):
+    return jsonify(db.delete_test(tid))
+
+
+# ------------------------------------------------------------------ campaigns
+@app.get("/api/campaigns")
+def campaigns_list():
+    return jsonify(db.list_campaigns(request.args.get("status")))
+
+
+@app.post("/api/campaigns")
+def campaigns_add():
+    b = body()
+    name = b.pop("name", None)
+    return jsonify(db.add_campaign(name, **b)), 201
+
+
+@app.get("/api/campaigns/<int:cid>")
+def campaigns_get(cid):
+    return jsonify(db.get_campaign(cid))
+
+
+@app.patch("/api/campaigns/<int:cid>")
+def campaigns_update(cid):
+    return jsonify(db.update_campaign(cid, **body()))
+
+
+@app.post("/api/campaigns/<int:cid>/open")
+def campaigns_open(cid):
+    return jsonify(db.open_campaign(cid))
+
+
+@app.post("/api/campaigns/<int:cid>/close")
+def campaigns_close(cid):
+    return jsonify(db.close_campaign(cid, body().get("close_note")))
+
+
+@app.post("/api/campaigns/<int:cid>/reopen")
+def campaigns_reopen(cid):
+    return jsonify(db.reopen_campaign(cid))
+
+
+@app.post("/api/campaigns/<int:cid>/workstreams/rename")
+def campaigns_rename_ws(cid):
+    b = body()
+    return jsonify(db.rename_workstream(cid, b.get("from"), b.get("to")))
+
+
+@app.delete("/api/campaigns/<int:cid>")
+def campaigns_delete(cid):
+    return jsonify(db.delete_campaign(cid))
+
+
+# --------------------------------------------------------------------- bootstrap
+@app.get("/api/bootstrap")
+def bootstrap():
+    """Tasks, tests, comments, groups and settings in one call (the board's first load)."""
+    return jsonify(db.get_bootstrap())
+
+
+# ----------------------------------------------------------------------- groups
+@app.get("/api/groups/<kind>")
+def groups_list(kind):
+    return jsonify(db.list_groups(kind))
+
+
+@app.put("/api/groups/<kind>")
+def groups_set(kind):
+    """Body: {"names": [...]} creates missing groups and sets the order."""
+    return jsonify(db.set_groups(kind, body().get("names", [])))
+
+
+@app.put("/api/groups/<kind>/items")
+def groups_items(kind):
+    """Body: {"project": name or null, "ids": [...]}: order the items of one group (moves any listed
+    item in from another group). Returns the ids in their new order."""
+    b = body()
+    return jsonify(db.reorder_items(kind, b.get("project"), b.get("ids", [])))
+
+
+@app.put("/api/tasks/<int:tid>/subtasks/order")
+def subtasks_order(tid):
+    """Body: {"ids": [...]}: reorder this task's subtasks."""
+    return jsonify(db.reorder_subtasks(tid, body().get("ids", [])))
+
+
+@app.post("/api/groups/<kind>/rename")
+def groups_rename(kind):
+    b = body()
+    return jsonify(db.rename_group(kind, b.get("from"), b.get("to")))
+
+
+@app.post("/api/groups/<kind>/delete")
+def groups_delete(kind):
+    b = body()
+    return jsonify(db.delete_group(kind, b.get("name"), b.get("move_to")))
+
+
+# ------------------------------------------------------------------- comments
+@app.get("/api/comments/<entity>")
+def comments_all(entity):
+    return jsonify(db.list_all_comments(entity))
+
+
+@app.get("/api/<entity>s/<int:eid>/comments")
+def comments_list(entity, eid):
+    return jsonify(db.list_comments(entity, eid))
+
+
+@app.post("/api/<entity>s/<int:eid>/comments")
+def comments_add(entity, eid):
+    b = body()
+    return jsonify(db.add_comment(entity, eid, b.get("author"), b.get("body"))), 201
+
+
+@app.delete("/api/comments/<int:cid>")
+def comments_delete(cid):
+    return jsonify(db.delete_comment(cid))
+
+
+# -------------------------------------------------------------------- people / owners
+@app.get("/api/people")
+def people_list():
+    return jsonify(db.list_people(bool(qbool("include_archived"))))
+
+
+@app.post("/api/people")
+def people_add():
+    b = body()
+    return jsonify(db.add_person(b.get("name"), b.get("initials"), b.get("role"))), 201
+
+
+@app.patch("/api/people/<int:pid>")
+def people_update(pid):
+    b = body()
+    return jsonify(db.update_person(pid, b.get("name"), b.get("initials"), b.get("role")))
+
+
+@app.post("/api/people/<int:pid>/archive")
+def people_archive(pid):
+    return jsonify(db.archive_person(pid))
+
+
+@app.post("/api/people/<int:pid>/restore")
+def people_restore(pid):
+    return jsonify(db.restore_person(pid))
+
+
+@app.delete("/api/people/<int:pid>")
+def people_delete(pid):
+    return jsonify(db.delete_person(pid, bool(qbool("unassign"))))
+
+
+@app.put("/api/<entity>s/<int:eid>/owners")
+def owners_set(entity, eid):
+    """Body: {"owners": [person ids or names]}: replace the owners of a task, subtask or test."""
+    return jsonify(db.set_owners(entity, eid, body().get("owners", [])))
+
+
+# ----------------------------------------------------------------- attachments
+@app.get("/api/<entity>s/<int:eid>/attachments")
+def attachments_list(entity, eid):
+    return jsonify(db.list_attachments(entity, eid))
+
+
+@app.post("/api/<entity>s/<int:eid>/attachments")
+def attachments_add(entity, eid):
+    b = body()
+    return jsonify(db.add_attachment(entity, eid, b.get("url"), b.get("title"), b.get("note"))), 201
+
+
+@app.delete("/api/attachments/<int:aid>")
+def attachments_delete(aid):
+    return jsonify(db.delete_attachment(aid))
+
+
+# ---------------------------------------------------------------------- KPIs
+@app.get("/api/kpis/defs")
+def kpi_defs():
+    return jsonify(db.list_kpi_defs())
+
+
+@app.put("/api/kpis/defs/<key>")
+def kpi_def_put(key):
+    b = body()
+    return jsonify(db.upsert_kpi_def(
+        key, b.get("label", key), b.get("group", "Owned"), b.get("loop"), b.get("unit"),
+        b.get("target"), b.get("sort_order", 100), b.get("agg", "sum"), b.get("numerator_key"),
+        b.get("denominator_key"), b.get("fmt", "int"), b.get("panel"), bool(b.get("headline"))))
+
+
+@app.delete("/api/kpis/defs/<key>")
+def kpi_def_delete(key):
+    return jsonify(db.delete_kpi_def(key))
+
+
+@app.get("/api/kpis/summary")
+def kpi_summary():
+    a = request.args
+    return jsonify(db.kpi_summary(a.get("period", "28d"), a.get("compare", "yoy"), a.get("end"),
+                                  a.get("panel"), qbool("headline"), a.get("loop")))
+
+
+@app.get("/api/kpis/<key>/trend")
+def kpi_trend(key):
+    a = request.args
+    return jsonify(db.kpi_trend(key, a.get("grain", "weekly"), qint("buckets"), a.get("end"),
+                                a.get("compare", "yoy")))
+
+
+@app.get("/api/ai/predictiveness")
+def ai_predictiveness():
+    a = request.args
+    return jsonify(db.ai_predictiveness(a.get("end"), qint("weeks", 26), qint("max_lag", 3)))
+
+
+@app.get("/api/ai/revenue-link")
+def ai_revenue_link():
+    a = request.args
+    return jsonify(db.ai_revenue_link(a.get("end"), qint("weeks", 26), qint("max_lag", 3)))
+
+
+@app.get("/api/kpis/<key>/series")
+def kpi_series(key):
+    return jsonify(db.get_kpi_series(key, request.args.get("start"), request.args.get("end")))
+
+
+@app.get("/api/kpis/<key>/yoy")
+def kpi_yoy(key):
+    return jsonify(db.get_yoy(key, request.args.get("end"), qint("days", 7)))
+
+
+@app.post("/api/kpis")
+def kpi_write():
+    b = body()
+    return jsonify(db.upsert_kpis(b.get("rows", []), b.get("source", "manual")))
+
+
+@app.post("/api/import/csv")
+def import_csv():
+    return jsonify(db.import_kpis_csv(request.get_data(as_text=True)))
+
+
+# ---------------------------------------------------------------- Reporting tables
+@app.get("/api/breakdowns/<panel>")
+def breakdown_get(panel):
+    return jsonify(db.get_breakdown(panel, request.args.get("as_of")))
+
+
+@app.put("/api/breakdowns/<panel>/<table_key>/def")
+def breakdown_define(panel, table_key):
+    b = body()
+    return jsonify(db.define_breakdown(panel, table_key, b.get("title", table_key),
+                                       b.get("columns", []), bool(b.get("wide")),
+                                       b.get("sort_order", 100)))
+
+
+@app.put("/api/breakdowns/<panel>/<table_key>")
+def breakdown_replace(panel, table_key):
+    b = body()
+    return jsonify(db.replace_breakdown(panel, table_key, b.get("as_of"), b.get("rows", [])))
+
+
+# ---------------------------------------------------------------------- calendar
+@app.get("/api/calendar")
+def calendar_get():
+    a = request.args
+    return jsonify(db.get_calendar(a.get("start"), a.get("end"), bool(qbool("include_closed")),
+                                   qint("campaign_id")))
+
+
+@app.post("/api/calendar/items")
+def calendar_add():
+    b = body()
+    return jsonify(db.add_calendar_item(b.get("title"), b.get("start_date"), b.get("end_date"),
+                                        b.get("kind", "event"), b.get("loop"), b.get("notes"),
+                                        b.get("campaign_id"))), 201
+
+
+@app.patch("/api/calendar/items/<int:iid>")
+def calendar_update(iid):
+    return jsonify(db.update_calendar_item(iid, **body()))
+
+
+@app.delete("/api/calendar/items/<int:iid>")
+def calendar_delete(iid):
+    return jsonify(db.delete_calendar_item(iid))
+
+
+# ------------------------------------------------------------ schedule, weekly, loops
+@app.get("/api/schedule")
+def schedule_get():
+    return jsonify(db.get_schedule(request.args.get("date")))
+
+
+@app.post("/api/schedule")
+def schedule_add():
+    b = body()
+    return jsonify(db.add_event(b.get("date"), b.get("start_time"), b.get("title"),
+                                b.get("end_time"))), 201
+
+
+@app.get("/api/weekly")
+def weekly_get():
+    return jsonify(db.get_weekly(request.args.get("week_start")))
+
+
+@app.get("/api/weekly/facts")
+def weekly_facts():
+    return jsonify(db.week_facts(request.args.get("week_start")))
+
+
+@app.put("/api/weekly")
+def weekly_put():
+    b = body()
+    return jsonify(db.save_weekly_draft(b.get("week_start"), b.get("summary"), b.get("priorities"),
+                                        b.get("status", "draft"), b.get("options")))
+
+
+@app.get("/api/loops/<loop>")
+def loop_get(loop):
+    a = request.args
+    return jsonify(db.get_loop(loop, a.get("period", "28d"), a.get("compare", "yoy")))
+
+
+# ------------------------------------------------------------------- meta
+@app.get("/api/settings")
+def settings_get():
+    return jsonify(db.get_settings())
+
+
+@app.put("/api/settings/<key>")
+def settings_put(key):
+    return jsonify(db.set_setting(key, body().get("value")))
+
+
+@app.get("/api/export")
+def export():
+    return jsonify(db.export_all())
+
+
+@app.post("/api/backup")
+def backup():
+    return jsonify(path=db.backup())
+
+
+@app.get("/api/enums")
+def enums():
+    return jsonify(statuses=db.STATUSES, priorities=db.PRIORITIES, loops=db.LOOPS,
+                   channels=db.CHANNELS, test_statuses=db.TEST_STATUSES,
+                   periods=db.PERIODS, compares=db.COMPARES, panels=db.PANELS,
+                   calendar_kinds=db.CAL_KINDS, campaign_statuses=db.CAMPAIGN_STATUSES)
+
+
+# ---------------------------------------------------------------- front end
+@app.get("/")
+def index():
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.get("/<path:path>")
+def static_files(path):
+    return send_from_directory(WEB_DIR, path)
+
+
+if __name__ == "__main__":
+    if os.environ.get("DASHBOARD_QUIET"):  # start-hidden.bat: keep the log to startup + errors
+        import logging
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)

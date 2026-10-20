@@ -1,0 +1,143 @@
+"""Run: python app/test_mcp.py  -- launches the server over stdio like Claude does (throwaway DB)."""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def data(res):
+    return json.loads(res.content[0].text) if res.content else None
+
+
+def items(res):
+    """Tools that return a list come back as one content block per item."""
+    return [json.loads(c.text) for c in res.content]
+
+
+async def main():
+    db_path = os.path.join(tempfile.mkdtemp(), "t.db")
+    env = {**os.environ, "DASHBOARD_DB": db_path}
+    subprocess.run([sys.executable, os.path.join(HERE, "seed.py")], env=env, check=True,
+                   stdout=subprocess.DEVNULL)
+    params = StdioServerParameters(command=sys.executable,
+                                   args=[os.path.join(HERE, "mcp_server.py")], env=env)
+    async with stdio_client(params) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            tools = {t.name for t in (await s.list_tools()).tools}
+            need = {"get_today", "add_task", "set_top3", "upsert_kpis", "get_kpi_summary",
+                    "get_kpi_trend", "close_test", "replace_breakdown", "get_calendar",
+                    "add_calendar_item", "set_setting", "get_loop", "get_ai_predictiveness", "get_ai_revenue_link"}
+            assert need <= tools, need - tools
+
+            a = data(await s.call_tool("add_task", {"title": "A", "loop": "GL1",
+                                                    "channels": ["SEO", "AI search"], "est": "Design"}))
+            b = data(await s.call_tool("add_task", {"title": "B", "loop": "GL2", "top3_rank": 3}))
+            assert a["channels"] == ["SEO", "AI search"] and b["top3_rank"] == 3
+            top = items(await s.call_tool("set_top3", {"task_ids": [b["id"], a["id"]]}))
+            assert [t["id"] for t in top] == [b["id"], a["id"]]            # position = rank
+            assert (await s.call_tool("add_task", {"title": "x", "loop": "GL9"})).isError
+            assert (await s.call_tool("add_task", {"title": "x", "channels": ["Nope"]})).isError
+
+            sub = data(await s.call_tool("add_subtask", {"task_id": a["id"], "title": "Step", "owner": "Sam"}))
+            assert sub["task_id"] == a["id"] and sub["owner"] == "Sam"
+            who = data(await s.call_tool("add_person", {"name": "Morgan Lee", "role": "CRO"}))
+            two = data(await s.call_tool("update_task", {"task_id": a["id"], "owners": ["Morgan Lee", "Sam"]}))
+            assert [o["name"] for o in two["owners"]] == ["Morgan Lee", "Sam"]
+            assert [o["name"] for o in data(await s.call_tool("set_owners", {"kind": "subtask", "entity_id": sub["id"], "owners": [who["id"]]}))["owners"]] == ["Morgan Lee"]
+            assert any(p["name"] == "Morgan Lee" for p in items(await s.call_tool("list_people", {})))
+            assert (await s.call_tool("set_owners", {"kind": "widget", "entity_id": 1, "owners": []})).isError
+            assert data(await s.call_tool("delete_person", {"person_id": who["id"], "unassign": True}))["unassigned"] == 2
+            upd = data(await s.call_tool("update_subtask", {"subtask_id": sub["id"], "status": "In progress"}))
+            assert upd["status"] == "In progress"
+            assert data(await s.call_tool("complete_subtask", {"subtask_id": sub["id"]}))["completed_at"]
+            assert len(items(await s.call_tool("list_subtasks", {"task_id": a["id"]}))) == 1
+            assert (await s.call_tool("add_subtask", {"task_id": 999, "title": "x"})).isError
+            cmt = data(await s.call_tool("add_comment", {"entity_type": "subtask", "entity_id": sub["id"], "body": "ok"}))
+            assert cmt["author"] == "Claude"
+            assert data(await s.call_tool("delete_subtask", {"subtask_id": sub["id"]}))["deleted"] == sub["id"]
+
+            wf = data(await s.call_tool("get_wrapup_facts", {}))
+            assert wf["next_day"] and wf["candidates"] is not None and "top3_done" in wf
+            sw = data(await s.call_tool("save_wrapup", {"note": "Claude helped me wrap up",
+                                                        "next_top3": [a["id"]], "finish": True}))
+            assert sw["finished_at"] and sw["note"].startswith("Claude helped")
+            assert (await s.call_tool("save_wrapup", {"next_top3": [999]})).isError
+            stats = data(await s.call_tool("get_usage_stats", {}))
+            assert stats["totals"]["wrapups"] == 1 and stats["days"][-1]["wrapup_done"]
+            acts = items(await s.call_tool("get_activity", {"kind": "task_created"}))
+            assert acts and all(x["actor"] == "claude" for x in acts), "Claude's changes are recorded as Claude's"
+            assert len(items(await s.call_tool("get_top3_candidates", {}))) >= 1
+            assert len(items(await s.call_tool("list_wrapups", {}))) == 1
+            assert (await s.call_tool("set_setting", {"key": "wrapup_time", "value": "16:00"})).isError is False
+
+            t = data(await s.call_tool("add_test", {"title": "T", "status": "Running"}))
+            assert (await s.call_tool("close_test", {"test_id": t["id"], "status": "Concluded"})).isError
+            closed = data(await s.call_tool("close_test", {"test_id": t["id"], "status": "Won",
+                                                           "result": "+1 pt"}))
+            assert closed["status"] == "Won"
+
+            cm = data(await s.call_tool("add_comment", {"entity_type": "test", "entity_id": t["id"],
+                                                        "body": "Looks promising"}))
+            assert cm["author"] == "Claude"
+            assert len(items(await s.call_tool("list_comments", {"entity_type": "test",
+                                                                 "entity_id": t["id"]}))) == 1
+            assert (await s.call_tool("add_comment", {"entity_type": "test", "entity_id": 999,
+                                                      "body": "x"})).isError
+
+            at = data(await s.call_tool("add_attachment", {"entity_type": "test", "entity_id": t["id"],
+                                                           "url": "https://example.com/readout", "title": "Readout"}))
+            assert at["title"] == "Readout" and at["kind"] == "link"
+            assert len(items(await s.call_tool("list_attachments", {"entity_type": "test",
+                                                                    "entity_id": t["id"]}))) == 1
+            assert (await s.call_tool("add_attachment", {"entity_type": "test", "entity_id": t["id"],
+                                                         "url": "javascript:alert(1)"})).isError
+            assert data(await s.call_tool("delete_attachment", {"attachment_id": at["id"]}))["deleted"] == at["id"]
+
+            w = await s.call_tool("upsert_kpis", {"rows": [
+                {"metric_key": "free_trial_starts", "date": "2026-10-07", "value": 200},
+                {"metric_key": "paid_from_trials", "date": "2026-10-07", "value": 20}]})
+            assert not w.isError
+            summ = data(await s.call_tool("get_kpi_summary", {"period": "yesterday"}))
+            ttp = next(m for m in summ["metrics"] if m["metric_key"] == "trial_to_paid")
+            assert round(ttp["current"], 1) == 10.0
+            assert (await s.call_tool("upsert_kpis", {"rows": [
+                {"metric_key": "trial_to_paid", "date": "2026-10-07", "value": 1}]})).isError
+
+            camp = data(await s.call_tool("add_campaign", {"name": "BFCM", "ready_by": "2026-11-10",
+                                                           "workstreams": ["Web", "Lifecycle"]}))
+            assert camp["status"] == "Planning" and camp["target"] is None
+            ct = data(await s.call_tool("add_task", {"title": "Pricing page", "campaign_id": camp["id"],
+                                                     "workstream": "Web"}))
+            assert ct["campaign_id"] == camp["id"]
+            assert len(items(await s.call_tool("list_tasks", {"campaign_id": camp["id"]}))) == 1
+            ms = data(await s.call_tool("add_calendar_item", {"title": "Preview week", "start_date": "2026-11-16",
+                                                              "campaign_id": camp["id"]}))
+            assert ms["campaign_id"] == camp["id"]
+            got = data(await s.call_tool("get_campaign", {"campaign_id": camp["id"]}))
+            assert got["health"]["total"] == 1 and got["tasks"][0]["id"] == ct["id"] and \
+                got["health"]["milestones"][0]["title"] == "Preview week"
+            assert data(await s.call_tool("open_campaign", {"campaign_id": camp["id"]}))["status"] == "Open"
+            assert (await s.call_tool("open_campaign", {"campaign_id": camp["id"]})).isError
+            closed = data(await s.call_tool("close_campaign", {"campaign_id": camp["id"], "close_note": "done"}))
+            assert closed["status"] == "Closed" and closed["health"]["open"] == 1
+            assert data(await s.call_tool("reopen_campaign", {"campaign_id": camp["id"]}))["status"] == "Open"
+            upd = data(await s.call_tool("update_task", {"task_id": ct["id"], "campaign_id": 0}))
+            assert upd["campaign_id"] is None and upd["workstream"] is None
+            assert len(items(await s.call_tool("list_campaigns", {"status": "Open"}))) == 1
+            assert (await s.call_tool("add_task", {"title": "x", "campaign_id": 999})).isError
+            assert data(await s.call_tool("delete_campaign", {"campaign_id": camp["id"]}))["deleted"] == camp["id"]
+
+            today = data(await s.call_tool("get_today", {}))
+            assert [x["top3_rank"] for x in today["top3"]] == [1, 2]
+            print(f"mcp smoke passed ({len(tools)} tools)")
+
+
+asyncio.run(main())

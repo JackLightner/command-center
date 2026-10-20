@@ -1,0 +1,263 @@
+"""Run: python app/test_migration.py -- builds a version-1 database (the schema we shipped
+first), puts rows in it, and checks init_db() upgrades it without losing anything."""
+import os
+import sqlite3
+import sys
+import tempfile
+
+path = os.path.join(tempfile.mkdtemp(), "v1.db")
+os.environ["DASHBOARD_DB"] = path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import db  # noqa: E402
+
+V1 = """
+CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Planned', loop TEXT, channel TEXT, revenue_note TEXT,
+  est_minutes INTEGER, due_date TEXT, is_top3 INTEGER NOT NULL DEFAULT 0, notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT);
+CREATE INDEX idx_tasks_status ON tasks(status);
+CREATE INDEX idx_tasks_loop ON tasks(loop);
+CREATE TABLE tests (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, hypothesis TEXT,
+  informing_data TEXT, status TEXT NOT NULL DEFAULT 'Planned', result TEXT, loop TEXT, channel TEXT,
+  opened_at TEXT NOT NULL DEFAULT (datetime('now')), closed_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE kpi_defs (metric_key TEXT PRIMARY KEY, label TEXT NOT NULL, grp TEXT NOT NULL DEFAULT 'Owned',
+  loop TEXT, unit TEXT, target REAL, sort_order INTEGER NOT NULL DEFAULT 100);
+CREATE TABLE kpi_snapshots (metric_key TEXT NOT NULL REFERENCES kpi_defs(metric_key), date TEXT NOT NULL,
+  value REAL NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (metric_key, date));
+CREATE TABLE schedule_events (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL,
+  start_time TEXT NOT NULL, end_time TEXT, title TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
+  external_id TEXT, UNIQUE (source, external_id));
+CREATE TABLE weekly_updates (week_start TEXT PRIMARY KEY, summary TEXT, priorities TEXT,
+  status TEXT NOT NULL DEFAULT 'draft', updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, detail TEXT,
+  rows INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+INSERT INTO tasks (title,status,loop,channel,est_minutes,due_date,is_top3) VALUES
+  ('A','Planned','GL1','SEO',45,'2026-10-09',1),
+  ('B','Completed','GL2','CRO',NULL,NULL,1),
+  ('C','Planned',NULL,NULL,NULL,NULL,1),
+  ('D','Planned','GL3','Lifecycle',30,NULL,1),
+  ('E','Planned','GL3','Lifecycle',30,NULL,1);
+INSERT INTO tests (title,status,loop,channel,result) VALUES
+  ('T1','Running','GL1','SEO',NULL), ('T2','Concluded','GL2','CRO','flat'), ('T3','Abandoned',NULL,NULL,NULL);
+INSERT INTO kpi_defs (metric_key,label) VALUES ('organic_clicks','Clicks');
+INSERT INTO kpi_snapshots (metric_key,date,value) VALUES ('organic_clicks','2026-10-07',50);
+INSERT INTO weekly_updates (week_start,summary,priorities) VALUES ('2026-10-05','s','p');
+"""
+conn = sqlite3.connect(path)
+conn.executescript(V1)
+conn.close()
+
+db.init_db()
+db.init_db()   # second run is a no-op
+
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+
+tasks = {t["title"]: t for t in db.list_tasks(include_completed=True)}
+assert tasks["A"]["channels"] == ["SEO"] and tasks["A"]["est"] == "45m" and tasks["A"]["top3_rank"] == 1
+assert tasks["B"]["top3_rank"] is None, "completed tasks leave the Top 3"
+assert tasks["C"]["channels"] == [] and tasks["C"]["top3_rank"] == 2
+assert tasks["D"]["top3_rank"] == 3 and tasks["E"]["top3_rank"] is None, "only 3 ranks exist"
+assert [t["title"] for t in db.list_tasks(top3=True)] == ["A", "C", "D"]
+tests = {t["title"]: t for t in db.list_tests()}
+assert tests["T1"]["status"] == "Running" and tests["T1"]["channels"] == ["SEO"]
+assert tests["T2"]["status"] == "Inconclusive" and tests["T2"]["result"] == "flat"
+assert tests["T3"]["status"] == "Inconclusive"
+d = db.list_kpi_defs()[0]
+assert d["agg"] == "sum" and d["fmt"] == "int" and d["headline"] == 0
+assert db.get_kpi_series("organic_clicks", "2026-10-07", "2026-10-07")[0]["value"] == 50
+assert db.get_weekly("2026-10-05")["summary"] == "s"
+db.add_task("new one", channels=["SEO"])         # new schema is fully usable after upgrade
+db.add_calendar_item("x", "2026-10-12")
+assert tasks["A"]["revenue_linked"] is False and tasks["A"]["end_date"] is None
+print("v1 -> latest migration passed")
+
+# ---- a version-3 database (comments existed; no end_date / revenue_linked / groups yet)
+path3 = os.path.join(tempfile.mkdtemp(), "v3.db")
+conn = sqlite3.connect(path3)
+conn.executescript("""
+CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Planned', loop TEXT, channels TEXT NOT NULL DEFAULT '[]', project TEXT,
+  priority TEXT NOT NULL DEFAULT 'Medium', owner TEXT, start_date TEXT, due_date TEXT, est TEXT,
+  top3_rank INTEGER, revenue_note TEXT, comment TEXT, notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT);
+CREATE UNIQUE INDEX idx_tasks_top3 ON tasks(top3_rank) WHERE top3_rank IS NOT NULL;
+INSERT INTO tasks (title,status,top3_rank,revenue_note,project,completed_at) VALUES
+  ('with note','Planned',1,'pricing is the last page before the form','Pricing',NULL),
+  ('no note','Planned',NULL,NULL,NULL,NULL),
+  ('finished','Completed',NULL,NULL,'Pricing','2026-10-09 10:00:00');
+PRAGMA user_version = 3;
+""")
+conn.close()
+db.DB_PATH = path3
+db.init_db()
+t3 = {t["title"]: t for t in db.list_tasks(include_completed=True)}
+assert t3["with note"]["revenue_linked"] is True and t3["no note"]["revenue_linked"] is False
+assert t3["with note"]["top3_rank"] == 1
+db.complete_task(t3["with note"]["id"])                       # new rule: keeps its rank...
+assert db.get_task(t3["with note"]["id"])["top3_rank"] == 1
+assert db.add_task("takes slot one", top3_rank=1)["top3_rank"] == 1   # ...without blocking the slot
+assert db.add_task("fresh", end_date="2026-10-20")["end_date"] == "2026-10-20"
+assert [g["name"] for g in db.list_groups("task")] == ["Pricing"]
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+print("v3 -> latest migration passed")
+
+# ---- a version-4 database: has comments (old rule: tasks and tests only) and no subtasks table
+path4 = os.path.join(tempfile.mkdtemp(), "v4.db")
+conn = sqlite3.connect(path4)
+conn.executescript("""
+CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Planned', loop TEXT, channels TEXT NOT NULL DEFAULT '[]', project TEXT,
+  priority TEXT NOT NULL DEFAULT 'Medium', owner TEXT, start_date TEXT, end_date TEXT, due_date TEXT, est TEXT,
+  top3_rank INTEGER, revenue_linked INTEGER NOT NULL DEFAULT 0, revenue_note TEXT, comment TEXT, notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT);
+CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('task','test')), entity_id INTEGER NOT NULL,
+  author TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX idx_comments_entity ON comments(entity_type, entity_id);
+INSERT INTO tasks (title) VALUES ('keeps its comments');
+INSERT INTO comments (entity_type,entity_id,author,body,created_at) VALUES
+  ('task',1,'Jack','first','2026-10-01 09:00:00'), ('task',1,'Sam','second','2026-10-02 09:00:00');
+PRAGMA user_version = 4;
+""")
+conn.close()
+db.DB_PATH = path4
+db.init_db()
+assert [c["body"] for c in db.list_comments("task", 1)] == ["first", "second"], "existing comments survive the rebuild"
+assert db.list_comments("task", 1)[0]["created_at"] == "2026-10-01 09:00:00"
+sub = db.add_subtask(1, "first subtask")
+assert db.add_comment("subtask", sub["id"], "Jack", "now allowed")["entity_type"] == "subtask"
+assert db.get_task(1)["subtask_count"] == 1
+db.init_db()   # second run is a no-op
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+print("v4 -> latest migration passed")
+
+# ---- a version-6 database: tasks/tests still carry the old loop rule and have no `position`
+path6 = os.path.join(tempfile.mkdtemp(), "v6.db")
+conn = sqlite3.connect(path6)
+LOOPCK = "CHECK (loop IN ('GL1','GL2','GL3','GL4','DL1') OR loop IS NULL)"
+conn.executescript(f"""
+CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Planned', loop TEXT {LOOPCK}, channels TEXT NOT NULL DEFAULT '[]', project TEXT,
+  priority TEXT NOT NULL DEFAULT 'Medium', owner TEXT, start_date TEXT, end_date TEXT, due_date TEXT, est TEXT,
+  top3_rank INTEGER CHECK (top3_rank IN (1,2,3) OR top3_rank IS NULL), revenue_linked INTEGER NOT NULL DEFAULT 0,
+  revenue_note TEXT, comment TEXT, notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT);
+CREATE TABLE tests (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, hypothesis TEXT, informing_data TEXT,
+  status TEXT NOT NULL DEFAULT 'Planned', loop TEXT {LOOPCK}, channels TEXT NOT NULL DEFAULT '[]', project TEXT,
+  owner TEXT, primary_metric TEXT, design TEXT, start_date TEXT, end_date TEXT, result TEXT, result_note TEXT,
+  next_step TEXT, writeup TEXT, opened_at TEXT NOT NULL DEFAULT (datetime('now')), closed_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE subtasks (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Planned', priority TEXT NOT NULL DEFAULT 'Medium', owner TEXT,
+  due_date TEXT, position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT);
+INSERT INTO tasks (title, due_date, loop, project) VALUES ('late', '2026-10-20', 'GL1', 'P'), ('soon', '2026-10-10', 'GL2', 'P'),
+  ('undated', NULL, 'DL1', 'Q'), ('ranked', '2026-10-30', 'GL3', 'Q');
+UPDATE tasks SET top3_rank = 1 WHERE title = 'ranked';
+INSERT INTO subtasks (task_id, title) VALUES (2, 'a step');
+INSERT INTO tests (title, status, opened_at) VALUES ('older', 'Running', '2026-09-01'), ('newer', 'Planned', '2026-10-01');
+PRAGMA user_version = 6;
+""")
+conn.close()
+db.DB_PATH = path6
+db.init_db()
+names = [t["title"] for t in db.list_tasks(include_completed=True)]
+assert names == ["ranked", "soon", "late", "undated"], "positions start from the order you were already seeing: " + str(names)
+assert [t["title"] for t in db.list_tests()] == ["newer", "older"]
+assert {t["title"]: t["loop"] for t in db.list_tasks()} == {"late": "GL1", "soon": "GL2", "undated": "DL1", "ranked": "GL3"}
+assert db.list_subtasks(2)[0]["title"] == "a step", "subtasks stay linked to their task"
+assert db.add_task("misc", loop="OL1", channels=["Other"])["loop"] == "OL1"
+assert db.add_test("misc test", loop="OL1")["loop"] == "OL1"
+assert db.add_task("new one")["position"] == 5, "new tasks go last"
+db.delete_task(2)
+assert db.list_subtasks(2) == [], "deleting a task still removes its subtasks after the rebuild"
+assert os.path.isdir(os.path.join(os.path.dirname(path6), "backups")) and os.listdir(os.path.join(os.path.dirname(path6), "backups")), \
+    "the database is copied before it is upgraded"
+db.init_db()   # second run is a no-op
+print("v6 -> latest migration passed")
+# ---- a version-7 database (what shipped before campaigns): no campaigns table, no campaign columns, and
+# comments that may only belong to tasks, tests and subtasks. Built by taking a fresh database and undoing v8.
+path7 = os.path.join(tempfile.mkdtemp(), "v7.db")
+db.DB_PATH = path7
+db.init_db()
+conn = sqlite3.connect(path7)
+conn.executescript("""
+DROP INDEX idx_tasks_campaign; DROP INDEX idx_cal_campaign;
+ALTER TABLE tasks DROP COLUMN campaign_id; ALTER TABLE tasks DROP COLUMN workstream;
+ALTER TABLE calendar_items DROP COLUMN campaign_id;
+DROP TABLE campaigns;
+DROP INDEX idx_comments_entity; DROP TABLE comments;
+CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('task','test','subtask')), entity_id INTEGER NOT NULL,
+  author TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX idx_comments_entity ON comments(entity_type, entity_id);
+INSERT INTO tasks (title, due_date, project) VALUES ('before campaigns', '2026-10-20', 'P'), ('also before', NULL, NULL);
+INSERT INTO calendar_items (kind, title, start_date, end_date) VALUES ('event', 'old item', '2026-10-21', '2026-10-21');
+INSERT INTO comments (entity_type, entity_id, author, body, created_at) VALUES
+  ('task', 1, 'Jack', 'first', '2026-10-01 09:00:00'), ('task', 1, 'Sam', 'second', '2026-10-02 09:00:00');
+PRAGMA user_version = 7;
+""")
+cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+assert "campaign_id" not in cols and "workstream" not in cols, "the test database really is v7"
+conn.close()
+db.init_db()
+assert [t["title"] for t in db.list_tasks()] == ["before campaigns", "also before"] and db.get_task(1)["campaign_id"] is None
+assert db.get_task(1)["project"] == "P" and db.get_task(1)["due_date"] == "2026-10-20"
+assert [c["body"] for c in db.list_comments("task", 1)] == ["first", "second"], "comments survive the rebuild"
+assert db.list_comments("task", 1)[0]["created_at"] == "2026-10-01 09:00:00"
+assert db.get_calendar("2026-10-21", "2026-10-21")[0]["campaign_id"] is None
+camp = db.add_campaign("BFCM", workstreams=["Web"])
+assert db.add_comment("campaign", camp["id"], "Jack", "now allowed")["entity_type"] == "campaign"
+assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"] == "Web"
+assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
+db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 10
+    assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
+    assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
+al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
+assert db.list_attachments("task", 1)[0]["id"] == al["id"] and db.list_comments("task", 1), "old data untouched"
+assert os.listdir(os.path.join(os.path.dirname(path7), "backups")), "the database is copied before it is upgraded"
+db.init_db()   # second run is a no-op
+print("v7 -> latest migration passed")
+
+# ---- a version-9 database (before people / multiple owners): owner is free text with inconsistent spelling.
+path9 = os.path.join(tempfile.mkdtemp(), "v9.db")
+db.DB_PATH = path9
+db.init_db()
+conn = sqlite3.connect(path9)
+conn.executescript("""
+DROP INDEX idx_people_name; DROP INDEX idx_people_initials; DROP INDEX idx_task_owners_person;
+DROP TABLE people; DROP TABLE task_owners;
+INSERT INTO tasks (title, owner) VALUES ('a', 'Jack'), ('b', 'jack '), ('c', 'Priya (Design)'), ('d', NULL), ('e', '  ');
+INSERT INTO subtasks (task_id, title, owner) VALUES (1, 'step', 'Priya');
+INSERT INTO tests (title, owner) VALUES ('t', 'Sam (BI)');
+PRAGMA user_version = 9;
+""")
+conn.close()
+db.init_db()
+people = {p["name"]: p for p in db.list_people()}
+assert sorted(people) == ["Jack", "Priya", "Sam"], "case, spaces and a trailing role collapse into one person"
+assert people["Priya"]["role"] == "Design" and people["Sam"]["role"] == "BI"
+assert len({p["initials"] for p in people.values()}) == 3
+assert [o["name"] for o in db.get_task(1)["owners"]] == ["Jack"] and [o["name"] for o in db.get_task(2)["owners"]] == ["Jack"]
+assert db.get_task(2)["owner"] == "Jack", "the text column is normalised to the person's name"
+assert db.get_task(3)["owner"] == "Priya" and db.get_task(4)["owners"] == [] and db.get_task(5)["owners"] == []
+assert [o["name"] for o in db.list_subtasks(1)[0]["owners"]] == ["Priya"]
+assert [o["name"] for o in db.get_test(1)["owners"]] == ["Sam"]
+assert people["Jack"]["assigned"] == 2
+assert os.listdir(os.path.join(os.path.dirname(path9), "backups")), "the database is copied before it is upgraded"
+db.init_db()   # second run is a no-op
+assert len(db.list_people()) == 3
+print("v9 -> latest migration passed")
+
+print("migration test passed")

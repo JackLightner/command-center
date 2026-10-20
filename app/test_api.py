@@ -1,0 +1,238 @@
+"""Run: python app/test_api.py  (throwaway DB, Flask test client)"""
+import os
+import sys
+import tempfile
+
+os.environ["DASHBOARD_DB"] = os.path.join(tempfile.mkdtemp(), "api.db")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api  # noqa: E402
+import seed  # noqa: E402
+
+seed.main()
+c = api.app.test_client()
+H = {"Host": "127.0.0.1:5000"}
+
+
+def call(method, url, **kw):
+    return getattr(c, method)(url, headers=H, **kw)
+
+
+# tasks: several channels, ranked Top 3, errors as 400 with a message
+r = call("post", "/api/tasks", json={"title": "API task", "loop": "GL2", "channels": ["SEO", "AI search"],
+                                     "priority": "High", "est": "Design", "top3_rank": 1})
+assert r.status_code == 201 and r.json["channels"] == ["SEO", "AI search"] and r.json["top3_rank"] == 1
+tid = r.json["id"]
+r = call("post", "/api/tasks", json={"title": "bad", "loop": "ZZ"})
+assert r.status_code == 400 and "loop" in r.json["error"]
+assert call("post", "/api/tasks", json={"title": "dup", "top3_rank": 1}).status_code == 400
+assert call("patch", f"/api/tasks/{tid}", json={"status": "Review"}).json["status"] == "Review"
+assert call("get", "/api/tasks?channel=AI%20search").json[0]["id"] == tid
+assert call("get", "/api/tasks?top3=true").json[0]["id"] == tid
+b = call("post", "/api/tasks", json={"title": "second"}).json
+assert [t["id"] for t in call("put", "/api/top3", json={"task_ids": [b["id"], tid]}).json] == [b["id"], tid]
+assert call("put", "/api/top3", json={"task_ids": [1, 2, 3, 4]}).status_code == 400
+assert call("post", f"/api/tasks/{tid}/complete").json["completed_at"]
+assert call("get", "/api/tasks/9999").status_code == 404
+
+# tests
+t = call("post", "/api/tests", json={"title": "T", "status": "Running", "channels": ["CRO"],
+                                     "writeup": {"background": "x"}}).json
+assert t["writeup"] == {"background": "x"}
+assert call("post", f"/api/tests/{t['id']}/close", json={"status": "Concluded"}).status_code == 400
+closed = call("post", f"/api/tests/{t['id']}/close", json={"status": "Won", "result": "+1 pt"}).json
+assert closed["closed_at"] and closed["status"] == "Won"
+assert call("get", f"/api/tests/{t['id']}").json["result"] == "+1 pt"
+
+# groups, bootstrap, bulk comments
+assert call("put", "/api/groups/task", json={"names": ["Trial journey", "Pricing page"]}).json[0]["name"] == "Trial journey"
+assert call("post", "/api/groups/task/rename", json={"from": "Pricing page", "to": "Pricing refresh"}).status_code == 200
+assert call("post", "/api/groups/task/rename", json={"from": "Nope", "to": "x"}).status_code == 400
+assert call("post", "/api/groups/task/delete", json={"name": "Pricing refresh"}).status_code == 200
+assert call("get", "/api/groups/widget").status_code == 400
+call("post", "/api/tasks", json={"title": "Grouped", "project": "Trial journey", "end_date": "2026-10-20",
+                                 "revenue_linked": True})
+boot = call("get", "/api/bootstrap").json
+assert {"tasks", "tests", "comments", "groups", "settings", "today"} <= set(boot)
+assert any(t["end_date"] == "2026-10-20" and t["revenue_linked"] for t in boot["tasks"])
+assert call("get", "/api/comments/task").json == {} or isinstance(call("get", "/api/comments/task").json, dict)
+assert call("get", "/api/comments/widget").status_code == 400
+
+# subtasks
+sp = call("post", "/api/tasks", json={"title": "Has subtasks", "status": "In progress"}).json
+st = call("post", f"/api/tasks/{sp['id']}/subtasks", json={"title": "Step one", "owner": "Priya", "priority": "High"})
+assert st.status_code == 201 and st.json["task_id"] == sp["id"] and st.json["priority"] == "High"
+sid = st.json["id"]
+assert call("post", f"/api/tasks/{sp['id']}/subtasks", json={"title": ""}).status_code == 400
+assert call("post", "/api/tasks/9999/subtasks", json={"title": "x"}).status_code == 400
+assert call("patch", f"/api/subtasks/{sid}", json={"status": "Review", "due_date": "2026-10-20"}).json["status"] == "Review"
+assert call("patch", f"/api/subtasks/{sid}", json={"status": "Nope"}).status_code == 400
+assert call("get", f"/api/tasks/{sp['id']}/subtasks").json[0]["owner"] == "Priya"
+assert call("get", f"/api/subtasks/{sid}").json["due_date"] == "2026-10-20" and call("get", "/api/subtasks/9999").status_code == 404
+assert call("get", f"/api/tasks/{sp['id']}").json["subtask_count"] == 1
+
+# people and multiple owners
+pr = call("post", "/api/people", json={"name": "Robin Hale", "role": "Paid"})
+assert pr.status_code == 201 and pr.json["initials"] and pr.json["active"]
+assert call("post", "/api/people", json={"name": ""}).status_code == 400
+mo = call("post", "/api/tasks", json={"title": "Two owners", "owners": ["Robin Hale", "Priya"]}).json
+assert [o["name"] for o in mo["owners"]] == ["Robin Hale", "Priya"] and mo["owner"] == "Robin Hale"
+mo = call("put", f"/api/tasks/{mo['id']}/owners", json={"owners": [pr.json["id"]]}).json
+assert [o["name"] for o in mo["owners"]] == ["Robin Hale"]
+assert call("put", "/api/widgets/1/owners", json={"owners": []}).status_code == 400
+assert call("get", f"/api/tasks?owner={pr.json['id']}").json[0]["id"] == mo["id"]
+assert call("delete", f"/api/people/{pr.json['id']}").status_code == 400, "can't delete someone who owns a task"
+assert call("post", f"/api/people/{pr.json['id']}/archive").json["active"] is False
+assert pr.json["id"] not in [p["id"] for p in call("get", "/api/people").json]
+assert pr.json["id"] in [p["id"] for p in call("get", "/api/people?include_archived=1").json]
+assert call("post", f"/api/people/{pr.json['id']}/restore").json["active"] is True
+assert call("patch", f"/api/people/{pr.json['id']}", json={"role": "Growth"}).json["role"] == "Growth"
+assert call("delete", f"/api/people/{pr.json['id']}?unassign=1").json["unassigned"] == 1
+assert call("get", f"/api/tasks/{mo['id']}").json["owners"] == []
+assert call("post", f"/api/subtasks/{sid}/comments", json={"author": "Priya", "body": "Done on my side"}).status_code == 201
+assert call("get", "/api/comments/subtask").json[str(sid)][0]["body"] == "Done on my side"
+bs = call("get", "/api/bootstrap").json
+assert bs["subtasks"][str(sp["id"])][0]["id"] == sid and str(sid) in bs["comments"]["subtask"]
+assert call("post", f"/api/subtasks/{sid}/complete").json["completed_at"]
+assert call("delete", f"/api/subtasks/{sid}").json["deleted"] == sid and call("delete", f"/api/subtasks/{sid}").status_code == 400
+
+# wrap-up, sessions, usage stats; the page's changes are recorded as the page's
+p1 = call("post", "/api/sessions/ping", json={}).json
+assert p1["new"] and call("post", "/api/sessions/ping", json={"session_id": p1["id"]}).json["id"] == p1["id"]
+w1 = call("post", "/api/tasks", json={"title": "Wrap A", "priority": "High", "due_date": "2999-01-01"}).json
+call("post", f"/api/tasks/{w1['id']}/complete")
+facts = call("get", "/api/wrapup/facts").json
+assert any(t["title"] == "Wrap A" for t in facts["completed"]["tasks"]) and facts["session"]["sessions"] == 1
+assert facts["next_day_label"] in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+nxt = call("post", "/api/tasks", json={"title": "Plan for next", "priority": "High"}).json
+saved = call("put", "/api/wrapup", json={"note": "Note from the API", "next_top3": [nxt["id"]], "finish": True}).json
+assert saved["finished_at"] and saved["note"] == "Note from the API"
+assert call("put", "/api/wrapup", json={"next_top3": [9999]}).status_code == 400
+assert call("get", "/api/wrapup").json["note"] == "Note from the API"
+assert call("get", "/api/wrapups").json[0]["note"] == "Note from the API"
+assert call("get", "/api/top3/candidates").json and call("get", "/api/wrapup/facts?day=nope").status_code == 400
+st = call("get", "/api/stats").json
+assert st["totals"]["wrapups"] == 1 and st["days"][-1]["tasks_completed"] >= 1 and st["days"][-1]["wrapup_done"]
+act = call("get", "/api/activity?kind=task_completed").json
+assert act and all(a["actor"] == "ui" for a in act)
+assert call("get", "/api/activity?limit=x").status_code == 400
+assert call("put", "/api/settings/wrapup_time", json={"value": "16:45"}).json["wrapup_time"] == "16:45"
+assert call("get", "/api/today").json["wrapup"]["time"] == "16:45"
+assert call("get", "/api/bootstrap").json["wrapup"]["next_plan"]
+
+# comments on tasks and tests
+cm = call("post", f"/api/tests/{t['id']}/comments", json={"author": "Sam", "body": "Export ready"})
+assert cm.status_code == 201 and cm.json["author"] == "Sam"
+assert call("post", f"/api/tasks/{b['id']}/comments", json={"author": "Jack", "body": "On it"}).status_code == 201
+assert call("get", f"/api/tests/{t['id']}/comments").json[0]["body"] == "Export ready"
+assert call("get", f"/api/tasks/{b['id']}").json["comment_count"] == 1
+assert call("post", f"/api/tests/{t['id']}/comments", json={"author": "Sam", "body": ""}).status_code == 400
+assert call("post", "/api/tests/9999/comments", json={"author": "Sam", "body": "x"}).status_code == 400
+assert call("get", "/api/widgets/1/comments").status_code == 400
+assert call("delete", f"/api/comments/{cm.json['id']}").json["deleted"] == cm.json["id"]
+
+# attached links
+lk = call("post", f"/api/tasks/{b['id']}/attachments", json={"url": "https://example.com/final", "title": "Final", "note": "sent"})
+assert lk.status_code == 201 and lk.json["title"] == "Final"
+assert call("get", f"/api/tasks/{b['id']}/attachments").json[0]["url"] == "https://example.com/final"
+assert call("get", f"/api/tasks/{b['id']}").json["attachment_count"] == 1
+assert str(b["id"]) in call("get", "/api/bootstrap").json["attachments"]["task"]
+assert call("post", f"/api/tasks/{b['id']}/attachments", json={"url": "javascript:alert(1)"}).status_code == 400
+assert call("post", "/api/tasks/9999/attachments", json={"url": "https://x.com"}).status_code == 400
+assert call("get", "/api/widgets/1/attachments").status_code == 400
+assert call("delete", f"/api/attachments/{lk.json['id']}").json["deleted"] == lk.json["id"]
+assert call("delete", f"/api/attachments/{lk.json['id']}").status_code == 400
+
+# KPIs: csv in, summary / trend out, ratio metrics computed
+csv_text = ("metric_key,date,value\nfree_trial_starts,2026-10-07,200\nfree_trial_starts,2025-10-08,100\n"
+            "paid_from_trials,2026-10-07,20\npaid_from_trials,2025-10-08,15\n")
+assert call("post", "/api/import/csv", data=csv_text).json["written"] == 4
+assert call("post", "/api/import/csv", data="metric_key,date,value\nnope,2026-10-08,1\n").status_code == 400
+assert call("post", "/api/import/csv", data="metric_key,date,value\nupsells,2026-10-08,abc\n").status_code == 400
+assert call("post", "/api/kpis", json={"rows": [{"metric_key": "trial_to_paid", "date": "2026-10-07",
+                                                 "value": 1}]}).status_code == 400
+s = call("get", "/api/kpis/summary?period=yesterday&compare=yoy&headline=true").json
+m = {k["metric_key"]: k for k in s["metrics"]}
+assert m["free_trial_starts"]["delta"] == 100.0 and round(m["trial_to_paid"]["current"], 1) == 10.0
+assert m["trial_to_paid"]["delta_kind"] == "pt"
+assert call("get", "/api/kpis/summary?period=sem").status_code == 400          # needs semester_start
+assert call("put", "/api/settings/semester_start", json={"value": "2026-08-24"}).json["semester_start"]
+assert call("get", "/api/kpis/summary?period=sem&compare=prev").status_code == 200
+assert call("get", "/api/kpis/free_trial_starts/trend?grain=weekly&buckets=3").json["points"]
+assert call("get", "/api/kpis/free_trial_starts/yoy?end=2026-10-07&days=1").json["pct_change"] == 100.0
+assert call("get", "/api/kpis/free_trial_starts/trend?buckets=x").status_code == 400
+assert call("get", "/api/kpis/summary?period=zzz").status_code == 400
+ap = call("get", "/api/ai/predictiveness?weeks=10").json
+assert len(ap["rows"]) == 3 and ap["rows"][0]["outcomes"]["ai_referral_sessions"]["verdict"] == "not_enough"
+assert call("get", "/api/ai/predictiveness?weeks=x").status_code == 400
+assert len(call("get", "/api/ai/revenue-link?weeks=10").json["lags"]) == 4
+assert call("get", "/api/ai/revenue-link?weeks=x").status_code == 400
+
+# reporting tables
+assert call("put", "/api/breakdowns/organic/top_queries",
+            json={"as_of": "2026-10-07", "rows": [{"label": "simple nursing", "clicks": 6820}]}).json["rows"] == 1
+bd = call("get", "/api/breakdowns/organic").json
+assert bd["tables"][0]["table_key"] == "top_queries" and bd["tables"][0]["rows"][0]["clicks"] == 6820
+assert call("put", "/api/breakdowns/organic/nope", json={"as_of": "2026-10-07", "rows": []}).status_code == 400
+assert call("put", "/api/breakdowns/organic/custom/def",
+            json={"title": "Custom", "columns": [{"key": "label", "label": "X", "type": "name"}]}).status_code == 200
+
+# calendar
+it = call("post", "/api/calendar/items", json={"title": "Kickoff", "start_date": "2026-10-12",
+                                               "end_date": "2026-10-13"}).json
+assert call("patch", f"/api/calendar/items/{it['id']}", json={"end_date": "2026-10-14"}).json["end_date"] == "2026-10-14"
+assert any(i["title"] == "Kickoff" for i in call("get", "/api/calendar?start=2026-10-01&end=2026-10-31").json)
+assert call("get", "/api/calendar?start=2026-10-01").status_code == 400
+assert call("delete", f"/api/calendar/items/{it['id']}").json["deleted"] == it["id"]
+
+# today, loops, weekly, meta
+today_ = call("get", "/api/today?period=7d&compare=prev").json
+assert today_["kpis"]["period"] == "7d" and today_["kpis"]["compare"] == "prev"
+assert call("get", "/api/loops/GL2").json["loop"] == "GL2" and call("get", "/api/loops/ZZ").status_code == 400
+w = call("put", "/api/weekly", json={"week_start": "2026-10-09", "summary": "s", "priorities": "p",
+                                     "options": {"length": "Short"}}).json
+assert w["options"]["length"] == "Short" and call("get", "/api/weekly?week_start=2026-10-09").json["summary"] == "s"
+assert call("get", "/api/weekly/facts?week_start=2026-10-09").json["week_start"] == "2026-10-05"
+e = call("get", "/api/enums").json
+assert "Won" in e["test_statuses"] and "sem" in e["periods"] and "High" in e["priorities"]
+assert "tasks" in call("get", "/api/export").json
+assert os.path.exists(call("post", "/api/backup").json["path"])
+assert c.get("/api/today", headers={"Host": "evil.example.com"}).status_code == 403
+# drag-to-reorder and the Other loop
+o1 = call("post", "/api/tasks", json={"title": "ord one", "project": "Ord", "loop": "OL1", "channels": ["Other"]}).json
+o2 = call("post", "/api/tasks", json={"title": "ord two", "project": "Ord"}).json
+assert o1["loop"] == "OL1" and "OL1" in e["loops"] and "Other" in e["channels"]
+assert call("put", "/api/groups/task/items", json={"project": "Ord", "ids": [o2["id"], o1["id"]]}).json == [o2["id"], o1["id"]]
+assert [t["title"] for t in call("get", "/api/tasks?project=Ord").json] == ["ord two", "ord one"]
+s1 = call("post", f"/api/tasks/{o1['id']}/subtasks", json={"title": "a"}).json
+s2 = call("post", f"/api/tasks/{o1['id']}/subtasks", json={"title": "b"}).json
+assert call("put", f"/api/tasks/{o1['id']}/subtasks/order", json={"ids": [s2["id"], s1["id"]]}).json == [s2["id"], s1["id"]]
+assert call("put", "/api/groups/task/items", json={"project": "Ord", "ids": [999999]}).status_code == 400
+# campaigns
+cp = call("post", "/api/campaigns", json={"name": "BFCM", "start_date": "2026-11-16", "ready_by": "2026-11-10",
+                                          "objective": "Sell it", "workstreams": ["Web"]})
+assert cp.status_code == 201 and cp.json["status"] == "Planning" and cp.json["health"]["total"] == 0
+cid = cp.json["id"]
+assert call("post", "/api/campaigns", json={"name": ""}).status_code == 400
+assert call("patch", f"/api/campaigns/{cid}", json={"status": "Open"}).status_code == 400
+assert call("patch", f"/api/campaigns/{cid}", json={"target": "1k signups"}).json["target"] == "1k signups"
+ct = call("post", "/api/tasks", json={"title": "camp task", "campaign_id": cid, "workstream": "Web"}).json
+assert ct["campaign_id"] == cid and ct["workstream"] == "Web"
+assert [t["id"] for t in call("get", f"/api/tasks?campaign_id={cid}").json] == [ct["id"]]
+ms = call("post", "/api/calendar/items", json={"title": "Preview", "start_date": "2026-11-16", "campaign_id": cid})
+assert ms.status_code == 201 and ms.json["campaign_id"] == cid
+assert call("post", "/api/calendar/items", json={"title": "x", "start_date": "2026-11-16", "campaign_id": 999}).status_code == 400
+assert {i["kind"] for i in call("get", f"/api/calendar?start=2026-10-01&end=2026-12-31&campaign_id={cid}").json} == {"camp", "event"}
+assert call("post", f"/api/campaigns/{cid}/open").json["status"] == "Open"
+assert call("post", f"/api/campaigns/{cid}/open").status_code == 400
+assert call("post", f"/api/campaigns/{cid}/comments", json={"author": "Jack", "body": "hi"}).status_code == 201
+assert call("get", f"/api/campaigns/{cid}").json["comment_count"] == 1
+assert call("post", f"/api/campaigns/{cid}/workstreams/rename", json={"from": "Web", "to": "Site"}).json["workstreams"] == ["Site"]
+cl = call("post", f"/api/campaigns/{cid}/close", json={"close_note": "went well"}).json
+assert cl["status"] == "Closed" and cl["close_note"] == "went well" and cl["health"]["open"] == 1
+assert call("post", f"/api/campaigns/{cid}/reopen").json["status"] == "Open"
+assert [x["id"] for x in call("get", "/api/campaigns?status=Open").json] == [cid]
+assert call("get", "/api/bootstrap").json["campaigns"][0]["id"] == cid
+assert call("get", "/api/campaigns/999").status_code == 400
+assert call("delete", f"/api/campaigns/{cid}").json["tasks_untagged"] == 1
+assert call("get", f"/api/tasks/{ct['id']}").json["campaign_id"] is None
+print("api tests passed")

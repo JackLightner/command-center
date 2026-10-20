@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "runtimeArgs": ["app/api.py"],
+      "port": 5000
+    },
+    {
+      "name": "mockups",
+      "runtimeExecutable": "C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "runtimeArgs": ["-m", "http.server", "5173", "--bind", "127.0.0.1", "--directory", "mockups"],
+      "port": 5173
+    },
+    {
+      "name": "dashboard-scratch",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\5034b9b7-521d-45f0-be29-17b44b29a447\\scratchpad\\scratch.db&& set PORT=5055&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "port": 5055
+    },
+    {
+      "name": "dashboard-owners",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\7b3c1318-5d71-4d4b-8c17-e332e1b84913\\scratchpad\\owners.db&& set PORT=5057&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "port": 5057
+    }
+  ]
+}

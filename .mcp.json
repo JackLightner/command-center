@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "jack-dashboard": {
+      "command": "C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "args": ["C:\\Users\\Jack.Lightner\\Documents\\jack-dashboard\\app\\mcp_server.py"]
+    }
+  }
+}
