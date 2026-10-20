@@ -47,6 +47,14 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   longer a database CHECK (the app validates `LOOPS`, so adding a loop needs no upgrade); OL1 "Other" is
   the catch-all loop and is left off the Loops reporting page. The channel list has "Other" too.
   `init_db()` copies an existing database to `data/backups/` before any upgrade.
+- Backups (`data/backups/`, local only): `db.backup(kind=)` writes to a temp name, runs integrity_check,
+  switches the copy to journal_mode DELETE (one self-contained file), then renames it into place.
+  Kinds and how many are kept (`BACKUP_KINDS`): `daily-YYYYMMDD.db` 14, `dashboard-YYYYMMDD-HHMMSS.db`
+  (pre-upgrade) 10, `manual-...` (API `/api/backup`, MCP `backup_db`) 10. `rollover()` calls
+  `daily_backup()` first, so the day's copy is taken before anything changes; it never raises, skips
+  below 1 GB free, writes problems to stderr (logs/server.log), tries once per process per day, and
+  prunes only after a good copy. `prune_backups()` deletes only exact pattern matches. Restore = stop
+  the app, copy a backup over `data/dashboard.db` (delete any `-wal`/`-shm` beside it), start again.
 - `web/reorder.js` + `reorder.css` (injected after wrapup.js): grips on task/subtask/test rows and group
   headers, pointer + keyboard dragging in Project view (no sort/filter). It only rearranges TASKS / TESTS /
   SUBS / GROUPS / TG; live.js (`orderNow` / `syncOrder`) notices and saves the new order.

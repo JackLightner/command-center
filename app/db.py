@@ -9,7 +9,9 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
+import sys
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
@@ -124,7 +126,8 @@ def init_db():
         has_tasks = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone()
         if has_tasks:
-            backup()                                    # an existing database is copied before any upgrade
+            backup(kind="upgrade")                      # an existing database is copied before any upgrade
+            prune_backups()
         if has_tasks and ver < 2:
             _migrate_v1_to_v2(conn)
         else:
@@ -2618,6 +2621,7 @@ def rollover():
     drop finished items from yesterday's Top 3, then put tomorrow's plan (from the wrap-up) in place.
     With no plan, unfinished Top 3 items simply carry over."""
     today = _today()
+    daily_backup()              # cheap once today's copy exists: a single file check
     with tx() as c:
         if _settings(c).get("last_rollover") == today:
             return None
@@ -3010,18 +3014,86 @@ def export_all():
         return {t: _rows(c.execute(f"SELECT * FROM {t}")) for t in EXPORT_TABLES}
 
 
-def backup(dest_dir=None):
-    """Consistent copy of the live DB (SQLite online backup; safe while in use)."""
-    dest_dir = dest_dir or os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups")
+# Backups live in data/backups/, one naming pattern per kind, and each kind keeps its newest N copies.
+# 'dashboard-' is the pre-upgrade name (older files already use it), so it stays.
+BACKUP_KINDS = {
+    "upgrade": ("dashboard-{:%Y%m%d-%H%M%S}.db", re.compile(r"^dashboard-\d{8}-\d{6}\.db$"), 10),
+    "manual":  ("manual-{:%Y%m%d-%H%M%S}.db",    re.compile(r"^manual-\d{8}-\d{6}\.db$"),    10),
+    "daily":   ("daily-{:%Y%m%d}.db",            re.compile(r"^daily-\d{8}\.db$"),           14),
+}
+BACKUP_MIN_FREE = 1024 ** 3     # skip the daily copy (and say so in the log) below 1 GB free
+_DAILY_TRIED = None             # day this process last attempted a daily copy that didn't land
+
+
+def _backup_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups")
+
+
+def backup(dest_dir=None, kind="manual"):
+    """Consistent copy of the live DB (SQLite online backup; safe while in use). The copy is written
+    under a temporary name, checked with integrity_check, then renamed into place, so a half-written
+    or broken file never carries a backup name. Raises DashboardError if the copy fails the check."""
+    pattern = BACKUP_KINDS[kind][0]
+    dest_dir = dest_dir or _backup_dir()
     os.makedirs(dest_dir, exist_ok=True)
-    dest = os.path.join(dest_dir, f"dashboard-{datetime.now():%Y%m%d-%H%M%S}.db")
+    dest = os.path.join(dest_dir, pattern.format(_nowdt()))
+    tmp = f"{dest}.tmp-{os.getpid()}"
+    ok = False
     src = connect()
     try:
-        out = sqlite3.connect(dest)
+        out = sqlite3.connect(tmp)
         try:
             src.backup(out)
+            out.execute("PRAGMA journal_mode = DELETE")     # a self-contained file: no -wal/-shm beside it
+            ok = out.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         finally:
             out.close()
     finally:
         src.close()
+        if not ok and os.path.exists(tmp):
+            os.remove(tmp)
+    if not ok:
+        raise DashboardError("backup copy failed its integrity check; nothing was replaced")
+    os.replace(tmp, dest)       # atomic; if two processes race, both wrote a good copy of the same data
     return dest
+
+
+def prune_backups(dest_dir=None):
+    """Delete all but the newest N copies of each backup kind. Only touches files whose names match
+    a backup pattern exactly, so nothing else in the folder is ever removed."""
+    dest_dir = dest_dir or _backup_dir()
+    if not os.path.isdir(dest_dir):
+        return []
+    names = os.listdir(dest_dir)
+    removed = []
+    for _pattern, rx, keep in BACKUP_KINDS.values():
+        mine = sorted(n for n in names if rx.match(n))      # timestamped names sort oldest first
+        for n in mine[:-keep]:
+            os.remove(os.path.join(dest_dir, n))
+            removed.append(n)
+    return removed
+
+
+def daily_backup():
+    """Today's copy, made once per day on first use (rollover calls this before changing anything).
+    Never raises: a failure or a nearly full disk is written to stderr (logs/server.log) and the app
+    carries on. Old copies are pruned only after today's copy passed its check."""
+    global _DAILY_TRIED
+    dest_dir = _backup_dir()
+    name = BACKUP_KINDS["daily"][0].format(_nowdt())
+    if os.path.exists(os.path.join(dest_dir, name)):
+        return {"status": "exists", "path": os.path.join(dest_dir, name)}
+    if _DAILY_TRIED == _today():
+        return {"status": "already_tried"}  # skipped or failed earlier today: don't retry on every ping
+    _DAILY_TRIED = _today()
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        free = shutil.disk_usage(dest_dir).free
+        if free < BACKUP_MIN_FREE:
+            print(f"[{_now()}] daily backup skipped: only {free // 1024 ** 2} MB free", file=sys.stderr)
+            return {"status": "skipped_low_disk", "free_bytes": free}
+        path = backup(dest_dir, kind="daily")
+        return {"status": "made", "path": path, "pruned": prune_backups(dest_dir)}
+    except Exception as e:      # a backup problem must never stop the dashboard from opening
+        print(f"[{_now()}] daily backup failed: {e}", file=sys.stderr)
+        return {"status": "failed", "error": str(e)}
