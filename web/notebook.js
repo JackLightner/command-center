@@ -220,7 +220,11 @@ const Figure = Image.extend({
       fig.append(img, broken, cap);
       img.addEventListener('error', () => { broken.hidden = false; img.hidden = true; });
       img.addEventListener('load', () => { broken.hidden = true; img.hidden = false; });
+      img.title = 'Double-click to see it full size';
+      let shown = node;
+      img.addEventListener('dblclick', e => { e.preventDefault(); lightbox.open(img.currentSrc || img.src, shown.attrs.caption, img.alt); });
       const paint = n => {
+        shown = n;
         if (img.getAttribute('src') !== (n.attrs.src || '')) img.setAttribute('src', n.attrs.src || '');
         img.alt = n.attrs.alt || n.attrs.caption || '';
         setCaption(cap, n); fig.classList.toggle('nb-nocap', !n.attrs.caption);
@@ -417,7 +421,7 @@ function mount() {
   document.body.appendChild(tb.el);
   document.body.appendChild(slash.el);
   document.body.appendChild(links.el);
-  [media.el, media.file, tt.el].forEach(x => document.body.appendChild(x));
+  [media.el, media.file, tt.el, lightbox.el].forEach(x => document.body.appendChild(x));
   [rm.el, mv.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
   hookSearch();
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
@@ -2227,6 +2231,40 @@ const tt = (() => {
   });
   window.addEventListener('scroll', () => { if (!root.hidden) update(); }, { passive: true });
   return { el: root, update, hide };
+})();
+
+/* ---- an image full size: double-click it; X, Esc or a click outside the picture closes ---- */
+const lightbox = (() => {
+  const root = el('<div class="nb-lb" role="dialog" aria-modal="true" aria-label="Image, full size" hidden>' +
+    '<button class="nb-lb-x" aria-label="Close" title="Close (Esc)">' + use('x') + '</button>' +
+    '<figure class="nb-lb-fig"><img alt=""><figcaption></figcaption></figure></div>');
+  const x = $('.nb-lb-x', root), img = $('img', root), cap = $('figcaption', root);
+  let back = null;
+  function close() {
+    if (root.hidden) return;
+    root.hidden = true; document.body.classList.remove('nb-lb-open');
+    img.removeAttribute('src');
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+  }
+  root.addEventListener('click', e => { if (e.target.closest('.nb-lb-x') || !e.target.closest('img, figcaption')) close(); });
+  document.addEventListener('keydown', e => {
+    if (root.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    if (e.key === 'Tab') { e.preventDefault(); x.focus(); }               // the close button is the only stop
+  }, true);
+  return {
+    el: root,
+    open(src, caption, alt) {
+      if (!src) return;
+      back = document.activeElement;
+      img.src = src; img.alt = alt || caption || '';
+      cap.textContent = caption || ''; cap.hidden = !caption;
+      root.hidden = false; document.body.classList.add('nb-lb-open');
+      tb.hide(); tt.hide(); bh.hide();
+      x.focus({ preventScroll: true });
+    },
+    close
+  };
 })();
 
 /* ================================================================ start */
