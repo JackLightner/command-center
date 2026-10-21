@@ -508,16 +508,17 @@ function newFolderRow(d) {
   return '<div class="nb-newf" style="padding-left:calc(' + d + ' * 14px + 4px)"><input data-newfolder placeholder="Folder name" aria-label="New folder name"></div>';
 }
 
+/* open the folders and pages around a page so its row shows; saved like any expand, so you can still collapse them */
+function revealNote(id) {
+  let n = noteOf(id), guard = 0;
+  while (n && n.parent_id && guard++ < 50) { setOpen('n' + n.parent_id, true); n = noteOf(n.parent_id); }
+  let f = n && n.folder_id ? folderOf(n.folder_id) : null;
+  while (f && guard++ < 100) { setOpen('f' + f.id, true); f = f.parent_id ? folderOf(f.parent_id) : null; }
+}
+
 function drawSide() {
   if (!NB.side) return;
   const open = openSet(), favs = T.notes.filter(n => n.favorite);
-  // keep ancestors of the open note expanded so it is always visible
-  if (NB.cur) {
-    let n = noteOf(NB.cur.id), guard = 0;
-    while (n && n.parent_id && guard++ < 50) { open.add('n' + n.parent_id); n = noteOf(n.parent_id); }
-    let f = n && n.folder_id ? folderOf(n.folder_id) : null;
-    while (f && guard++ < 100) { open.add('f' + f.id); f = f.parent_id ? folderOf(f.parent_id) : null; }
-  }
   const scroll = NB.side.scrollTop;
   let h = '';
   if (favs.length) {
@@ -671,6 +672,7 @@ async function openNote(id) {
   if (n.trashed_at) { say('That page is in the Trash.'); location.replace('#notebook'); return; }
   closeNote();
   NB.cur = n; syncMeta(n); remember('nb.last', String(id));
+  revealNote(id);
   SV.pending = {}; SV.conflict = null; SV.error = null;
   drawPage();
   drawSide();
