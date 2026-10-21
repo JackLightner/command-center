@@ -1326,7 +1326,7 @@ const slash = suggestPopup({
   label: 'Insert or change a block',
   groupOf: (it, p) => (p && p.query ? null : it.group),
   row: it => '<span class="nb-sl-ic">' + (it.ic.startsWith('svg:') ? svg(ALIGN_PATH[it.ic.slice(4)]) : esc(it.ic)) + '</span>' +
-    '<span class="nb-sl-t"><b>' + esc(it.t) + '</b>' + (it.d ? '<small>' + esc(it.d) + '</small>' : '') + '</span>' +
+    '<span class="nb-sl-t"><b>' + esc(it.t) + '</b></span>' +
     (it.hint ? '<kbd>' + esc(it.hint) + '</kbd>' : '')
 });
 

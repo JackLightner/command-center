@@ -203,10 +203,9 @@
 
 /* ---- the / menu (hangs under the caret) ---- */
 .nb-menu.nb-slash { position: fixed; top: 0; left: 0; width: 320px; max-height: min(380px, 50vh); z-index: 62; }
-.nb-sl { gap: 10px; padding: 5px 8px; }
+.nb-sl { gap: 10px; padding: 6px 8px; }
 .nb-sl[aria-selected="true"] { background: rgba(250, 246, 236, .09); }
-.nb-sl-ic { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 7px;
-  background: var(--surface-2); font-size: 14px; font-weight: 600; color: var(--text-2); }
+.nb-sl-ic { width: 22px; height: 22px; flex: none; display: grid; place-items: center; font-size: 14px; font-weight: 600; color: var(--text-2); }
 .nb-sl-ic .ic { width: 17px; height: 17px; }
 .nb-sl-t { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
 .nb-sl-t b { font-weight: 500; color: var(--text); }
