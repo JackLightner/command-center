@@ -8,6 +8,8 @@ taskList, taskItem (checked), blockquote, callout (icon, color), codeBlock (lang
 horizontalRule, hardBreak, table, tableRow, tableHeader, tableCell, image (src, alt, caption),
 embed (src, caption), noteLink (id, title). Marks: bold, italic, underline, strike, code, superscript,
 subscript, highlight (color), textStyle (color, fontFamily), link (href).
+Paragraphs and headings may also carry textAlign, indent (0-8) and spacing (tight | loose); they are kept as
+they are and don't appear in markdown.
 
 clean_doc() checks the shape and strips unsafe URLs; doc_to_text() / doc_to_markdown() read it;
 markdown_to_doc() builds one from markdown (how Claude writes notes). note_ids() lists linked notes.

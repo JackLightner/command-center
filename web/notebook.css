@@ -195,11 +195,49 @@
 .nb-imenu { width: 300px; }
 .nb-icon-wrap { position: relative; display: inline-block; }
 
+/* ---- spacing (/compact, /relaxed) ---- */
+.nb-prose [data-spacing="tight"] { line-height: 1.35; }
+.nb-prose > [data-spacing="tight"] { margin-top: 0; }
+.nb-prose [data-spacing="loose"] { line-height: 2; }
+.nb-prose > [data-spacing="loose"] { margin-top: .9em; }
+.nb-prose .ProseMirror-selectednode:not(img):not(hr) { background: var(--accent-soft); border-radius: 6px; outline: none; }
+.nb-prose li.ProseMirror-selectednode { box-shadow: -8px 0 0 var(--accent-soft), 8px 0 0 var(--accent-soft); }
+
+/* ---- the / menu (hangs under the caret) ---- */
+.nb-menu.nb-slash { position: fixed; top: 0; left: 0; width: 320px; max-height: min(380px, 50vh); z-index: 62; }
+.nb-sl { gap: 10px; padding: 5px 8px; }
+.nb-sl[aria-selected="true"] { background: rgba(250, 246, 236, .09); }
+.nb-sl-ic { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 7px;
+  background: var(--surface-2); font-size: 14px; font-weight: 600; color: var(--text-2); }
+.nb-sl-ic .ic { width: 17px; height: 17px; }
+.nb-sl-t { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+.nb-sl-t b { font-weight: 500; color: var(--text); }
+.nb-sl-t small { font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-menu kbd { margin-left: auto; padding-left: 10px; font: 12px var(--ui); color: var(--text-3); white-space: nowrap; }
+.nb-sl-none { padding: 8px 10px; color: var(--text-3); font-size: 14px; }
+.nb-prose .nb-slash-q { color: var(--text-2); background: rgba(250, 246, 236, .06); border-radius: 4px; }
+
+/* ---- block handle: + and ⋮⋮ in the left margin, a drop line while dragging ---- */
+.nb-editor { position: relative; }
+.nb-bh { position: absolute; z-index: 5; display: flex; gap: 2px; height: 26px; align-items: center; }
+.nb-bh button { width: 22px; height: 24px; display: grid; place-items: center; border-radius: 5px; color: var(--text-3); }
+.nb-bh button:hover { background: rgba(250, 246, 236, .08); color: var(--text-2); }
+.nb-bh .ic { width: 16px; height: 16px; }
+.nb-bh-grip { cursor: grab; touch-action: none; }
+.nb-bh-grip .ic { stroke-width: 3.2; }
+body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select: none; }
+.nb-drop { position: absolute; height: 3px; border-radius: 2px; background: var(--accent); opacity: .8; pointer-events: none; z-index: 6; }
+.nb-ghost { position: absolute; background: var(--bg); opacity: .55; pointer-events: none; z-index: 4; border-radius: 6px; }
+.nb-menu.nb-bmenu { width: 240px; z-index: 20; }
+.nb-bmenu .nb-opt .ic { color: var(--text-2); }
+.nb-bmenu .nb-more { margin-left: auto; color: var(--text-3); font-size: 16px; }
+
 @media (max-width: 820px) {
   .nb { grid-template-columns: 1fr; margin: 0 -16px; }
   .nb-side { position: static; height: auto; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
   .nb-page, .nb-page.nb-wide { padding: 28px 18px 30vh; }
   .nb-bar { padding: 0 12px; top: 60px; }
+  .nb-bh { display: none; }                         /* no margin to hang it in: Ctrl+/ still opens the block menu */
 }
 @media (prefers-reduced-motion: reduce) {
   .nb-tw .ic, .nb-headtools { transition: none; }

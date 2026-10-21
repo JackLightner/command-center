@@ -46,6 +46,10 @@ d = notedoc.clean_doc({"type": "doc", "content": [
 assert d["content"][0] == P(T("ok")), "unsafe link mark dropped, empty text node dropped, text kept"
 assert [n["type"] for n in d["content"]] == ["paragraph", "image", "embed", "paragraph"], "data: image dropped"
 assert notedoc.note_ids(d) == [4]
+laid = {"type": "doc", "content": [{"type": "paragraph", "attrs": {"indent": 2, "spacing": "loose", "textAlign": "center"},
+                                    "content": [T("Laid out")]}]}
+assert notedoc.clean_doc(laid) == laid, "layout attributes (indent, spacing, alignment) are kept"
+assert notedoc.doc_to_markdown(laid) == "Laid out\n" and notedoc.doc_to_text(laid) == "Laid out"
 assert notedoc.clean_doc(None) == {"type": "doc", "content": []} and notedoc.clean_doc('{"type":"doc"}')["content"] == []
 for bad in ('{"type":"para"}', "not json", {"type": "doc", "content": "x"}, {"type": "doc", "content": [{"text": "x"}]}):
     try:

@@ -10,8 +10,10 @@
    Node and mark names must match app/notedoc.py (callout, embed, noteLink, preformatted, image caption...). */
 import {
   Editor, Extension, Node, mergeAttributes, StarterKit, Underline, Subscript, Superscript, Highlight, TextStyle,
-  Color, FontFamily, TextAlign, Link, TaskList, TaskItem, Placeholder, Table, TableRow, TableCell, TableHeader, Image
+  Color, FontFamily, TextAlign, Link, TaskList, TaskItem, Placeholder, Table, TableRow, TableCell, TableHeader, Image,
+  Suggestion
 } from './vendor/tiptap/index.js';
+import { Selection, TextSelection } from './vendor/tiptap/tiptap-pm__state.js';
 
 const L = window.__live;
 const SAVE_DELAY = 800, SAVE_MAX_WAIT = 5000, REFRESH_MS = 20000;
@@ -136,7 +138,21 @@ const Figure = Image.extend({
   }
 });
 
-/* Tab / Shift-Tab indent paragraphs and headings (lists, tables and code keep their own Tab) */
+/* set an attribute on every paragraph and heading in the selection; true if anything changed */
+function setTextblockAttr(tr, attr, fn) {
+  let changed = false;
+  tr.doc.nodesBetween(tr.selection.from, tr.selection.to, (node, pos) => {
+    if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
+    const v = fn(node.attrs[attr]);
+    if (v !== node.attrs[attr]) { tr.setNodeMarkup(pos, null, Object.assign({}, node.attrs, { [attr]: v })); changed = true; }
+    return false;
+  });
+  return changed;
+}
+const NO_TAB = ['listItem', 'taskItem', 'table', 'codeBlock', 'preformatted'];
+
+/* Indent: paragraphs and headings step in 1.75em at a time (0-8). Tab / Shift-Tab, or /indent and /outdent.
+   Lists, tables and code keep their own Tab (nest a list item, next cell, ...). */
 const Indent = Extension.create({
   name: 'indent',
   addGlobalAttributes() {
@@ -146,24 +162,74 @@ const Indent = Extension.create({
       renderHTML: a => a.indent ? { 'data-indent': a.indent, style: 'margin-left:' + (a.indent * 1.75) + 'em' } : {}
     } } }];
   },
+  addCommands() {
+    const step = d => () => ({ tr }) => setTextblockAttr(tr, 'indent', v => Math.max(0, Math.min(8, (v || 0) + d)));
+    return { indent: step(1), outdent: step(-1) };
+  },
   addKeyboardShortcuts() {
-    const step = d => () => {
+    const key = d => () => {
       const ed = this.editor;
-      if (['listItem', 'taskItem', 'table', 'codeBlock', 'preformatted'].some(t => ed.isActive(t))) return false;
-      const { state } = ed, tr = state.tr;
-      let changed = false;
-      state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
-        if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
-        const v = Math.max(0, Math.min(8, (node.attrs.indent || 0) + d));
-        if (v !== (node.attrs.indent || 0)) { tr.setNodeMarkup(pos, null, Object.assign({}, node.attrs, { indent: v })); changed = true; }
-        return false;
-      });
-      if (changed) ed.view.dispatch(tr);
+      if (NO_TAB.some(t => ed.isActive(t))) return false;
+      const changed = d > 0 ? ed.commands.indent() : ed.commands.outdent();
       return d > 0 || changed;                                         // Tab is always ours outside lists; Shift-Tab at 0 leaves the page
     };
-    return { Tab: step(1), 'Shift-Tab': step(-1) };
+    return { Tab: key(1), 'Shift-Tab': key(-1) };
   }
 });
+
+/* Spacing: a paragraph or heading can be Compact (tight lines, no gap above) or Relaxed (airy lines, more room above).
+   Normal is no attribute. */
+const SPACINGS = [['tight', 'Compact spacing'], [null, 'Normal spacing'], ['loose', 'Relaxed spacing']];
+const Spacing = Extension.create({
+  name: 'spacing',
+  addGlobalAttributes() {
+    return [{ types: ['paragraph', 'heading'], attributes: { spacing: {
+      default: null,
+      parseHTML: e => (/^(tight|loose)$/.test(e.getAttribute('data-spacing')) ? e.getAttribute('data-spacing') : null),
+      renderHTML: a => a.spacing ? { 'data-spacing': a.spacing } : {}
+    } } }];
+  },
+  addCommands() { return { setSpacing: v => ({ tr }) => setTextblockAttr(tr, 'spacing', () => v || null) }; }
+});
+
+/* indent or outdent the current block: list items nest / un-nest, text blocks shift */
+function indentBlock(e, d) {
+  for (const t of ['taskItem', 'listItem']) {
+    if (e.isActive(t)) return d > 0 ? e.chain().focus().sinkListItem(t).run() : e.chain().focus().liftListItem(t).run();
+  }
+  return d > 0 ? e.chain().focus().indent().run() : e.chain().focus().outdent().run();
+}
+
+/* ---- block types: shared by the selection toolbar, the / menu and the block handle ---- */
+const BLOCKS = [['p', 'Text'], ['h1', 'Heading 1'], ['h2', 'Heading 2'], ['h3', 'Heading 3'], ['h4', 'Heading 4'], ['h5', 'Heading 5'],
+  ['h6', 'Heading 6'], ['ul', 'Bulleted list'], ['ol', 'Numbered list'], ['task', 'Checklist'], ['quote', 'Quote'], ['callout', 'Callout'],
+  ['code', 'Code'], ['pre', 'Preformatted']];
+function blockKind(e) {
+  if (e.isActive('taskList')) return 'task';
+  if (e.isActive('bulletList')) return 'ul';
+  if (e.isActive('orderedList')) return 'ol';
+  if (e.isActive('callout')) return 'callout';
+  if (e.isActive('blockquote')) return 'quote';
+  if (e.isActive('codeBlock')) return 'code';
+  if (e.isActive('preformatted')) return 'pre';
+  for (let l = 1; l <= 6; l++) if (e.isActive('heading', { level: l })) return 'h' + l;
+  return 'p';
+}
+/* add "turn the selected blocks into k" to a command chain (clearNodes first: out of lists, quotes, callouts) */
+function turnChain(c, k) {
+  c = c.clearNodes();
+  if (k === 'p') c.setParagraph();
+  else if (/^h\d$/.test(k)) c.setHeading({ level: +k[1] });
+  else if (k === 'ul') c.toggleBulletList();
+  else if (k === 'ol') c.toggleOrderedList();
+  else if (k === 'task') c.toggleTaskList();
+  else if (k === 'quote') c.toggleBlockquote();
+  else if (k === 'callout') c.wrapIn('callout', { icon: '💡', color: 'note' });
+  else if (k === 'code') c.setCodeBlock();
+  else if (k === 'pre') c.setNode('preformatted');
+  return c;
+}
+function turnInto(e, k) { return turnChain(e.chain().focus(), k).run(); }
 
 /* Up from the very start of the page goes to the title, like Notion */
 const TitleNav = Extension.create({
@@ -176,6 +242,34 @@ const TitleNav = Extension.create({
   }
 });
 
+/* Block shortcuts (Notion's): Ctrl+D duplicate, Ctrl+Shift+Up/Down move, Ctrl+/ the block menu */
+const BlockKeys = Extension.create({
+  name: 'blockKeys',
+  addKeyboardShortcuts() {
+    const cur = () => blockFromPos(this.editor.state.doc, this.editor.state.selection.from);
+    return {
+      'Mod-d': () => { const b = cur(); return b ? blockOps.duplicate(this.editor, b.pos) : false; },
+      'Mod-Shift-ArrowUp': () => { const b = cur(); return b ? blockOps.step(this.editor, b.pos, -1) : false; },
+      'Mod-Shift-ArrowDown': () => { const b = cur(); return b ? blockOps.step(this.editor, b.pos, 1) : false; },
+      'Mod-/': () => { const b = cur(); if (!b) return false; bh.openMenuFor(b.pos); return true; }
+    };
+  }
+});
+
+/* "/" opens the command menu (not inside code); slash.* draws it */
+const SlashCommands = Extension.create({
+  name: 'slashCommands',
+  addProseMirrorPlugins() {
+    return [Suggestion({
+      editor: this.editor, char: '/', startOfLine: false, decorationClass: 'nb-slash-q',
+      allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
+      items: ({ query }) => slashFilter(query),
+      command: ({ editor, range, props }) => slashRun(editor, range, props),
+      render: () => slash.renderer()
+    })];
+  }
+});
+
 function extensions() {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, dropcursor: { color: '#d97757', width: 2 } }),
@@ -185,11 +279,12 @@ function extensions() {
       isAllowedUri: href => SAFE_HREF.test(href), HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank', title: 'Ctrl+click to open' } }),
     TaskList, TaskItem.configure({ nested: true }),
     Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
-    Figure.configure({ inline: false, allowBase64: false }), Callout, Preformatted, Embed, NoteLink, Indent, TitleNav,
+    Figure.configure({ inline: false, allowBase64: false }), Callout, Preformatted, Embed, NoteLink, Indent, Spacing,
+    TitleNav, BlockKeys, SlashCommands,
     Placeholder.configure({
       includeChildren: false,
-      placeholder: ({ node, editor }) => node.type.name === 'heading' ? 'Heading ' + node.attrs.level
-        : editor.isEmpty ? 'Start writing. Markdown works: # heading, - list, [] checklist, > quote' : ''
+      placeholder: ({ node }) => node.type.name === 'heading' ? 'Heading ' + node.attrs.level
+        : node.type.name === 'paragraph' ? 'Write, or press ‘/’ for commands' : ''
     })
   ];
 }
@@ -211,6 +306,7 @@ function mount() {
   NB.main.addEventListener('input', onMainInput);
   NB.main.addEventListener('keydown', onMainKey);
   document.body.appendChild(tb.el);
+  document.body.appendChild(slash.el);
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
 }
 
@@ -347,6 +443,7 @@ function syncMeta(n) {                                                    // kee
 
 /* ================================================================ opening a note */
 function closeNote() {
+  bh.hide();
   if (NB.editor) { NB.editor.destroy(); NB.editor = null; }
   NB.cur = null; tb.hide();
 }
@@ -408,12 +505,16 @@ function drawPage() {
     editorProps: {
       attributes: { class: 'nb-prose', 'aria-label': 'Page content', 'aria-multiline': 'true', role: 'textbox', spellcheck: 'true' }
     },
-    onUpdate: () => queue({ doc: true }),
+    onUpdate: () => { queue({ doc: true }); bh.typing(); },
     onSelectionUpdate: () => tb.update(),
     onFocus: () => tb.update(),
     onBlur: ({ event }) => { if (!(event && event.relatedTarget && tb.el.contains(event.relatedTarget))) tb.hide(); if (NB.stale) refreshCurrent(); }
   });
   $('.nb-editor', NB.main).addEventListener('click', onEditorClick);
+  bh.attach($('.nb-editor', NB.main));
+  const page = $('.nb-page', NB.main);
+  page.addEventListener('mousemove', bh.onMove);
+  page.addEventListener('mouseleave', bh.typing);
   status();
   drawConflict();
   if (NB.focusTitle) { NB.focusTitle = false; focusTitle(false); }
@@ -462,7 +563,7 @@ function onMainKey(e) {
     return;
   }
   if (e.key === 'Escape') {
-    const open = NB.main.querySelector('.nb-menu:not([hidden])');
+    const open = NB.main.querySelector('.nb-menu:not([hidden]):not(.nb-bmenu)');
     if (open) { e.stopPropagation(); closeMenus(); }
   }
   if (t.closest('.nb-emojis') && /^Arrow/.test(e.key)) {
@@ -471,8 +572,8 @@ function onMainKey(e) {
   }
 }
 
-function closeMenus() {
-  NB.main.querySelectorAll('.nb-menu:not([hidden])').forEach(m => { m.hidden = true; });
+function closeMenus() {                                                   // page menus; the block menu (bh) closes itself
+  NB.main.querySelectorAll('.nb-menu:not([hidden]):not(.nb-bmenu)').forEach(m => { m.hidden = true; });
   NB.main.querySelectorAll('[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
 
@@ -696,9 +797,7 @@ window.addEventListener('focus', () => refresh());
 
 /* ================================================================ selection toolbar */
 const tb = (() => {
-  const blocks = [['p', 'Text'], ['h1', 'Heading 1'], ['h2', 'Heading 2'], ['h3', 'Heading 3'], ['h4', 'Heading 4'], ['h5', 'Heading 5'],
-    ['h6', 'Heading 6'], ['ul', 'Bulleted list'], ['ol', 'Numbered list'], ['task', 'Checklist'], ['quote', 'Quote'], ['callout', 'Callout'],
-    ['code', 'Code'], ['pre', 'Preformatted']];
+  const blocks = BLOCKS;
   const marks = [['bold', '<b>B</b>', 'Bold', 'Ctrl+B'], ['italic', '<i>I</i>', 'Italic', 'Ctrl+I'], ['underline', '<u>U</u>', 'Underline', 'Ctrl+U'],
     ['strike', '<s>S</s>', 'Strikethrough', 'Ctrl+Shift+S'], ['code', svg('M8 7l-5 5 5 5M16 7l5 5-5 5'), 'Inline code', 'Ctrl+E'],
     ['superscript', 'x<sup>2</sup>', 'Superscript', 'Ctrl+.'], ['subscript', 'x<sub>2</sub>', 'Subscript', 'Ctrl+,']];
@@ -706,18 +805,7 @@ const tb = (() => {
   let linkMode = false;
 
   function ed() { return NB.editor; }
-  function blockNow() {
-    const e = ed();
-    if (e.isActive('taskList')) return 'task';
-    if (e.isActive('bulletList')) return 'ul';
-    if (e.isActive('orderedList')) return 'ol';
-    if (e.isActive('callout')) return 'callout';
-    if (e.isActive('blockquote')) return 'quote';
-    if (e.isActive('codeBlock')) return 'code';
-    if (e.isActive('preformatted')) return 'pre';
-    for (let l = 1; l <= 6; l++) if (e.isActive('heading', { level: l })) return 'h' + l;
-    return 'p';
-  }
+  function blockNow() { return blockKind(ed()); }
   function draw() {
     const e = ed(), b = blockNow(), codeish = b === 'code' || b === 'pre';
     if (linkMode) {
@@ -774,19 +862,7 @@ const tb = (() => {
   }
   function hide() { root.hidden = true; linkMode = false; }
   function chain() { return ed().chain().focus(); }
-  function turn(k) {
-    const c = chain().clearNodes();
-    if (k === 'p') c.setParagraph();
-    else if (/^h\d$/.test(k)) c.setHeading({ level: +k[1] });
-    else if (k === 'ul') c.toggleBulletList();
-    else if (k === 'ol') c.toggleOrderedList();
-    else if (k === 'task') c.toggleTaskList();
-    else if (k === 'quote') c.toggleBlockquote();
-    else if (k === 'callout') c.wrapIn('callout', { icon: '💡', color: 'note' });
-    else if (k === 'code') c.setCodeBlock();
-    else if (k === 'pre') c.setNode('preformatted');
-    c.run();
-  }
+  function turn(k) { turnInto(ed(), k); }
   function cleanHref(v) {
     v = (v || '').trim();
     if (!v) return '';
@@ -858,6 +934,377 @@ const tb = (() => {
     el: root, update, hide,
     focusFirst() { if (root.hidden) return false; const b = root.querySelector('button'); if (b) b.focus(); return true; }
   };
+})();
+
+/* ================================================================ the / menu */
+const ALIGN_PATH = Object.fromEntries(ALIGNS.map(a => [a[0], a[2]]));
+const SLASH = [
+  ['Basic blocks', [
+    ['p', 'Text', 'Plain text', 'paragraph plain normal', '', 'T'],
+    ['h1', 'Heading 1', 'Big section heading', 'title h1', '#', 'H1'],
+    ['h2', 'Heading 2', 'Medium section heading', 'subtitle h2', '##', 'H2'],
+    ['h3', 'Heading 3', 'Small section heading', 'h3', '###', 'H3'],
+    ['h4', 'Heading 4', 'Smaller heading', 'h4', '####', 'H4'],
+    ['h5', 'Heading 5', 'Minor heading', 'h5', '#####', 'H5'],
+    ['h6', 'Heading 6', 'Small caps label', 'h6 label', '######', 'H6'],
+    ['ul', 'Bulleted list', 'A simple bulleted list', 'bullet unordered ul list', '-', '•'],
+    ['ol', 'Numbered list', 'A list with numbers', 'ordered number ol list', '1.', '1.'],
+    ['task', 'Checklist', 'Track tasks with checkboxes', 'todo to-do task checkbox list', '[]', '☑'],
+    ['quote', 'Quote', 'Capture a quote', 'blockquote citation', '>', '❝'],
+    ['callout', 'Callout', 'Make a note stand out', 'note tip warning info box highlight', '', '💡'],
+    ['code', 'Code', 'A block of code', 'code snippet program', '```', '</>'],
+    ['pre', 'Preformatted', 'Fixed-width text, spaces kept', 'pre monospace plain fixed ascii', '', '⌸'],
+    ['hr', 'Divider', 'A line between sections', 'hr horizontal rule separator line', '---', '—'],
+    ['table', 'Table', 'A 3 × 3 table with a header row', 'grid rows columns', '', '▦'],
+    ['br', 'Line break', 'New line in the same block', 'br newline soft return', 'Shift+Enter', '↵']]],
+  ['Layout', [
+    ['al-left', 'Align left', '', 'alignment left', 'Ctrl+Shift+L', 'svg:left'],
+    ['al-center', 'Align center', '', 'alignment centre center middle', 'Ctrl+Shift+E', 'svg:center'],
+    ['al-right', 'Align right', '', 'alignment right', 'Ctrl+Shift+R', 'svg:right'],
+    ['al-justify', 'Justify', '', 'alignment justify justified', 'Ctrl+Shift+J', 'svg:justify'],
+    ['indent', 'Indent', 'Move the block right', 'indent tab nest', 'Tab', '→'],
+    ['outdent', 'Outdent', 'Move the block left', 'outdent unindent dedent', 'Shift+Tab', '←'],
+    ['sp-tight', 'Compact spacing', 'Tighter lines', 'spacing line height compact tight', '', '≡'],
+    ['sp-normal', 'Normal spacing', 'Default line spacing', 'spacing line height normal default', '', '☰'],
+    ['sp-loose', 'Relaxed spacing', 'More room between lines', 'spacing line height relaxed loose double', '', '𝌆']]]
+].map(([group, items]) => [group, items.map(([k, t, d, kw, hint, ic]) => ({ k, t, d, kw, hint, ic, group }))]);
+const SLASH_ALL = SLASH.flatMap(g => g[1]);
+
+function slashFilter(q) {
+  q = (q || '').toLowerCase().trim();
+  if (!q) return SLASH_ALL;
+  const scored = [];
+  SLASH_ALL.forEach(it => {
+    const t = it.t.toLowerCase(), words = (t + ' ' + it.kw).split(/\s+/);
+    let s = t.startsWith(q) ? 0 : words.some(w => w.startsWith(q)) ? 1 : (t + ' ' + it.kw).includes(q) ? 2 : -1;
+    if (s < 0 && /^h\d$/.test(q) && it.k === q) s = 0;
+    if (s >= 0) scored.push([s, it]);
+  });
+  return scored.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+
+function slashRun(e, range, it) {
+  const c = e.chain().focus().deleteRange(range), k = it.k;
+  if (BLOCKS.some(b => b[0] === k)) return turnChain(c, k).run();
+  if (k === 'hr') return c.setHorizontalRule().run();
+  if (k === 'table') return c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  if (k === 'br') return c.setHardBreak().run();
+  if (k.startsWith('al-')) return (k === 'al-left' ? c.unsetTextAlign() : c.setTextAlign(k.slice(3))).run();
+  if (k.startsWith('sp-')) return c.setSpacing({ tight: 'tight', loose: 'loose' }[k.slice(3)] || null).run();
+  c.run();
+  if (k === 'indent' || k === 'outdent') return indentBlock(e, k === 'indent' ? 1 : -1);
+}
+
+const slash = (() => {
+  const root = el('<div class="nb-menu nb-slash" role="listbox" aria-label="Insert or change a block" hidden></div>');
+  let props = null, items = [], idx = 0, dismissed = null, lastHit = '';
+  function icon(it) {
+    if (it.ic.startsWith('svg:')) return '<span class="nb-sl-ic">' + svg(ALIGN_PATH[it.ic.slice(4)]) + '</span>';
+    return '<span class="nb-sl-ic">' + esc(it.ic) + '</span>';
+  }
+  function row(it, i) {
+    return '<button class="nb-opt nb-sl" role="option" id="nb-sl-' + i + '" data-i="' + i + '" aria-selected="' + (i === idx) + '" tabindex="-1">' + icon(it) +
+      '<span class="nb-sl-t"><b>' + esc(it.t) + '</b>' + (it.d ? '<small>' + esc(it.d) + '</small>' : '') + '</span>' +
+      (it.hint ? '<kbd>' + esc(it.hint) + '</kbd>' : '') + '</button>';
+  }
+  function draw() {
+    if (!items.length) { root.innerHTML = '<div class="nb-sl-none">No results</div>'; return; }
+    let h = '', group = null;
+    items.forEach((it, i) => {
+      if (!(props && props.query) && it.group !== group) { group = it.group; h += '<h6>' + esc(group) + '</h6>'; }
+      h += row(it, i);
+    });
+    root.innerHTML = h;
+    const cur = root.querySelector('[aria-selected="true"]'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  }
+  function place() {
+    const r = props && props.clientRect && props.clientRect(); if (!r) return;
+    const below = window.innerHeight - r.bottom - 14, above = r.top - 76, w = root.offsetWidth;   // 76: under the sticky bars
+    const down = below >= 220 || below >= above;
+    root.style.maxHeight = Math.round(Math.max(120, Math.min(380, down ? below : above))) + 'px';
+    const h = root.offsetHeight;
+    root.style.top = Math.round(down ? r.bottom + 6 : r.top - h - 6) + 'px';
+    root.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - w - 8))) + 'px';
+  }
+  function show(p, keepIdx) {
+    props = p;
+    if (dismissed === p.range.from) return;                             // Esc closed it: stay closed while typing on
+    dismissed = null;
+    const next = p.items || [];
+    if (next.length) lastHit = p.query || '';
+    // nothing matches and you've typed a few letters past the last match: treat the "/" as plain text
+    if (!next.length && (p.query || '').length > lastHit.length + 3) { root.hidden = true; return; }
+    if (!keepIdx || items.length !== next.length) idx = 0;
+    items = next;
+    draw(); root.hidden = false; place();
+    bh.hide(); tb.hide();
+  }
+  function move(d) { if (!items.length) return; idx = (idx + d + items.length) % items.length; draw(); }
+  function pick(i) { const it = items[i]; if (it && props) props.command(it); }
+  root.addEventListener('mousedown', e => e.preventDefault());                // keep the cursor in the text
+  root.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  root.addEventListener('mousemove', e => {
+    const b = e.target.closest('[data-i]'); if (!b || +b.dataset.i === idx) return;
+    idx = +b.dataset.i; root.querySelectorAll('[data-i]').forEach(x => x.setAttribute('aria-selected', +x.dataset.i === idx));
+  });
+  window.addEventListener('scroll', () => { if (!root.hidden) place(); }, { passive: true });
+  return {
+    el: root,
+    renderer() {
+      return {
+        onStart: p => { lastHit = ''; dismissed = null; show(p, false); },
+        onUpdate: p => show(p, true),
+        onKeyDown: ({ event }) => {
+          if (root.hidden) return false;
+          if (event.key === 'ArrowDown') { move(1); return true; }
+          if (event.key === 'ArrowUp') { move(-1); return true; }
+          if (event.key === 'Enter' || event.key === 'Tab') { if (!items.length) { root.hidden = true; return false; } pick(idx); return true; }
+          if (event.key === 'Escape') { root.hidden = true; dismissed = props && props.range.from; return true; }
+          return false;
+        },
+        onExit: () => { root.hidden = true; props = null; items = []; }
+      };
+    }
+  };
+})();
+
+/* ================================================================ blocks: what the handle and the shortcuts act on */
+const LIST_ITEMS = ['listItem', 'taskItem'];
+/* the block at a document position: the innermost list item, else the whole top-level block (a table, a callout...) */
+function blockFromPos(doc, pos) {
+  pos = Math.max(0, Math.min(pos, doc.content.size));
+  const $p = doc.resolve(pos);
+  if ($p.depth === 0) {
+    if ($p.nodeAfter) return { pos };
+    if ($p.nodeBefore) return { pos: pos - $p.nodeBefore.nodeSize };
+    return null;
+  }
+  for (let d = $p.depth; d >= 1; d--) {
+    const t = $p.node(d).type.name;
+    if (t === 'table' || t === 'tableCell' || t === 'tableHeader') return { pos: $p.before(1) };
+    if (LIST_ITEMS.indexOf(t) >= 0) return { pos: $p.before(d) };
+  }
+  return { pos: $p.before(1) };
+}
+function siblingsOf(doc, pos) {
+  const $p = doc.resolve(pos), start = $p.start(), out = [];
+  $p.parent.forEach((node, offset) => out.push({ pos: start + offset, node }));
+  return { list: out, index: $p.index(), end: $p.end() };
+}
+
+const blockOps = {
+  /* move the block at pos so it lands before sibling `to` (or last when to = count) */
+  moveTo(e, pos, to) {
+    const { state, view } = e, node = state.doc.nodeAt(pos);
+    const { list, index, end } = siblingsOf(state.doc, pos);
+    if (!node || to === index || to === index + 1 || to < 0 || to > list.length) return false;
+    const target = to < list.length ? list[to].pos : end;
+    const tr = state.tr.delete(pos, pos + node.nodeSize);
+    const at = tr.mapping.map(target);
+    tr.insert(at, node);
+    tr.setSelection(Selection.near(tr.doc.resolve(at + 1)));
+    view.dispatch(tr.scrollIntoView());
+    e.commands.focus();
+    return true;
+  },
+  step(e, pos, d) {
+    const { index, list } = siblingsOf(e.state.doc, pos);
+    if (d < 0 ? index === 0 : index === list.length - 1) return true;       // already at the edge: swallow the key
+    return this.moveTo(e, pos, d < 0 ? index - 1 : index + 2);
+  },
+  duplicate(e, pos) {
+    const { state, view } = e, node = state.doc.nodeAt(pos); if (!node) return false;
+    const at = pos + node.nodeSize, tr = state.tr.insert(at, node);
+    tr.setSelection(Selection.near(tr.doc.resolve(at + 1)));
+    view.dispatch(tr.scrollIntoView()); e.commands.focus();
+    return true;
+  },
+  remove(e, pos) {
+    const { state, view } = e, doc = state.doc;
+    let node = doc.nodeAt(pos), $p = doc.resolve(pos);
+    while ($p.depth > 0 && $p.parent.childCount === 1) { pos = $p.before(); node = $p.parent; $p = doc.resolve(pos); }   // an only child takes its wrapper with it
+    const tr = state.tr;
+    if ($p.depth === 0 && doc.childCount === 1) tr.replaceWith(0, doc.content.size, state.schema.nodes.paragraph.create());
+    else tr.delete(pos, pos + node.nodeSize);
+    tr.setSelection(Selection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size)), pos > 0 ? -1 : 1));
+    view.dispatch(tr); e.commands.focus();
+    return true;
+  },
+  turn(e, pos, k) {
+    const { state, view } = e, node = state.doc.nodeAt(pos); if (!node) return false;
+    const a = Selection.near(state.doc.resolve(pos + 1)), b = Selection.near(state.doc.resolve(pos + node.nodeSize - 1), -1);
+    view.dispatch(state.tr.setSelection(TextSelection.between(a.$from, b.$to)));
+    return turnInto(e, k);
+  },
+  /* "+": a new empty block below (a new item when it's a list item), then "/" so the menu opens */
+  addBelow(e, pos) {
+    const { state, view } = e, node = state.doc.nodeAt(pos), P = state.schema.nodes.paragraph;
+    if (!node) return;
+    if (node.type.name === 'paragraph' && !node.content.size) {
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos + 1)));
+    } else {
+      const item = LIST_ITEMS.indexOf(node.type.name) >= 0;
+      const fresh = item ? node.type.create(node.type.name === 'taskItem' ? { checked: false } : null, P.create()) : P.create();
+      const at = pos + node.nodeSize, tr = state.tr.insert(at, fresh);
+      tr.setSelection(TextSelection.create(tr.doc, at + (item ? 2 : 1)));
+      view.dispatch(tr.scrollIntoView());
+    }
+    e.chain().focus().insertContent('/').run();
+  }
+};
+
+/* ================================================================ the block handle: + and ⋮⋮ beside each block */
+const bh = (() => {
+  const GRIP = 'M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01';
+  const handle = el('<div class="nb-bh" hidden><button class="nb-bh-add" tabindex="-1" title="Add a block below" aria-label="Add a block below">' + svg(I.plus) + '</button>' +
+    '<button class="nb-bh-grip" tabindex="-1" title="Drag to move · Click for options" aria-label="Block options (Ctrl+/)" aria-haspopup="menu">' + svg(GRIP) + '</button></div>');
+  const line = el('<div class="nb-drop" hidden></div>');
+  const ghost = el('<div class="nb-ghost" hidden></div>');
+  const menu = el('<div class="nb-menu nb-bmenu" role="menu" aria-label="Block options" hidden></div>');
+  let host = null, target = null, drag = null, raf = 0, turnOpen = false;
+
+  const ed = () => NB.editor;
+  const hostRect = () => host.getBoundingClientRect();
+  function domOf(pos) { const d = ed().view.nodeDOM(pos); return d && d.nodeType === 1 ? d : null; }
+
+  function attach(h) {
+    host = h;
+    host.append(handle, line, ghost, menu);
+    hide(); closeMenu(false);
+  }
+  function hide() { if (!menu.hidden || drag) return; handle.hidden = true; target = null; }
+  function showAt(pos) {
+    const dom = domOf(pos); if (!dom) { handle.hidden = true; return; }
+    target = { pos };
+    const hr = hostRect(), r = dom.getBoundingClientRect();
+    const first = dom.matches('li') ? (dom.querySelector('p,h1,h2,h3,h4,h5,h6') || dom) : (dom.querySelector('.nb-callout-body > *') || dom);
+    const lh = Math.min(parseFloat(getComputedStyle(first).lineHeight) || 26, r.height || 26);
+    const isBullet = dom.matches('li') && !dom.closest('ul[data-type="taskList"]');
+    handle.style.top = Math.round(r.top - hr.top + (first === dom ? 0 : first.getBoundingClientRect().top - r.top) + (lh - 26) / 2) + 'px';
+    handle.style.left = Math.round(r.left - hr.left - 50 - (isBullet ? 20 : 0)) + 'px';
+    handle.hidden = false;
+  }
+  function onMove(ev) {
+    if (drag || !menu.hidden || !ed() || !host) return;
+    if (handle.contains(ev.target)) return;
+    if (!slash.el.hidden) return;
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const view = ed().view, pr = view.dom.getBoundingClientRect();
+      if (ev.clientY < pr.top - 4 || ev.clientY > pr.bottom + 4) { hide(); return; }
+      const x = Math.min(Math.max(ev.clientX, pr.left + 4), pr.right - 4);
+      const hit = view.posAtCoords({ left: x, top: ev.clientY });
+      if (!hit) { hide(); return; }
+      const doc = view.state.doc, atom = hit.inside >= 0 && doc.nodeAt(hit.inside);
+      const b = atom && atom.isAtom && atom.isBlock && doc.resolve(hit.inside).depth === 0 ? { pos: hit.inside } : blockFromPos(doc, hit.pos);
+      if (b) showAt(b.pos); else hide();
+    });
+  }
+
+  /* ---- the menu ---- */
+  function menuHTML() {
+    if (turnOpen) {
+      const cur = target ? kindAt(target.pos) : null;
+      return '<button class="nb-opt" role="menuitem" data-b="back">← Back</button><h6>Turn into</h6>' +
+        BLOCKS.map(b => '<button class="nb-opt" role="menuitemradio" aria-checked="' + (b[0] === cur) + '" data-b="turn" data-k="' + b[0] + '">' + b[1] + '</button>').join('');
+    }
+    const it = (k, label, key, icon) => '<button class="nb-opt" role="menuitem" data-b="' + k + '">' + (icon || '') + '<span>' + label + '</span>' + (key ? '<kbd>' + key + '</kbd>' : '') + '</button>';
+    return it('turnmenu', 'Turn into', '', svg('M4 7h16M4 12h10M4 17h7')).replace('</button>', '<span class="nb-more" aria-hidden="true">›</span></button>') + it('dup', 'Duplicate', 'Ctrl+D', use('copy')) +
+      it('up', 'Move up', 'Ctrl+Shift+↑', svg('M12 19V5M5 12l7-7 7 7')) + it('down', 'Move down', 'Ctrl+Shift+↓', svg('M12 5v14M19 12l-7 7-7-7')) +
+      '<hr>' + it('del', 'Delete', 'Del', use('trash'));
+  }
+  function kindAt(pos) {
+    const n = ed().state.doc.nodeAt(pos); if (!n) return null;
+    const t = n.type.name, inner = n.firstChild && n.firstChild.type.name;
+    if (t === 'listItem') return ed().state.doc.resolve(pos).parent.type.name === 'orderedList' ? 'ol' : 'ul';
+    if (t === 'taskItem') return 'task';
+    if (t === 'heading') return 'h' + n.attrs.level;
+    return { paragraph: 'p', blockquote: 'quote', callout: 'callout', codeBlock: 'code', preformatted: 'pre', bulletList: 'ul', orderedList: 'ol', taskList: 'task' }[t] || (inner === 'paragraph' ? 'p' : null);
+  }
+  function openMenuFor(pos) {
+    showAt(pos); if (!target) return;
+    turnOpen = false;
+    ed().commands.setNodeSelection(pos);                                     // the block shows as selected while its menu is open
+    menu.innerHTML = menuHTML(); menu.hidden = false;
+    const hr = hostRect(), r = handle.getBoundingClientRect();
+    menu.style.left = Math.round(r.left - hr.left) + 'px'; menu.style.top = Math.round(r.bottom - hr.top + 4) + 'px';
+    const f = menu.querySelector('button'); if (f) f.focus();
+  }
+  function closeMenu(refocus) {
+    const was = !menu.hidden;
+    menu.hidden = true; turnOpen = false;
+    if (was && refocus && ed()) ed().commands.focus();
+  }
+  function act(b, k) {
+    const e = ed(), pos = target && target.pos; if (pos == null) return;
+    if (b === 'turnmenu') { turnOpen = true; menu.innerHTML = menuHTML(); menu.querySelector('button').focus(); return; }
+    if (b === 'back') { turnOpen = false; menu.innerHTML = menuHTML(); menu.querySelector('button').focus(); return; }
+    closeMenu(false);
+    if (b === 'turn') blockOps.turn(e, pos, k);
+    if (b === 'dup') blockOps.duplicate(e, pos);
+    if (b === 'up') blockOps.step(e, pos, -1);
+    if (b === 'down') blockOps.step(e, pos, 1);
+    if (b === 'del') blockOps.remove(e, pos);
+    handle.hidden = true; target = null;
+  }
+  menu.addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (b) act(b.dataset.b, b.dataset.k); });
+  menu.addEventListener('keydown', e => {
+    const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]; if (n) n.focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act('del'); }
+    else if (e.key === 'ArrowLeft' && turnOpen) { e.preventDefault(); act('back'); }
+    else if (e.key === 'ArrowRight' && document.activeElement && document.activeElement.dataset.b === 'turnmenu') { e.preventDefault(); act('turnmenu'); }
+  });
+  document.addEventListener('mousedown', e => { if (!menu.hidden && !menu.contains(e.target) && !handle.contains(e.target)) closeMenu(false); });
+
+  /* ---- dragging: pointer events on the grip, a line shows where the block will land among its siblings ---- */
+  const grip = $('.nb-bh-grip', handle);
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !target) return;
+    e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, pos: target.pos, moved: false, to: null };
+    try { grip.setPointerCapture(e.pointerId); } catch (err) { /* moves still arrive while over the grip */ }
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+      drag.moved = true; closeMenu(false); document.body.classList.add('nb-grabbing');
+      const dom = domOf(drag.pos);
+      if (dom) { const hr = hostRect(), r = dom.getBoundingClientRect(); Object.assign(ghost.style, { top: (r.top - hr.top) + 'px', left: (r.left - hr.left) + 'px', width: r.width + 'px', height: r.height + 'px' }); ghost.hidden = false; }
+    }
+    dropAt(e.clientY);
+    if (e.clientY < 130) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 40) window.scrollBy(0, 14);
+  });
+  function dropAt(y) {
+    const doc = ed().state.doc, { list } = siblingsOf(doc, drag.pos), hr = hostRect();
+    const rects = list.map(s => { const d = domOf(s.pos); return d ? d.getBoundingClientRect() : null; });
+    let to = list.length;
+    for (let i = 0; i < list.length; i++) { const r = rects[i]; if (r && y < r.top + r.height / 2) { to = i; break; } }
+    drag.to = to;
+    const ref = rects[Math.min(to, list.length - 1)] || rects.find(Boolean); if (!ref) return;
+    const prev = to > 0 ? rects[to - 1] : null;
+    const ly = to < list.length ? (prev ? (prev.bottom + rects[to].top) / 2 : rects[to].top - 2) : rects[list.length - 1].bottom + 2;
+    const left = Math.min(...rects.filter(Boolean).map(r => r.left)), right = Math.max(...rects.filter(Boolean).map(r => r.right));
+    Object.assign(line.style, { top: Math.round(ly - hr.top - 1) + 'px', left: Math.round(left - hr.left) + 'px', width: Math.round(right - left) + 'px' });
+    line.hidden = false;
+  }
+  function endDrag(commit) {
+    const d = drag; drag = null;
+    line.hidden = true; ghost.hidden = true; document.body.classList.remove('nb-grabbing');
+    if (!d) return;
+    if (!d.moved) { if (commit) openMenuFor(d.pos); return; }
+    if (commit && d.to != null) blockOps.moveTo(ed(), d.pos, d.to);
+    handle.hidden = true; target = null;
+  }
+  grip.addEventListener('pointerup', () => endDrag(true));
+  grip.addEventListener('pointercancel', () => endDrag(false));
+  window.addEventListener('keydown', e => { if (drag && drag.moved && e.key === 'Escape') { e.preventDefault(); endDrag(false); } }, true);
+  $('.nb-bh-add', handle).addEventListener('mousedown', e => e.preventDefault());
+  $('.nb-bh-add', handle).addEventListener('click', () => { if (target) { const p = target.pos; handle.hidden = true; target = null; blockOps.addBelow(ed(), p); } });
+
+  return { attach, onMove, hide: () => { closeMenu(false); handle.hidden = true; target = null; }, typing: hide, openMenuFor };
 })();
 
 /* ================================================================ start */

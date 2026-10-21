@@ -154,8 +154,16 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   attribute (Tab / Shift-Tab). Notes are NOT in live.js's globals or diff loop: each is fetched on open, saved 0.8 s
   after typing stops (max 5 s) with PATCH + base_version, and a 409 shows "Show the other version / Keep mine". It
   re-pulls the tree every 20 s and on focus, and reloads the open note only when nothing is unsaved and you aren't in it.
-  `window.__notebook` exposes state for debugging. Not built yet: `/` menu, drag and drop, rename/move in the tree,
-  Trash view, search in Ctrl K, `[[` links, uploads.
+  `window.__notebook` exposes state for debugging.
+  Block editing (Phase 3): `BLOCKS` / `blockKind` / `turnChain` / `turnInto` are the one definition of block types, shared
+  by the toolbar, the `/` menu and the block handle. The `/` menu is TipTap's Suggestion plugin (`SlashCommands`, list in
+  `SLASH`, `slashFilter` / `slashRun`, popup `slash`; Esc closes it and leaves the "/" as text). Paragraphs and headings
+  carry `indent` (0-8, Tab / Shift-Tab, commands `indent` / `outdent`) and `spacing` (tight | loose, `setSpacing`);
+  notedoc.py keeps both and markdown ignores them. The block handle (`bh`, + and ⋮⋮ in the left margin, hidden under
+  820px) targets the innermost list item, else the top-level block (`blockFromPos`); drag moves a block among its own
+  siblings (pointer events, `.nb-drop` line), click opens Turn into / Duplicate / Move up / Move down / Delete, and
+  + adds a block below and types "/". `blockOps` does the work; shortcuts: Ctrl+D duplicate, Ctrl+Shift+Up/Down move,
+  Ctrl+/ block menu. Not built yet: rename/move in the tree, Trash view, search in Ctrl K, `[[` links, uploads.
 - Notebook (schema v11): `note_folders` (nest via `parent_id`,
   `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
   cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,
