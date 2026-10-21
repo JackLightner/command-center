@@ -30,6 +30,12 @@
       "runtimeExecutable": "cmd",
       "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\403a647c-7055-4c26-a387-ba4b072aaa08\\scratchpad\\notebook.db&& set PORT=5059&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
       "port": 5059
+    },
+    {
+      "name": "dashboard-admin",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\9189d4d7-9eb7-4345-8bf4-789c0445bfae\\scratchpad\\admin.db&& set PORT=5063&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "port": 5063
     }
   ]
 }

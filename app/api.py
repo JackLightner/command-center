@@ -735,6 +735,11 @@ def backup():
     return jsonify(path=db.backup())
 
 
+@app.get("/api/changelog")
+def changelog():
+    return jsonify(db.get_changelog(request.args.get("limit", type=int)))
+
+
 @app.get("/api/enums")
 def enums():
     return jsonify(statuses=db.STATUSES, priorities=db.PRIORITIES, loops=db.LOOPS,

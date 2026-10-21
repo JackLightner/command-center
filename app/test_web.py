@@ -22,7 +22,7 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 4 and "</body>" in html
+assert html.count("<script src=") == 5 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
@@ -33,6 +33,14 @@ for name, marker in (("live.js", "syncAll"), ("live.css", "live-loading"), ("wra
     r = c.get("/" + name, headers=H)
     assert r.status_code == 200 and marker in r.get_data(as_text=True), name
 assert c.get("/nope.js", headers=H).status_code == 404
+
+# the Admin menu and Changelog page: added to the mockup's sidebar and router, reads /api/changelog
+assert html.index('src="admin.js"') > html.index('src="campaigns.js"') and 'href="admin.css"' in html
+for name, marker in (("admin.js", "v-admin"), ("admin.css", "adm-foot")):
+    r = c.get("/" + name, headers=H)
+    assert r.status_code == 200 and marker in r.get_data(as_text=True), name
+assert 'class="rail"' in html and 'id="main"' in html, "admin.js puts its menu in the mockup's .rail and its page in #main"
+assert c.get("/api/changelog", headers=H).json["releases"], "the Changelog page needs releases from CHANGELOG.md"
 
 # the Notebook: an ES module importing the saved TipTap copy, so .js must be served as JavaScript
 assert html.index('<script type="module" src="notebook.js">') > html.index('src="campaigns.js"') and 'href="notebook.css"' in html

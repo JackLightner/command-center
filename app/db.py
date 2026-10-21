@@ -16,6 +16,7 @@ import sys
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
+import changelog
 import notedoc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -3800,3 +3801,33 @@ def daily_backup():
     except Exception as e:      # a backup problem must never stop the dashboard from opening
         print(f"[{_now()}] daily backup failed: {e}", file=sys.stderr)
         return {"status": "failed", "error": str(e)}
+
+# ------------------------------------------------------------- changelog
+# CHANGELOG.md travels with the code (not the database), so a rollback or a restored backup never puts
+# them out of step. The version this process started with is what's running; the file can be newer
+# until the app is restarted.
+
+def _changelog_now():
+    try:
+        return changelog.load(today=_today()), None
+    except (OSError, changelog.ChangelogError) as e:
+        return [], str(e)
+
+
+_RUNNING = (_changelog_now()[0][:1] or [None])[0]
+_STARTED_AT = _now()
+
+
+def get_changelog(limit=None):
+    """Every release, newest first, plus what's running: {running, latest, restart_needed, started_at,
+    schema_version, releases[, error]}. A broken CHANGELOG.md comes back as `error`, never an exception."""
+    releases, err = _changelog_now()
+    latest = releases[0]["version"] if releases else None
+    running = {"version": _RUNNING["version"], "date": _RUNNING["date"]} if _RUNNING else None
+    out = {"running": running, "latest": latest, "started_at": _STARTED_AT, "schema_version": SCHEMA_VERSION,
+           "restart_needed": bool(running and latest and latest != running["version"]),
+           "first_date": releases[-1]["date"] if releases else None,
+           "releases": releases[:limit] if limit else releases}
+    if err:
+        out["error"] = err
+    return out

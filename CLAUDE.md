@@ -218,6 +218,16 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Bootstrap has `notebook` (tree only, no bodies); export includes the three tables. API `/api/notebook`,
   `/api/note-folders` (+ `/move`, `PUT /order`), `/api/notes` (+ `/search`, `/<id>/append|move|duplicate|trash|restore|
   backlinks`, `PUT /order`, `POST /empty-trash`); MCP tools of the same names (`get_note` returns markdown).
+- Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
+  Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
+  is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.
+  `app/changelog.py` (pure) parses it and refuses anything off-format (versions must go down, dates back, none in the future).
+  `db.get_changelog(limit)` returns `running` (the version this process started with), `latest` (on disk now),
+  `restart_needed`, `started_at`, `schema_version`, `releases`; a broken file comes back as `error`. API `GET /api/changelog`,
+  MCP `get_changelog`. `web/admin.js` + `admin.css` (classes `adm-`, injected after campaigns.js) add the Admin button at
+  the bottom of `.rail` (menu opens upward; under 860px it drops down) and `#v-admin` (`#admin/changelog`), plus "Changelog"
+  in Ctrl K. No version chip in the sidebar: version info lives on the Changelog page. The menu is where later admin pages
+  (backups, settings) go, and `#me/...` is reserved for a future user section.
 
 ## Data model (schema version 2)
 - Tasks carry several `channels` (JSON list), `priority`, `owner`, `project`, `start_date`/`due_date`,
@@ -246,6 +256,8 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   ignored: the database is never committed. `core.autocrlf=false` because files mix LF and CRLF; leave
   line endings as they are. Commit after each finished change (run `test.bat` first) so any edit can be
   rolled back.
+- Every finished change adds a `CHANGELOG.md` entry in the same commit: a new feature bumps the middle number, a fix
+  the last. Write it for Jack in plain words (what he can now do or see), not file or function names.
 
 ## Commands (Windows, Python 3.13 per-user)
 - Run app: `start.bat` (seeds, rebuilds web/index.html, serves http://127.0.0.1:5000).

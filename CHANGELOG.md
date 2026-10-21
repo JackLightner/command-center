@@ -1,0 +1,142 @@
+# Changelog
+
+Every change to Command Center, newest first. The app reads this file for its Changelog page
+(Admin menu, bottom left), so keep to the format:
+
+    ## <version> — <YYYY-MM-DD> — <title>[ — milestone]
+    One optional sentence that sums it up.
+    ### Added | Changed | Fixed | Removed
+    - one line per change, in plain words
+
+A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
+the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
+
+## 0.17.0 — 2026-10-21 — Admin menu and changelog
+A home for the app's own settings, starting with this page.
+### Added
+- Admin menu at the bottom of the sidebar.
+- Changelog page: every version since Oct 9 with what changed, plus the version that's running now.
+- The page tells you when a newer version is waiting for a restart.
+- "Changelog" in Ctrl K search; Claude can read the changelog too.
+
+## 0.16.1 — 2026-10-21 — Notebook polish
+### Changed
+- Notebook menus are simpler: no descriptions or icon tiles.
+### Fixed
+- Collapsing the open page's folder in the sidebar now stays collapsed.
+### Added
+- Double-click an image to see it full size.
+
+## 0.16.0 — 2026-10-21 — Notebook images, embeds and tables
+### Added
+- Paste or drop images into a page, or use /image.
+- /embed turns YouTube, Vimeo, Loom, Figma and Google Docs, Sheets and Slides links into players.
+- Captions under images and embeds.
+- A toolbar for tables: add or remove rows and columns, header row.
+- Uploaded images are included in backups.
+
+## 0.15.0 — 2026-10-21 — Notebook page links
+### Added
+- Type [[ or @ to link another page, or to create a sub-page in place.
+- Links always show the page's current title; a trashed page shows struck through.
+- "Linked from" and Sub-pages under each page.
+
+## 0.14.0 — 2026-10-21 — Notebook page tree and Trash
+### Added
+- Rename, move, duplicate and favorite pages from the sidebar; drag pages and folders to rearrange.
+- A Trash you can restore from, with Empty Trash.
+- Ctrl K search finds notebook pages and words inside them.
+
+## 0.13.0 — 2026-10-21 — Notebook block editing
+### Added
+- The / menu for adding any kind of block.
+- A handle beside each block to drag it, turn it into something else, duplicate or delete it.
+- Indent with Tab, and tight or loose spacing.
+
+## 0.12.0 — 2026-10-21 — Notebook — milestone
+Notion-style notes inside the dashboard.
+### Added
+- A Notebook tab with folders, pages and sub-pages.
+- An editor with a formatting toolbar that saves as you type.
+- If Claude and you edit the same page, neither overwrites the other.
+- Claude can read, write and search your notes.
+
+## 0.11.0 — 2026-10-20 — Daily backups
+### Added
+- A copy of the database every day before anything changes (kept for 14 days).
+- Back up on demand from the app or through Claude.
+### Changed
+- Fixes and tidying from an engineering review.
+
+## 0.10.0 — 2026-10-20 — People and multiple owners
+### Added
+- A people list to pick owners from, with roles.
+- Tasks, subtasks and tests can have more than one owner, shown as stacked avatars.
+- Archive someone without losing their name on past work.
+- Group by Owner lists a task under each of its owners.
+
+## 0.9.0 — 2026-10-20 — Links on tasks, tests and campaigns
+### Added
+- Attach links to tasks, subtasks, tests and campaigns, at the top of the comment drawer.
+- The Friday update lists the links on finished tasks and closed tests.
+
+## 0.8.0 — 2026-10-20 — The completion moment
+### Added
+- Marking a task Completed gives a short burst of sparks, then it folds away.
+- "Hide completed" filter, on by default.
+### Changed
+- Group counters count open tasks; an empty group shows a check.
+
+## 0.7.1 — 2026-10-20 — Board and comment fixes
+### Changed
+- Closed project and test groups start collapsed.
+- A collapsed project shows how many tasks it holds.
+- Comments show the date and time they were written.
+### Fixed
+- The Loop and Channel pickers respond faster.
+
+## 0.7.0 — 2026-10-20 — AI search report
+### Added
+- A redesigned AI search report: AI referral sessions against key events, crawler activity,
+  GSC and Bing AI signals, top pages and bots.
+- A check of which signals actually predict outcomes, and how AI traffic relates to revenue.
+
+## 0.6.0 — 2026-10-15 — Campaigns — milestone
+Group work for a push like BFCM.
+### Added
+- Campaigns with an objective, success metric, dates and workstreams.
+- A campaign Overview: progress, what needs a look, workstreams and a timeline.
+- The campaign's Tasks tab is the full Projects board, scoped to that campaign.
+- Key dates on the calendar, campaign tags on tasks and Today, and a Campaigns section in the Friday update.
+
+## 0.5.0 — 2026-10-13 — Runs quietly in the background
+### Added
+- Start the dashboard with no window open, and stop it again.
+- A server log for startup problems.
+- The app's own icon in the browser tab.
+
+## 0.4.0 — 2026-10-12 — Drag to reorder
+### Added
+- Drag tasks, subtasks, tests and groups into your own order.
+- The "Other" loop for work outside the growth loops.
+- The database is copied before every upgrade.
+
+## 0.3.0 — 2026-10-12 — Daily wrap-up — milestone
+### Added
+- A Wrap up screen at the end of the day: a note and tomorrow's Top 3.
+- A gentle prompt at wrap-up time, and last night's note on Today.
+- Unfinished Top 3 items carry over to the next day.
+- A record of what happened each day and when the app was in use.
+
+## 0.2.0 — ~2026-10-11 — Real data on every page
+### Added
+- The design pages show your real tasks, tests, calendar and KPIs and save edits as you make them.
+- Subtasks under tasks, with their own comments.
+
+## 0.1.0 — 2026-10-09 — Command Center is stood up — milestone
+The first version: a design and the engine under it.
+### Added
+- The design: Today, Projects (table, board and timeline), Tests, Calendar, Reporting and the Weekly update.
+- A local server and database on this computer for tasks, tests, KPIs, reporting tables and the calendar.
+- Claude can read and update everything through the dashboard's connection.
+- Top 3 capped at three, and growth compared with the same weekday last year.

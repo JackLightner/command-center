@@ -294,4 +294,8 @@ big = call("post", "/api/files", data={"file": (io.BytesIO(bytes([0x89]) + b"PNG
 assert big.status_code == 413 and "10 MB" in big.json["error"]
 assert [f["url"] for f in call("get", "/api/files").json] == [url]
 assert call("post", "/api/files/prune").json == {"deleted": []}
+
+# changelog: the app's own release history from CHANGELOG.md
+cl = call("get", "/api/changelog?limit=3").json
+assert len(cl["releases"]) == 3 and cl["running"]["version"] == cl["releases"][0]["version"] and cl["schema_version"]
 print("api tests passed")

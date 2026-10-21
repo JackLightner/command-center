@@ -170,6 +170,9 @@ async def main():
             assert (await s.call_tool("upload_file", {"path": img + ".missing"})).isError
             assert items(await s.call_tool("list_files", {}))[0]["name"] == up["name"]
 
+            cl = data(await s.call_tool("get_changelog", {"limit": 1}))
+            assert len(cl["releases"]) == 1 and cl["running"]["version"] == cl["latest"]
+
             today = data(await s.call_tool("get_today", {}))
             assert [x["top3_rank"] for x in today["top3"]] == [1, 2]
             print(f"mcp smoke passed ({len(tools)} tools)")

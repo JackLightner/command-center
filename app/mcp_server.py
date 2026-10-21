@@ -881,5 +881,13 @@ def backup_db() -> dict:
     return {"path": db.backup()}
 
 
+@mcp.tool()
+def get_changelog(limit: int | None = None) -> dict:
+    """The app's own release history (CHANGELOG.md), newest first, plus the version running now and
+    whether a newer one is waiting for a restart. Each release: version, date (approx=True if rough),
+    title, milestone, summary, sections [{kind: Added|Changed|Fixed|Removed, items}]."""
+    return db.get_changelog(limit)
+
+
 if __name__ == "__main__":
     mcp.run()
