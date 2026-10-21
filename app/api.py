@@ -19,6 +19,11 @@ def _bad_request(e):
     return jsonify(error=str(e)), 400
 
 
+@app.errorhandler(db.ConflictError)
+def _conflict(e):
+    return jsonify(error=str(e), current=e.current), 409     # the page reloads `current` instead of overwriting
+
+
 @app.errorhandler(404)
 def _not_found(e):
     return jsonify(error="not found"), 404
@@ -398,6 +403,122 @@ def attachments_add(entity, eid):
 @app.delete("/api/attachments/<int:aid>")
 def attachments_delete(aid):
     return jsonify(db.delete_attachment(aid))
+
+
+# ---------------------------------------------------------------------- notebook
+@app.get("/api/notebook")
+def notebook_tree():
+    return jsonify(db.get_notebook())
+
+
+@app.get("/api/note-folders")
+def note_folders_list():
+    return jsonify(db.list_note_folders())
+
+
+@app.post("/api/note-folders")
+def note_folders_add():
+    b = body()
+    return jsonify(db.add_note_folder(b.get("name"), b.get("parent_id"), b.get("icon"))), 201
+
+
+@app.patch("/api/note-folders/<int:fid>")
+def note_folders_update(fid):
+    b = body()
+    return jsonify(db.update_note_folder(fid, b.get("name"), b.get("icon")))
+
+
+@app.post("/api/note-folders/<int:fid>/move")
+def note_folders_move(fid):
+    b = body()
+    return jsonify(db.move_note_folder(fid, b.get("parent_id"), b.get("position")))
+
+
+@app.put("/api/note-folders/order")
+def note_folders_order():
+    b = body()
+    return jsonify(db.reorder_note_folders(b.get("parent_id"), b.get("ids")))
+
+
+@app.delete("/api/note-folders/<int:fid>")
+def note_folders_delete(fid):
+    return jsonify(db.delete_note_folder(fid))
+
+
+@app.get("/api/notes")
+def notes_list():
+    return jsonify(db.list_notes(qint("folder_id"), bool(qbool("trashed")), bool(qbool("favorites"))))
+
+
+@app.post("/api/notes")
+def notes_add():
+    b = body()
+    title = b.pop("title", None)
+    return jsonify(db.add_note(title, **b)), 201
+
+
+@app.get("/api/notes/search")
+def notes_search():
+    return jsonify(db.search_notes(request.args.get("q"), qint("limit", 20), qint("folder_id")))
+
+
+@app.get("/api/notes/<int:nid>")
+def notes_get(nid):
+    n = db.get_note(nid, bool(qbool("markdown")))
+    return (jsonify(n), 200) if n else (jsonify(error="not found"), 404)
+
+
+@app.patch("/api/notes/<int:nid>")
+def notes_update(nid):
+    return jsonify(db.update_note(nid, **body()))
+
+
+@app.post("/api/notes/<int:nid>/append")
+def notes_append(nid):
+    b = body()
+    return jsonify(db.append_to_note(nid, b.get("markdown"), b.get("base_version")))
+
+
+@app.post("/api/notes/<int:nid>/move")
+def notes_move(nid):
+    b = body()
+    return jsonify(db.move_note(nid, b.get("folder_id"), b.get("parent_id"), b.get("position")))
+
+
+@app.put("/api/notes/order")
+def notes_order():
+    b = body()
+    return jsonify(db.reorder_notes(b.get("folder_id"), b.get("parent_id"), b.get("ids")))
+
+
+@app.post("/api/notes/<int:nid>/duplicate")
+def notes_duplicate(nid):
+    return jsonify(db.duplicate_note(nid)), 201
+
+
+@app.post("/api/notes/<int:nid>/trash")
+def notes_trash(nid):
+    return jsonify(db.trash_note(nid))
+
+
+@app.post("/api/notes/<int:nid>/restore")
+def notes_restore(nid):
+    return jsonify(db.restore_note(nid))
+
+
+@app.delete("/api/notes/<int:nid>")
+def notes_delete(nid):
+    return jsonify(db.delete_note(nid))
+
+
+@app.post("/api/notes/empty-trash")
+def notes_empty_trash():
+    return jsonify(db.empty_note_trash())
+
+
+@app.get("/api/notes/<int:nid>/backlinks")
+def notes_backlinks(nid):
+    return jsonify(db.get_backlinks(nid))
 
 
 # ---------------------------------------------------------------------- KPIs

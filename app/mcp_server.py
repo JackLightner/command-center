@@ -28,7 +28,10 @@ mcp = FastMCP(
         "Daily sync: pull yesterday's data from source MCPs, then upsert_kpis (source='claude_sync'), "
         "replace_breakdown for Reporting tables, and replace_schedule. Never invent numbers. "
         "Campaigns (e.g. BFCM) group tasks and milestones: tag a task with campaign_id (+ workstream), "
-        "add milestones as calendar items with campaign_id; campaigns go Planning -> Open -> Closed."
+        "add milestones as calendar items with campaign_id; campaigns go Planning -> Open -> Closed. "
+        "Notebook: Jack's notes in nested folders. Read with get_note (markdown), write with add_note / "
+        "append_to_note in markdown ([[Note title]] links notes); pass base_version so you never overwrite "
+        "an edit Jack made after you read the note."
     ),
 )
 
@@ -461,6 +464,156 @@ def list_attachments(entity_type: str, entity_id: int) -> list[dict]:
 def delete_attachment(attachment_id: int) -> dict:
     """Remove one attached link. Confirm with Jack first."""
     return db.delete_attachment(attachment_id)
+
+
+# --------------------------------------------------------------- notebook
+
+@mcp.tool()
+def get_notebook() -> dict:
+    """The Notebook tree: every folder (parent_id null = top level, note_count) and every note's details
+    (folder_id, parent_id for sub-pages, title, icon, favorite, version, preview). No bodies: use get_note."""
+    return db.get_notebook()
+
+
+@mcp.tool()
+def list_notes(folder_id: int | None = None, trashed: bool = False, favorites: bool = False) -> list[dict]:
+    """Note details without bodies. folder_id: just that folder. trashed: what's in the Trash.
+    favorites: starred notes only."""
+    return db.list_notes(folder_id, trashed, favorites)
+
+
+@mcp.tool()
+def get_note(note_id: int, include_doc: bool = False) -> dict | None:
+    """One note as markdown, with its details, version, outgoing links, backlinks and sub-pages.
+    include_doc=True also returns the editor's JSON document (needed only to edit formatting precisely)."""
+    return db.get_note(note_id, markdown=True, include_doc=include_doc)
+
+
+@mcp.tool()
+def search_notes(q: str, limit: int = 20, folder_id: int | None = None) -> list[dict]:
+    """Search note titles and text; every word must appear, word starts match. Title hits rank first;
+    snippet marks matches with « »."""
+    return db.search_notes(q, limit, folder_id)
+
+
+@mcp.tool()
+def add_note(title: str, markdown: str | None = None, folder_id: int | None = None,
+             parent_id: int | None = None, icon: str | None = None, favorite: bool = False) -> dict:
+    """Create a note. markdown supports # headings (1-6), - / 1. lists (nested by indent), - [ ] checklists,
+    > quotes, > [!NOTE] / [!TIP] / [!WARNING] callouts, ``` code, ---, | tables |, ![alt](url) images, links,
+    **bold** *italic* ~~strike~~ `code` ==highlight== <u>underline</u> <sup>/<sub>, and [[Note title]] to
+    link another note (matched by title). folder_id null = top level; parent_id makes it a sub-page.
+    icon: one emoji."""
+    return db.add_note(title, folder_id=folder_id, parent_id=parent_id, markdown=markdown, icon=icon,
+                       favorite=favorite)
+
+
+@mcp.tool()
+def append_to_note(note_id: int, markdown: str, base_version: int | None = None) -> dict:
+    """Add markdown to the end of a note, keeping everything already there (including formatting the
+    markdown can't express). Prefer this to update_note for adding to a note Jack wrote."""
+    return db.append_to_note(note_id, markdown, base_version)
+
+
+@mcp.tool()
+def update_note(note_id: int, base_version: int | None = None, title: str | None = None,
+                markdown: str | None = None, doc: dict | None = None, icon: str | None = None,
+                font: str | None = None, favorite: bool | None = None, full_width: bool | None = None,
+                small_text: bool | None = None) -> dict:
+    """Change a note. markdown or doc REPLACES the whole body (colours, alignment and fonts the markdown
+    can't express are lost, so for additions use append_to_note). base_version = the version from get_note;
+    if Jack saved since, nothing changes and the error says so (re-read and try again). font:
+    default|serif|mono. icon '' clears it."""
+    fields = {k: v for k, v in (("title", title), ("markdown", markdown), ("doc", doc), ("icon", icon),
+                                ("font", font), ("favorite", favorite), ("full_width", full_width),
+                                ("small_text", small_text)) if v is not None}
+    return db.update_note(note_id, base_version, **fields)
+
+
+@mcp.tool()
+def move_note(note_id: int, folder_id: int | None = None, parent_id: int | None = None,
+              position: int | None = None) -> dict:
+    """Move a note into a folder (null = top level) or under another page (parent_id), at position
+    (0 = first, null = last). Sub-pages come with it."""
+    return db.move_note(note_id, folder_id, parent_id, position)
+
+
+@mcp.tool()
+def reorder_notes(ids: list[int], folder_id: int | None = None, parent_id: int | None = None) -> list[dict]:
+    """Order the notes in one folder (or under one page); listed notes from elsewhere move in."""
+    return db.reorder_notes(folder_id, parent_id, ids)
+
+
+@mcp.tool()
+def duplicate_note(note_id: int) -> dict:
+    """Copy a note (without its sub-pages) right below the original."""
+    return db.duplicate_note(note_id)
+
+
+@mcp.tool()
+def trash_note(note_id: int) -> dict:
+    """Move a note and its sub-pages to the Trash (restore_note undoes it)."""
+    return db.trash_note(note_id)
+
+
+@mcp.tool()
+def restore_note(note_id: int) -> dict:
+    """Bring a note back from the Trash (to the top level if its folder is gone)."""
+    return db.restore_note(note_id)
+
+
+@mcp.tool()
+def delete_note(note_id: int) -> dict:
+    """Permanently delete a note that is already in the Trash, with its sub-pages. Confirm with Jack first."""
+    return db.delete_note(note_id)
+
+
+@mcp.tool()
+def empty_note_trash() -> dict:
+    """Permanently delete everything in the Notebook Trash. Confirm with Jack first."""
+    return db.empty_note_trash()
+
+
+@mcp.tool()
+def get_backlinks(note_id: int) -> list[dict]:
+    """Notes that link to this note."""
+    return db.get_backlinks(note_id)
+
+
+@mcp.tool()
+def list_note_folders() -> list[dict]:
+    """Every Notebook folder (parent_id null = top level) with its note count."""
+    return db.list_note_folders()
+
+
+@mcp.tool()
+def add_note_folder(name: str, parent_id: int | None = None, icon: str | None = None) -> dict:
+    """Create a folder (inside parent_id, or at the top level)."""
+    return db.add_note_folder(name, parent_id, icon)
+
+
+@mcp.tool()
+def update_note_folder(folder_id: int, name: str | None = None, icon: str | None = None) -> dict:
+    """Rename a folder or change its icon ('' clears the icon)."""
+    return db.update_note_folder(folder_id, name, icon)
+
+
+@mcp.tool()
+def move_note_folder(folder_id: int, parent_id: int | None = None, position: int | None = None) -> dict:
+    """Move a folder inside another (null = top level), at position (null = last)."""
+    return db.move_note_folder(folder_id, parent_id, position)
+
+
+@mcp.tool()
+def reorder_note_folders(ids: list[int], parent_id: int | None = None) -> list[dict]:
+    """Order the folders inside parent_id (null = top level)."""
+    return db.reorder_note_folders(parent_id, ids)
+
+
+@mcp.tool()
+def delete_note_folder(folder_id: int) -> dict:
+    """Delete a folder and its sub-folders; their notes go to the Trash (not deleted). Confirm with Jack first."""
+    return db.delete_note_folder(folder_id)
 
 
 @mcp.tool()

@@ -15,10 +15,12 @@ import sys
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
+import notedoc
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -137,6 +139,7 @@ def init_db():
         _migrate_v7_to_v8(conn)
         _migrate_v8_to_v9(conn)
         _migrate_v9_to_v10(conn)
+        _migrate_v10_to_v11(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -278,6 +281,12 @@ def _migrate_v9_to_v10(conn):
                          "VALUES (?,?,?,0)", (kind, rid, by_name[key]))
             canon = conn.execute("SELECT name FROM people WHERE id=?", (by_name[key],)).fetchone()[0]
             conn.execute(f"UPDATE {table} SET owner=? WHERE id=?", (canon, rid))
+
+
+def _migrate_v10_to_v11(conn):
+    """v11: the Notebook. Only adds note_folders / notes / note_links / notes_fts (from schema.sql);
+    nothing existing is touched."""
+    conn.executescript(_read_schema())
 
 
 def _split_person(raw):
@@ -2999,14 +3008,559 @@ def get_bootstrap():
             "attachments": {k: list_all_attachments(k) for k in COMMENT_TYPES},
             "people": list_people(include_archived=True),
             "groups": {"task": list_groups("task"), "test": list_groups("test")},
+            "notebook": get_notebook(),     # the folder / note tree only; bodies load one note at a time
             "settings": get_settings()}
+
+
+# ---------------------------------------------------------------------- notebook
+# Folders nest; a note lives in a folder (or at the top level) and can be a sub-page of another note,
+# sharing its folder. The body is the editor's JSON document (notedoc.py checks and reads it). Every
+# save bumps `version`; a save that names an older base_version is refused (ConflictError -> 409) so
+# Claude's edit and the page's edit never silently overwrite each other.
+
+NOTE_FONTS = ("default", "serif", "mono")
+NOTE_FIELDS = ("title", "icon", "cover", "font", "small_text", "full_width", "favorite", "doc", "markdown")
+NOTE_FLAGS = ("small_text", "full_width", "favorite")
+NOTE_META = ("SELECT id, folder_id, parent_id, title, icon, cover, font, small_text, full_width, favorite, "
+             "version, position, created_at, updated_at, trashed_at, substr(body_text, 1, 160) AS preview "
+             "FROM notes")
+NOTE_EDIT_GAP = timedelta(minutes=30)     # 'note_edited' is logged at most once per note per actor in this gap
+
+
+class ConflictError(DashboardError):
+    """The note changed since the caller loaded it. `current` is the note as it is now."""
+
+    def __init__(self, msg, current):
+        super().__init__(msg)
+        self.current = current
+
+
+def _note_meta(d):
+    for k in NOTE_FLAGS:
+        if k in d:
+            d[k] = bool(d[k])
+    return d
+
+
+def _note_or_fail(c, note_id):
+    row = c.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+    if not row:
+        raise DashboardError(f"note {note_id} not found")
+    return row
+
+
+def _folder_or_fail(c, folder_id):
+    row = c.execute("SELECT * FROM note_folders WHERE id=?", (folder_id,)).fetchone()
+    if not row:
+        raise DashboardError(f"folder {folder_id} not found")
+    return row
+
+
+def _place(c, table, where, args, item_id, position=None):
+    """Put item_id at `position` (0-based; None = last) among the rows matching `where`, renumbering them."""
+    ids = [r[0] for r in c.execute(f"SELECT id FROM {table} WHERE {where} AND id!=? ORDER BY position, id",
+                                   (*args, item_id))]
+    pos = len(ids) if position is None else max(0, min(int(position), len(ids)))
+    ids.insert(pos, item_id)
+    for i, x in enumerate(ids):
+        c.execute(f"UPDATE {table} SET position=? WHERE id=?", (i, x))
+
+
+def _sibling_notes(folder_id, parent_id):
+    return "folder_id IS ? AND parent_id IS ? AND trashed_at IS NULL", (folder_id, parent_id)
+
+
+def _folder_subtree(c, folder_id):
+    return [r[0] for r in c.execute(
+        "WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT f.id FROM note_folders f JOIN t ON f.parent_id=t.id) "
+        "SELECT id FROM t", (folder_id,))]
+
+
+def _note_descendants(c, note_id):
+    """Sub-pages of a note, at any depth (not the note itself)."""
+    return [r[0] for r in c.execute(
+        "WITH RECURSIVE t(id) AS (SELECT id FROM notes WHERE parent_id=? "
+        "UNION SELECT n.id FROM notes n JOIN t ON n.parent_id=t.id) SELECT id FROM t", (note_id,))]
+
+
+def _note_links_out(c, note_id):
+    return _rows(c.execute("SELECT n.id, n.title, n.icon FROM note_links l JOIN notes n ON n.id=l.to_id "
+                           "WHERE l.from_id=? AND n.trashed_at IS NULL ORDER BY n.title, n.id", (note_id,)))
+
+
+def _note_backlinks(c, note_id):
+    return _rows(c.execute("SELECT n.id, n.title, n.icon, n.folder_id FROM note_links l JOIN notes n ON n.id=l.from_id "
+                           "WHERE l.to_id=? AND n.trashed_at IS NULL ORDER BY n.updated_at DESC, n.id", (note_id,)))
+
+
+def _note_full(c, row, markdown=False):
+    d = _note_meta(dict(row))
+    d["doc"] = json.loads(d["doc"])
+    text = d.pop("body_text")
+    d["words"] = len(text.split())
+    d["links"] = _note_links_out(c, d["id"])
+    d["backlinks"] = _note_backlinks(c, d["id"])
+    d["subpages"] = _rows(c.execute("SELECT id, title, icon FROM notes WHERE parent_id=? AND trashed_at IS NULL "
+                                    "ORDER BY position, id", (d["id"],)))
+    if markdown:
+        d["markdown"] = notedoc.doc_to_markdown(d["doc"])
+    return d
+
+
+def _resolve_note_links(c, doc):
+    """[[Title]] links from markdown arrive with no id: match a note by title (ignoring case), or turn
+    the link back into plain text if there is no such note."""
+    def fix(nodes):
+        out = []
+        for n in nodes:
+            if n.get("type") == "noteLink" and not (n.get("attrs") or {}).get("id"):
+                title = ((n.get("attrs") or {}).get("title") or "").strip()
+                r = c.execute("SELECT id, title FROM notes WHERE LOWER(title)=LOWER(?) AND trashed_at IS NULL "
+                              "ORDER BY updated_at DESC LIMIT 1", (title,)).fetchone() if title else None
+                if r:
+                    out.append({"type": "noteLink", "attrs": {"id": r[0], "title": r[1]}})
+                elif title:
+                    out.append({"type": "text", "text": "[[" + title + "]]"})
+                continue
+            if n.get("content"):
+                n["content"] = fix(n["content"])
+            out.append(n)
+        return out
+    doc["content"] = fix(doc.get("content") or [])
+    return doc
+
+
+def _save_note_body(c, note_id, title, doc):
+    """Store the document, its plain text, its outgoing links and the search index entry."""
+    text = notedoc.doc_to_text(doc)
+    c.execute("UPDATE notes SET doc=?, body_text=? WHERE id=?", (json.dumps(doc, ensure_ascii=False), text, note_id))
+    c.execute("DELETE FROM note_links WHERE from_id=?", (note_id,))
+    for to in notedoc.note_ids(doc):
+        if to != note_id and c.execute("SELECT 1 FROM notes WHERE id=?", (to,)).fetchone():
+            c.execute("INSERT OR IGNORE INTO note_links (from_id, to_id) VALUES (?,?)", (note_id, to))
+    c.execute("DELETE FROM notes_fts WHERE rowid=?", (note_id,))
+    c.execute("INSERT INTO notes_fts (rowid, title, body) VALUES (?,?,?)", (note_id, title or "", text))
+
+
+def _parse_body(c, doc=None, markdown=None):
+    if doc is not None and markdown is not None:
+        raise DashboardError("send doc or markdown, not both")
+    try:
+        if markdown is not None:
+            return _resolve_note_links(c, notedoc.clean_doc(notedoc.markdown_to_doc(markdown)))
+        return notedoc.clean_doc(doc)
+    except notedoc.DocError as e:
+        raise DashboardError(str(e))
+
+
+def _prep_note_fields(fields):
+    bad = set(fields) - set(NOTE_FIELDS)
+    if bad:
+        raise DashboardError(f"unknown note field(s): {', '.join(sorted(bad))}")
+    f = dict(fields)
+    if "title" in f:
+        f["title"] = (str(f["title"]).strip() if f["title"] is not None else "")[:500]
+    for k in ("icon", "cover"):
+        if k in f:
+            f[k] = _text(f[k])
+    if "font" in f:
+        f["font"] = _check(f["font"] or "default", NOTE_FONTS, "font", nullable=False)
+    for k in NOTE_FLAGS:
+        if k in f:
+            f[k] = 1 if f[k] in (True, 1, "1", "true", "yes") else 0
+    return f
+
+
+def _log_note_edit(c, note_id, title):
+    since = (_nowdt() - NOTE_EDIT_GAP).strftime("%Y-%m-%d %H:%M:%S")
+    if not c.execute("SELECT 1 FROM activity_log WHERE kind='note_edited' AND entity_type='note' AND entity_id=? "
+                     "AND actor=? AND at>=?", (note_id, _ACTOR.get() or DEFAULT_ACTOR, since)).fetchone():
+        _log(c, "note_edited", "note", note_id, title)
+
+
+# ---- folders
+
+def list_note_folders():
+    """Every folder, in tree order (parent_id NULL = top level), with how many notes sit directly in it."""
+    with tx() as c:
+        return _rows(c.execute(
+            "SELECT f.*, (SELECT COUNT(*) FROM notes n WHERE n.folder_id=f.id AND n.trashed_at IS NULL) AS note_count "
+            "FROM note_folders f ORDER BY f.parent_id IS NOT NULL, f.parent_id, f.position, f.id"))
+
+
+def add_note_folder(name, parent_id=None, icon=None):
+    name = _text(name)
+    if not name:
+        raise DashboardError("folder name is required")
+    with tx() as c:
+        if parent_id is not None:
+            _folder_or_fail(c, parent_id)
+        now = _now()
+        cur = c.execute("INSERT INTO note_folders (parent_id, name, icon, position, created_at, updated_at) "
+                        "VALUES (?,?,?,?,?,?)", (parent_id, name[:200], _text(icon), 1 << 30, now, now))
+        _place(c, "note_folders", "parent_id IS ?", (parent_id,), cur.lastrowid)
+        _log(c, "folder_created", "note_folder", cur.lastrowid, name)
+        return _one(c.execute("SELECT * FROM note_folders WHERE id=?", (cur.lastrowid,)))
+
+
+def update_note_folder(folder_id, name=None, icon=None):
+    """Rename a folder or change its icon ('' clears the icon)."""
+    if name is None and icon is None:
+        raise DashboardError("nothing to change")
+    with tx() as c:
+        row = _folder_or_fail(c, folder_id)
+        new_name = row["name"]
+        if name is not None:
+            new_name = _text(name)
+            if not new_name:
+                raise DashboardError("folder name is required")
+        new_icon = row["icon"] if icon is None else _text(icon)
+        c.execute("UPDATE note_folders SET name=?, icon=?, updated_at=? WHERE id=?",
+                  (new_name[:200], new_icon, _now(), folder_id))
+        if new_name != row["name"]:
+            _log(c, "folder_renamed", "note_folder", folder_id, new_name, old=row["name"])
+        return _one(c.execute("SELECT * FROM note_folders WHERE id=?", (folder_id,)))
+
+
+def _check_folder_parent(c, folder_id, parent_id):
+    if parent_id is None:
+        return
+    _folder_or_fail(c, parent_id)
+    if parent_id in _folder_subtree(c, folder_id):
+        raise DashboardError("a folder can't go inside itself")
+
+
+def move_note_folder(folder_id, parent_id=None, position=None):
+    """Move a folder under another (None = top level), at `position` among its new siblings (None = last)."""
+    with tx() as c:
+        row = _folder_or_fail(c, folder_id)
+        _check_folder_parent(c, folder_id, parent_id)
+        c.execute("UPDATE note_folders SET parent_id=?, updated_at=? WHERE id=?", (parent_id, _now(), folder_id))
+        _place(c, "note_folders", "parent_id IS ?", (parent_id,), folder_id, position)
+        if row["parent_id"] != parent_id:
+            _log(c, "folder_moved", "note_folder", folder_id, row["name"], parent_id=parent_id)
+        return _one(c.execute("SELECT * FROM note_folders WHERE id=?", (folder_id,)))
+
+
+def reorder_note_folders(parent_id, ids):
+    """Order the folders inside `parent_id` (None = top level). A listed folder from elsewhere moves in;
+    folders not listed keep their order after the listed ones."""
+    ids = [int(i) for i in _jlist(ids)]
+    with tx() as c:
+        if parent_id is not None:
+            _folder_or_fail(c, parent_id)
+        for fid in ids:
+            _folder_or_fail(c, fid)
+            _check_folder_parent(c, fid, parent_id)
+            c.execute("UPDATE note_folders SET parent_id=? WHERE id=?", (parent_id, fid))
+        rest = [r[0] for r in c.execute("SELECT id FROM note_folders WHERE parent_id IS ? ORDER BY position, id",
+                                        (parent_id,)) if r[0] not in ids]
+        for i, fid in enumerate(ids + rest):
+            c.execute("UPDATE note_folders SET position=? WHERE id=?", (i, fid))
+        return _rows(c.execute("SELECT * FROM note_folders WHERE parent_id IS ? ORDER BY position, id", (parent_id,)))
+
+
+def delete_note_folder(folder_id):
+    """Delete a folder and the folders inside it. Their notes are moved to Trash, never deleted;
+    restoring one puts it back at the top level."""
+    with tx() as c:
+        row = _folder_or_fail(c, folder_id)
+        tree = _folder_subtree(c, folder_id)
+        marks = ",".join("?" * len(tree))
+        now = _now()
+        trashed = c.execute(f"UPDATE notes SET trashed_at=? WHERE folder_id IN ({marks}) AND trashed_at IS NULL",
+                            (now, *tree)).rowcount
+        c.execute(f"DELETE FROM note_folders WHERE id IN ({marks})", tree)
+        _log(c, "folder_deleted", "note_folder", folder_id, row["name"], folders=len(tree), notes_trashed=trashed)
+    return {"deleted": folder_id, "folders_deleted": len(tree), "notes_trashed": trashed}
+
+
+# ---- notes
+
+def get_notebook():
+    """The whole tree for the sidebar: folders and every note's details (no bodies)."""
+    return {"folders": list_note_folders(), "notes": list_notes()}
+
+
+def list_notes(folder_id=None, trashed=False, favorites=False):
+    """Note details without bodies (`preview` = the first 160 characters). folder_id: only that folder
+    (sub-pages included). trashed: the Trash instead. favorites: only starred notes."""
+    q, args = [NOTE_META + " WHERE trashed_at IS " + ("NOT NULL" if trashed else "NULL")], []
+    if folder_id is not None:
+        q.append("AND folder_id=?")
+        args.append(folder_id)
+    if favorites:
+        q.append("AND favorite=1")
+    q.append("ORDER BY trashed_at DESC, position, id" if trashed else "ORDER BY position, id")
+    with tx() as c:
+        return _rows(c.execute(" ".join(q), args), _note_meta)
+
+
+def get_note(note_id, markdown=False, include_doc=True):
+    """One note: details, the document, outgoing links, backlinks, sub-pages; plus `markdown` if asked.
+    include_doc=False leaves the editor JSON out (markdown is usually enough to read a note)."""
+    with tx() as c:
+        row = c.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+        if not row:
+            return None
+        d = _note_full(c, row, markdown)
+        if not include_doc:
+            d.pop("doc")
+        return d
+
+
+def add_note(title=None, folder_id=None, parent_id=None, doc=None, markdown=None, position=None, **fields):
+    """Create a note in a folder (None = top level), or as a sub-page of parent_id (it takes the parent's
+    folder). The body is `doc` (editor JSON) or `markdown`."""
+    f = _prep_note_fields({**fields, "title": title})
+    f.pop("doc", None), f.pop("markdown", None)
+    with tx() as c:
+        if parent_id is not None:
+            parent = _note_or_fail(c, parent_id)
+            if parent["trashed_at"]:
+                raise DashboardError("that page is in the Trash; restore it first")
+            folder_id = parent["folder_id"]
+        elif folder_id is not None:
+            _folder_or_fail(c, folder_id)
+        body = _parse_body(c, doc, markdown)
+        now = _now()
+        cur = c.execute(
+            "INSERT INTO notes (folder_id, parent_id, title, icon, cover, font, small_text, full_width, favorite, "
+            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (folder_id, parent_id, f["title"], f.get("icon"), f.get("cover"), f.get("font", "default"),
+             f.get("small_text", 0), f.get("full_width", 0), f.get("favorite", 0), 1 << 30, now, now))
+        nid = cur.lastrowid
+        _place(c, "notes", *_sibling_notes(folder_id, parent_id), nid, position)
+        _save_note_body(c, nid, f["title"], body)
+        _log(c, "note_created", "note", nid, f["title"] or None, folder_id=folder_id, parent_id=parent_id)
+        return _note_full(c, _note_or_fail(c, nid))
+
+
+def update_note(note_id, base_version=None, **fields):
+    """Change a note: title, icon, cover, font (default|serif|mono), small_text, full_width, favorite, and
+    the body as `doc` (editor JSON) or `markdown` (replaces the whole body). base_version = the version
+    you loaded; if the note has moved on since, nothing is saved and ConflictError carries the current note."""
+    f = _prep_note_fields(fields)
+    if not f:
+        raise DashboardError("nothing to change")
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        if row["trashed_at"]:
+            raise DashboardError("that note is in the Trash; restore it first")
+        if base_version is not None and int(base_version) != row["version"]:
+            raise ConflictError(f"note {note_id} changed since version {base_version} (now {row['version']})",
+                                _note_full(c, row))
+        body = None
+        if "doc" in f or "markdown" in f:
+            body = _parse_body(c, f.pop("doc", None), f.pop("markdown", None))
+        sets = [f"{k}=?" for k in f] + ["version=version+1", "updated_at=?"]
+        c.execute(f"UPDATE notes SET {', '.join(sets)} WHERE id=?", (*f.values(), _now(), note_id))
+        title = f.get("title", row["title"])
+        if body is not None or "title" in f:
+            _save_note_body(c, note_id, title, body if body is not None else json.loads(row["doc"]))
+            _log_note_edit(c, note_id, title or None)
+        return _note_full(c, _note_or_fail(c, note_id))
+
+
+def append_to_note(note_id, markdown, base_version=None):
+    """Add markdown to the end of a note, keeping everything already there (formatting included)."""
+    if not _text(markdown):
+        raise DashboardError("nothing to append")
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        doc = json.loads(row["doc"])
+        extra = _parse_body(c, markdown=markdown)
+    doc["content"] = (doc.get("content") or []) + extra["content"]
+    return update_note(note_id, base_version=base_version if base_version is not None else row["version"], doc=doc)
+
+
+def _check_note_parent(c, note_id, parent_id):
+    if parent_id is None:
+        return None
+    parent = _note_or_fail(c, parent_id)
+    if parent["trashed_at"]:
+        raise DashboardError("that page is in the Trash; restore it first")
+    if parent_id == note_id or parent_id in _note_descendants(c, note_id):
+        raise DashboardError("a page can't go inside itself")
+    return parent
+
+
+def _set_note_home(c, note_id, folder_id, parent_id):
+    """Move a note (and its sub-pages, which follow its folder)."""
+    parent = _check_note_parent(c, note_id, parent_id)
+    if parent is not None:
+        folder_id = parent["folder_id"]
+    elif folder_id is not None:
+        _folder_or_fail(c, folder_id)
+    c.execute("UPDATE notes SET folder_id=?, parent_id=?, updated_at=? WHERE id=?", (folder_id, parent_id, _now(), note_id))
+    kids = _note_descendants(c, note_id)
+    if kids:
+        c.execute(f"UPDATE notes SET folder_id=? WHERE id IN ({','.join('?' * len(kids))})", (folder_id, *kids))
+    return folder_id
+
+
+def move_note(note_id, folder_id=None, parent_id=None, position=None):
+    """Move a note to a folder (None = top level) or under another page (parent_id), at `position`
+    among its new siblings (None = last). Its sub-pages come with it."""
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        if row["trashed_at"]:
+            raise DashboardError("that note is in the Trash; restore it first")
+        folder_id = _set_note_home(c, note_id, folder_id, parent_id)
+        _place(c, "notes", *_sibling_notes(folder_id, parent_id), note_id, position)
+        if (row["folder_id"], row["parent_id"]) != (folder_id, parent_id):
+            _log(c, "note_moved", "note", note_id, row["title"] or None, folder_id=folder_id, parent_id=parent_id)
+        return _note_full(c, _note_or_fail(c, note_id))
+
+
+def reorder_notes(folder_id, parent_id, ids):
+    """Order the notes in one place (folder_id / parent_id; both None = top level). A listed note from
+    elsewhere moves in; notes not listed keep their order after the listed ones."""
+    ids = [int(i) for i in _jlist(ids)]
+    with tx() as c:
+        if parent_id is not None:
+            folder_id = _note_or_fail(c, parent_id)["folder_id"]
+        elif folder_id is not None:
+            _folder_or_fail(c, folder_id)
+        for nid in ids:
+            row = _note_or_fail(c, nid)
+            if row["trashed_at"]:
+                raise DashboardError(f"note {nid} is in the Trash")
+            if (row["folder_id"], row["parent_id"]) != (folder_id, parent_id):
+                _set_note_home(c, nid, folder_id, parent_id)
+                _log(c, "note_moved", "note", nid, row["title"] or None, folder_id=folder_id, parent_id=parent_id)
+        where, args = _sibling_notes(folder_id, parent_id)
+        rest = [r[0] for r in c.execute(f"SELECT id FROM notes WHERE {where} ORDER BY position, id", args)
+                if r[0] not in ids]
+        for i, nid in enumerate(ids + rest):
+            c.execute("UPDATE notes SET position=? WHERE id=?", (i, nid))
+        return _rows(c.execute(f"{NOTE_META} WHERE {where} ORDER BY position, id", args), _note_meta)
+
+
+def duplicate_note(note_id):
+    """Copy a note (not its sub-pages) right below the original, titled '... (copy)'."""
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        if row["trashed_at"]:
+            raise DashboardError("that note is in the Trash; restore it first")
+        now = _now()
+        title = ((row["title"] or "Untitled") + " (copy)")[:500]
+        cur = c.execute(
+            "INSERT INTO notes (folder_id, parent_id, title, icon, cover, font, small_text, full_width, favorite, "
+            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,?)",
+            (row["folder_id"], row["parent_id"], title, row["icon"], row["cover"], row["font"], row["small_text"],
+             row["full_width"], 1 << 30, now, now))
+        nid = cur.lastrowid
+        _place(c, "notes", *_sibling_notes(row["folder_id"], row["parent_id"]), nid, row["position"] + 1)
+        _save_note_body(c, nid, title, json.loads(row["doc"]))
+        _log(c, "note_created", "note", nid, title, copied_from=note_id)
+        return _note_full(c, _note_or_fail(c, nid))
+
+
+def trash_note(note_id):
+    """Move a note and its sub-pages to the Trash (restore_note brings them back)."""
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        if row["trashed_at"]:
+            return {"trashed": []}
+        ids = [note_id] + _note_descendants(c, note_id)
+        now = _now()
+        c.execute(f"UPDATE notes SET trashed_at=? WHERE trashed_at IS NULL AND id IN ({','.join('?' * len(ids))})",
+                  (now, *ids))
+        _log(c, "note_trashed", "note", note_id, row["title"] or None, subpages=len(ids) - 1)
+    return {"trashed": ids}
+
+
+def restore_note(note_id):
+    """Bring a note back from the Trash with the sub-pages trashed along with it. If its folder or parent
+    page is gone (or still in the Trash) it comes back at the top level."""
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        if not row["trashed_at"]:
+            raise DashboardError("that note isn't in the Trash")
+        folder_id, parent_id = row["folder_id"], row["parent_id"]
+        if parent_id is not None:
+            p = c.execute("SELECT folder_id, trashed_at FROM notes WHERE id=?", (parent_id,)).fetchone()
+            if not p or p["trashed_at"]:
+                parent_id = None
+            else:
+                folder_id = p["folder_id"]
+        if folder_id is not None and not c.execute("SELECT 1 FROM note_folders WHERE id=?", (folder_id,)).fetchone():
+            folder_id = None
+        kids = [k for k in _note_descendants(c, note_id)
+                if c.execute("SELECT trashed_at FROM notes WHERE id=?", (k,)).fetchone()[0] == row["trashed_at"]]
+        for nid in [note_id] + kids:
+            c.execute("UPDATE notes SET trashed_at=NULL, folder_id=? WHERE id=?", (folder_id, nid))
+        c.execute("UPDATE notes SET parent_id=? WHERE id=?", (parent_id, note_id))
+        _place(c, "notes", *_sibling_notes(folder_id, parent_id), note_id)
+        _log(c, "note_restored", "note", note_id, row["title"] or None, subpages=len(kids))
+        return _note_full(c, _note_or_fail(c, note_id))
+
+
+def _purge_notes(c, ids):
+    marks = ",".join("?" * len(ids))
+    c.execute(f"DELETE FROM note_links WHERE from_id IN ({marks}) OR to_id IN ({marks})", (*ids, *ids))
+    c.execute(f"DELETE FROM notes_fts WHERE rowid IN ({marks})", ids)
+    c.execute(f"DELETE FROM notes WHERE id IN ({marks})", ids)
+
+
+def delete_note(note_id):
+    """Permanently delete a note that is already in the Trash, with its sub-pages. Links to it from other
+    notes stay in their text but no longer open anything."""
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+        if not row["trashed_at"]:
+            raise DashboardError("move the note to the Trash first; only trashed notes can be deleted for good")
+        ids = [note_id] + _note_descendants(c, note_id)
+        _purge_notes(c, ids)
+        _log(c, "note_deleted", "note", note_id, row["title"] or None, subpages=len(ids) - 1)
+    return {"deleted": ids}
+
+
+def empty_note_trash():
+    """Permanently delete every note in the Trash."""
+    with tx() as c:
+        ids = [r[0] for r in c.execute("SELECT id FROM notes WHERE trashed_at IS NOT NULL")]
+        ids += [k for i in ids for k in _note_descendants(c, i) if k not in ids]
+        if ids:
+            _purge_notes(c, ids)
+            _log(c, "note_trash_emptied", "note", None, None, notes=len(ids))
+    return {"deleted": ids}
+
+
+def search_notes(q, limit=20, folder_id=None):
+    """Search note titles and text (every word must appear; word starts match, so 'camp' finds
+    'campaign'). Title hits rank first. snippet marks matches with « »."""
+    words = re.findall(r"\w+", q or "")
+    if not words:
+        return []
+    match = " ".join('"%s"*' % w for w in words)
+    sql = ("SELECT n.id, n.title, n.icon, n.folder_id, n.parent_id, n.updated_at, "
+           "snippet(notes_fts, 1, '«', '»', '…', 14) AS snippet FROM notes_fts JOIN notes n ON n.id=notes_fts.rowid "
+           "WHERE notes_fts MATCH ? AND n.trashed_at IS NULL")
+    args = [match]
+    if folder_id is not None:
+        sql += " AND n.folder_id=?"
+        args.append(folder_id)
+    sql += " ORDER BY bm25(notes_fts, 8.0, 1.0), n.updated_at DESC LIMIT ?"
+    args.append(max(1, min(int(limit), 100)))
+    with tx() as c:
+        return _rows(c.execute(sql, args))
+
+
+def get_backlinks(note_id):
+    """Notes that link to this one (most recently edited first)."""
+    with tx() as c:
+        _note_or_fail(c, note_id)
+        return _note_backlinks(c, note_id)
 
 
 # ------------------------------------------------------------- export / backup
 
 EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "breakdown_tables",
                  "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
-                 "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes")
+                 "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes",
+                 "note_folders", "notes", "note_links")
 
 
 def export_all():

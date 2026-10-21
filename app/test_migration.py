@@ -221,7 +221,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 10
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 11
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -259,5 +259,28 @@ assert os.listdir(os.path.join(os.path.dirname(path9), "backups")), "the databas
 db.init_db()   # second run is a no-op
 assert len(db.list_people()) == 3
 print("v9 -> latest migration passed")
+
+# ---- a version-10 database (before the Notebook): existing work is untouched, the notebook tables appear.
+path10 = os.path.join(tempfile.mkdtemp(), "v10.db")
+db.DB_PATH = path10
+db.init_db()
+conn = sqlite3.connect(path10)
+conn.executescript("""
+DROP TABLE note_folders; DROP TABLE notes; DROP TABLE note_links; DROP TABLE notes_fts;
+INSERT INTO tasks (title, owner) VALUES ('keep me', NULL);
+PRAGMA user_version = 10;
+""")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 11
+    have = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}
+assert {"note_folders", "notes", "note_links", "notes_fts", "idx_notes_folder"} <= have
+assert db.get_task(1)["title"] == "keep me"
+n = db.add_note("First note", markdown="hello **world**")
+assert db.search_notes("world")[0]["id"] == n["id"]
+assert os.listdir(os.path.join(os.path.dirname(path10), "backups")), "the database is copied before it is upgraded"
+db.init_db()   # second run is a no-op
+print("v10 -> latest migration passed")
 
 print("migration test passed")

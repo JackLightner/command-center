@@ -135,6 +135,33 @@ async def main():
             assert (await s.call_tool("add_task", {"title": "x", "campaign_id": 999})).isError
             assert data(await s.call_tool("delete_campaign", {"campaign_id": camp["id"]}))["deleted"] == camp["id"]
 
+            # notebook: Claude writes markdown, reads markdown, and can't overwrite a newer save
+            fo = data(await s.call_tool("add_note_folder", {"name": "Meetings"}))
+            nt = data(await s.call_tool("add_note", {"title": "Chad 1:1", "folder_id": fo["id"],
+                                                     "markdown": "## Notes\n- pricing\n- [ ] follow up"}))
+            assert nt["folder_id"] == fo["id"] and nt["version"] == 1
+            got = data(await s.call_tool("get_note", {"note_id": nt["id"]}))
+            assert "- [ ] follow up" in got["markdown"] and "doc" not in got
+            assert "doc" in data(await s.call_tool("get_note", {"note_id": nt["id"], "include_doc": True}))
+            ap = data(await s.call_tool("append_to_note", {"note_id": nt["id"], "markdown": "Decided: **ship it**",
+                                                           "base_version": 1}))
+            assert ap["version"] == 2
+            assert (await s.call_tool("update_note", {"note_id": nt["id"], "base_version": 1, "title": "x"})).isError
+            up = data(await s.call_tool("update_note", {"note_id": nt["id"], "base_version": 2, "favorite": True,
+                                                        "icon": "🗓️"}))
+            assert up["favorite"] is True and up["icon"] == "🗓️" and up["title"] == "Chad 1:1"
+            lk = data(await s.call_tool("add_note", {"title": "Follow-ups", "markdown": "From [[chad 1:1]]"}))
+            assert lk["links"][0]["id"] == nt["id"]
+            assert items(await s.call_tool("get_backlinks", {"note_id": nt["id"]}))[0]["id"] == lk["id"]
+            assert items(await s.call_tool("search_notes", {"q": "ship"}))[0]["id"] == nt["id"]
+            assert len(data(await s.call_tool("get_notebook", {}))["notes"]) == 2
+            assert data(await s.call_tool("move_note", {"note_id": lk["id"], "parent_id": nt["id"]}))["folder_id"] == fo["id"]
+            assert len(items(await s.call_tool("list_notes", {"folder_id": fo["id"]}))) == 2
+            assert (await s.call_tool("delete_note", {"note_id": nt["id"]})).isError
+            assert len(data(await s.call_tool("trash_note", {"note_id": nt["id"]}))["trashed"]) == 2
+            assert data(await s.call_tool("restore_note", {"note_id": nt["id"]}))["subpages"][0]["id"] == lk["id"]
+            assert data(await s.call_tool("delete_note_folder", {"folder_id": fo["id"]}))["notes_trashed"] == 2
+
             today = data(await s.call_tool("get_today", {}))
             assert [x["top3_rank"] for x in today["top3"]] == [1, 2]
             print(f"mcp smoke passed ({len(tools)} tools)")

@@ -235,4 +235,43 @@ assert call("get", "/api/bootstrap").json["campaigns"][0]["id"] == cid
 assert call("get", "/api/campaigns/999").status_code == 400
 assert call("delete", f"/api/campaigns/{cid}").json["tasks_untagged"] == 1
 assert call("get", f"/api/tasks/{ct['id']}").json["campaign_id"] is None
+
+# notebook: folders, notes, conflicts as 409 with the current note, search, trash
+f = call("post", "/api/note-folders", json={"name": "Work"})
+assert f.status_code == 201
+fid = f.json["id"]
+sub_f = call("post", "/api/note-folders", json={"name": "BFCM", "parent_id": fid}).json
+assert call("patch", f"/api/note-folders/{sub_f['id']}", json={"name": "BFCM 2026"}).json["name"] == "BFCM 2026"
+assert call("post", f"/api/note-folders/{fid}/move", json={"parent_id": sub_f["id"]}).status_code == 400
+assert call("post", "/api/note-folders", json={"name": ""}).status_code == 400
+n = call("post", "/api/notes", json={"title": "Ideas", "folder_id": fid, "markdown": "## Bundles\n- [ ] price test"})
+assert n.status_code == 201 and n.json["version"] == 1 and n.json["doc"]["content"][1]["type"] == "taskList"
+nid = n.json["id"]
+doc = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Rewritten in the editor"}]}]}
+u = call("patch", f"/api/notes/{nid}", json={"base_version": 1, "doc": doc, "font": "serif"})
+assert u.status_code == 200 and u.json["version"] == 2 and u.json["font"] == "serif"
+stale = call("patch", f"/api/notes/{nid}", json={"base_version": 1, "title": "old tab"})
+assert stale.status_code == 409 and stale.json["current"]["version"] == 2 and "changed" in stale.json["error"]
+assert call("patch", f"/api/notes/{nid}", json={"font": "comic"}).status_code == 400
+assert call("post", f"/api/notes/{nid}/append", json={"markdown": "More"}).json["version"] == 3
+assert call("get", f"/api/notes/{nid}?markdown=1").json["markdown"].startswith("Rewritten in the editor")
+assert call("get", "/api/notes/search?q=rewrit").json[0]["id"] == nid
+p = call("post", "/api/notes", json={"title": "Plan", "markdown": "see [[ideas]]"}).json
+assert call("get", f"/api/notes/{nid}/backlinks").json[0]["id"] == p["id"]
+assert call("post", f"/api/notes/{p['id']}/move", json={"folder_id": sub_f["id"]}).json["folder_id"] == sub_f["id"]
+assert [x["id"] for x in call("put", "/api/notes/order", json={"folder_id": sub_f["id"], "ids": [nid, p["id"]]}).json] == [nid, p["id"]]
+assert call("put", "/api/note-folders/order", json={"parent_id": None, "ids": [sub_f["id"]]}).json[0]["id"] == sub_f["id"]
+assert call("post", f"/api/notes/{nid}/duplicate").status_code == 201
+tree = call("get", "/api/notebook").json
+assert len(tree["folders"]) == 2 and len(tree["notes"]) == 3 and "doc" not in tree["notes"][0]
+assert len(call("get", f"/api/notes?folder_id={sub_f['id']}").json) == 3
+assert call("delete", f"/api/notes/{nid}").status_code == 400, "only trashed notes can be deleted"
+assert call("post", f"/api/notes/{nid}/trash").json["trashed"] == [nid]
+assert [x["id"] for x in call("get", "/api/notes?trashed=1").json] == [nid]
+assert call("post", f"/api/notes/{nid}/restore").json["trashed_at"] is None
+assert call("delete", f"/api/note-folders/{fid}").json["notes_trashed"] == 0
+assert call("post", f"/api/notes/{p['id']}/trash").status_code == 200
+assert p["id"] in call("post", "/api/notes/empty-trash").json["deleted"]
+assert call("get", f"/api/notes/{p['id']}").status_code == 404
+assert "notebook" in call("get", "/api/bootstrap").json
 print("api tests passed")

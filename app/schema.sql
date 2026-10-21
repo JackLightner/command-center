@@ -322,3 +322,53 @@ CREATE TABLE IF NOT EXISTS task_owners (
     PRIMARY KEY (entity_type, entity_id, person_id)
 );
 CREATE INDEX IF NOT EXISTS idx_task_owners_person ON task_owners(person_id);
+
+-- ---- Notebook (schema version 11) ----
+-- Folders nest to any depth (parent_id NULL = top level). A note sits in a folder (or at the top level)
+-- and may be a sub-page of another note (parent_id); a sub-page always shares its parent's folder.
+-- `doc` is the editor's document as JSON (the source of truth); `body_text` is its plain text for search
+-- and for Claude. `version` goes up on every save so two editors can't silently overwrite each other.
+-- Trash is soft (trashed_at); only delete_note / empty_note_trash remove a note for good.
+CREATE TABLE IF NOT EXISTS note_folders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id   INTEGER,
+    name        TEXT NOT NULL,
+    icon        TEXT,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_note_folders_parent ON note_folders(parent_id);
+
+CREATE TABLE IF NOT EXISTS notes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder_id   INTEGER,
+    parent_id   INTEGER,                  -- sub-page of this note
+    title       TEXT NOT NULL DEFAULT '',
+    icon        TEXT,                     -- an emoji
+    cover       TEXT,                     -- image URL or a colour name
+    font        TEXT NOT NULL DEFAULT 'default',   -- default | serif | mono (the app checks)
+    small_text  INTEGER NOT NULL DEFAULT 0,
+    full_width  INTEGER NOT NULL DEFAULT 0,
+    favorite    INTEGER NOT NULL DEFAULT 0,
+    doc         TEXT NOT NULL DEFAULT '{"type":"doc","content":[]}',
+    body_text   TEXT NOT NULL DEFAULT '',
+    version     INTEGER NOT NULL DEFAULT 1,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    trashed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notes_folder ON notes(folder_id);
+CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);
+
+-- Links between notes, rebuilt from the document on every save (gives each note its backlinks).
+CREATE TABLE IF NOT EXISTS note_links (
+    from_id  INTEGER NOT NULL,
+    to_id    INTEGER NOT NULL,
+    PRIMARY KEY (from_id, to_id)
+);
+CREATE INDEX IF NOT EXISTS idx_note_links_to ON note_links(to_id);
+
+-- Full-text search over title + body_text; rowid = notes.id, kept in step by db.py.
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(title, body, tokenize='unicode61 remove_diacritics 2');

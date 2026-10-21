@@ -141,6 +141,22 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   owner and Group by Owner lists a task under each of its owners. live.js tracks `owns` (sends person ids), loads
   `PEOPLE` from the bootstrap (`setPeople`) and exposes `window.livePeople` for the people dialog.
 
+- Notebook (schema v11; back end only so far, the editor UI is the next phase): `note_folders` (nest via `parent_id`,
+  `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
+  cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,
+  `trashed_at`). `doc` is the editor's TipTap/ProseMirror JSON and is the source of truth; `app/notedoc.py` (pure, no
+  SQL) checks it (`clean_doc`: shape, 2 MB, depth, http(s)/mailto/`#notebook/<id>` links only, images/embeds http(s) or
+  `/api/files/...`), and converts it: `doc_to_text`, `doc_to_markdown`, `markdown_to_doc` (`[[Title]]` = note link,
+  `> [!NOTE]` = callout), `note_ids`. Node names are listed at the top of notedoc.py; the editor must use them.
+  Every save rebuilds `note_links` (backlinks) and the `notes_fts` row (FTS5, rowid = note id). Each update bumps
+  `version`; a save with an older `base_version` raises `ConflictError` (API 409 with `current`), so Claude and the
+  page never overwrite each other. Trash is soft: `trash_note` takes sub-pages along, `restore_note` returns to the top
+  level if the folder or parent is gone, `delete_note` only works on trashed notes, `delete_note_folder` deletes the
+  folder subtree and trashes its notes. `note_edited` is logged at most once per note per actor per 30 min.
+  Bootstrap has `notebook` (tree only, no bodies); export includes the three tables. API `/api/notebook`,
+  `/api/note-folders` (+ `/move`, `PUT /order`), `/api/notes` (+ `/search`, `/<id>/append|move|duplicate|trash|restore|
+  backlinks`, `PUT /order`, `POST /empty-trash`); MCP tools of the same names (`get_note` returns markdown).
+
 ## Data model (schema version 2)
 - Tasks carry several `channels` (JSON list), `priority`, `owner`, `project`, `start_date`/`due_date`,
   free-text `est`, a one-line `comment`, and `top3_rank` (1-3, unique). Blank `revenue_note` = no
