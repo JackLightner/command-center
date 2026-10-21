@@ -139,6 +139,66 @@ def note_ids(doc):
     return list(dict.fromkeys(out))
 
 
+def _links_to(n, target):
+    if n.get("type") == "noteLink" and str((n.get("attrs") or {}).get("id")) == str(target):
+        return True
+    return any(m.get("type") == "link" and (m.get("attrs") or {}).get("href") == "#notebook/%s" % target
+               for m in n.get("marks") or ())
+
+
+def retitle(doc, titles):
+    """A copy of doc whose page links show the pages' current titles (titles: {id: title}). A stored link keeps
+    the title it had when it was written; this is for reading it now."""
+    def walk(n):
+        out = dict(n)
+        if n.get("type") == "noteLink":
+            a = dict(n.get("attrs") or {})
+            i = a.get("id")
+            if i is not None and int(i) in titles:
+                a["title"] = titles[int(i)] or "Untitled"
+            out["attrs"] = a
+        if n.get("content"):
+            out["content"] = [walk(c) for c in n["content"]]
+        return out
+    return walk(doc)
+
+
+def link_context(doc, target, limit=160):
+    """The text of the first block that links to page `target` (for a 'Linked from' list), trimmed around the
+    link to about `limit` characters. None if the document doesn't link there."""
+    found = []
+
+    def walk(n):
+        if found:
+            return
+        kids = n.get("content") or ()
+        if kids and all(k.get("type") not in BLOCKS for k in kids):
+            if any(_links_to(k, target) for k in kids):
+                before, after, hit = "", "", False
+                for k in kids:
+                    t = _inline_text(k)
+                    if not hit and _links_to(k, target):
+                        hit = True
+                        before += "«" + t + "»"
+                    elif hit:
+                        after += t
+                    else:
+                        before += t
+                found.append((before, after))
+            return
+        for c in kids:
+            walk(c)
+    walk(doc)
+    if not found:
+        return None
+    full = (found[0][0] + found[0][1]).replace("\n", " ").strip()
+    if len(full) <= limit:
+        return full
+    start = max(0, full.find("«") - limit // 3)                 # keep the link in view, a little of what leads up to it
+    text = full[start:start + limit].strip()
+    return ("…" if start else "") + text + ("…" if start + limit < len(full) else "")
+
+
 def _inline_text(n):
     t = n.get("type")
     if t == "text":

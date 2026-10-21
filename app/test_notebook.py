@@ -150,6 +150,13 @@ b = db.add_note("Weekly plan", markdown="See [[pricing IDEAS]] and [[No such not
 assert b["links"] == [{"id": a["id"], "title": "Pricing ideas", "icon": None}], "[[title]] matched ignoring case"
 assert any(n.get("text") == "[[No such note]]" for n in b["doc"]["content"][0]["content"]), "unknown link stays as text"
 assert db.get_backlinks(a["id"])[0]["id"] == b["id"] and db.get_note(a["id"])["backlinks"][0]["title"] == "Weekly plan"
+assert db.get_backlinks(a["id"])[0]["context"] == "See «Pricing ideas» and [[No such note]]", "backlinks quote the linking sentence"
+long = notedoc.link_context(notedoc.clean_doc({"type": "doc", "content": [P(T("x" * 300 + " before "),
+    {"type": "noteLink", "attrs": {"id": 9, "title": "Nine"}}, T(" after " + "y" * 300))]}), 9)
+assert long.startswith("…") and long.endswith("…") and "«Nine»" in long and len(long) <= 162
+assert notedoc.link_context(b["doc"], 999) is None
+assert notedoc.retitle(b["doc"], {a["id"]: "Renamed"})["content"][0]["content"][1]["attrs"]["title"] == "Renamed"
+assert b["doc"]["content"][0]["content"][1]["attrs"]["title"] == "Pricing ideas", "retitle copies, never changes the original"
 assert raises(db.add_note, "x", folder_id=999) and raises(db.add_note, "x", markdown="a", doc={"type": "doc"})
 assert raises(db.add_note, "x", font="comic") and raises(db.add_note, "x", colour="red")
 assert raises(db.add_note, "x", doc={"type": "nope"})
@@ -184,6 +191,8 @@ try:
 except db.ConflictError as e:
     assert e.current["version"] == 2 and e.current["title"] == "Pricing ideas v2"
 assert db.get_note(a["id"])["title"] == "Pricing ideas v2", "a refused save changes nothing"
+assert "[[Pricing ideas v2]]" in db.get_note(b["id"], markdown=True)["markdown"], "markdown shows a linked page's current title"
+assert "«Pricing ideas v2»" in db.get_backlinks(a["id"])[0]["context"], "backlinks quote the current title too"
 doc2 = {"type": "doc", "content": [P(T("Linking back to "), {"type": "noteLink", "attrs": {"id": b["id"], "title": "Weekly plan"}})]}
 u = db.update_note(a["id"], base_version=2, doc=json.dumps(doc2))
 assert u["version"] == 3 and u["links"][0]["id"] == b["id"]

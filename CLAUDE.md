@@ -177,7 +177,18 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Ctrl K: `hookSearch()` wraps the mockup's `searchIndex` (adds "Notebook" and every page title, type `Note`, found
   instantly) and `searchRender` (then asks `/api/notes/search` for words inside notes and appends an "In notes" group
   with highlighted snippets). The tree loads on start so search works from any page. test_web.py checks those mockup
-  functions still exist. Not built yet: `[[` links, uploads.
+  functions still exist.
+  Page links (Phase 5): `PageLinks` runs two Suggestion plugins (own PluginKeys): `[[` anywhere (spaces allowed;
+  typing `]]` after an exact title links it at once) and `@` after a space or line start. Both open the `links` popup
+  (`suggestPopup`, the same helper as the `/` menu): pages matching the query (recently edited first when empty) and
+  "New sub-page" (`newSubpage`, which creates the page under the open one and links it in place). `/page` makes a
+  sub-page, links it and opens it; `/link` types `[[`. noteLink has a node view (`paintLink`, `LINK_VIEWS`): it shows
+  the page's current title and icon, repaints on every tree draw, and a trashed or deleted page shows struck through
+  with its last known title (`KNOWN_TITLES`); clicking it says so. Saves write current titles into link attrs
+  (`freshLinkTitles`). Under each page `.nb-refs` lists Sub-pages not already linked in the text and "Linked from"
+  (collapsible, remembered), from `backlinks[].context`. db: `_note_backlinks` adds `context` (notedoc.link_context:
+  the linking block's text with the link in « », trimmed to ~160 chars, quoted with this page's current title);
+  `get_note(markdown=True)` renders links with current titles (notedoc.retitle). Not built yet: uploads.
 - Notebook (schema v11): `note_folders` (nest via `parent_id`,
   `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
   cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,

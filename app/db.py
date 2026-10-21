@@ -3089,8 +3089,26 @@ def _note_links_out(c, note_id):
 
 
 def _note_backlinks(c, note_id):
-    return _rows(c.execute("SELECT n.id, n.title, n.icon, n.folder_id FROM note_links l JOIN notes n ON n.id=l.from_id "
-                           "WHERE l.to_id=? AND n.trashed_at IS NULL ORDER BY n.updated_at DESC, n.id", (note_id,)))
+    """Pages that link here, with `context`: the linking sentence, the link itself marked « »."""
+    out = []
+    me = c.execute("SELECT title FROM notes WHERE id=?", (note_id,)).fetchone()
+    for r in c.execute("SELECT n.id, n.title, n.icon, n.folder_id, n.parent_id, n.doc FROM note_links l "
+                       "JOIN notes n ON n.id=l.from_id WHERE l.to_id=? AND n.trashed_at IS NULL "
+                       "ORDER BY n.updated_at DESC, n.id", (note_id,)):
+        d = dict(r)
+        doc = json.loads(d.pop("doc"))
+        if me:
+            doc = notedoc.retitle(doc, {note_id: me[0]})          # quote the link with this page's current title
+        d["context"] = notedoc.link_context(doc, note_id)
+        out.append(d)
+    return out
+
+
+def _current_titles(c, doc):
+    ids = notedoc.note_ids(doc)
+    if not ids:
+        return {}
+    return {r[0]: r[1] for r in c.execute(f"SELECT id, title FROM notes WHERE id IN ({','.join('?' * len(ids))})", ids)}
 
 
 def _note_full(c, row, markdown=False):
@@ -3103,7 +3121,7 @@ def _note_full(c, row, markdown=False):
     d["subpages"] = _rows(c.execute("SELECT id, title, icon FROM notes WHERE parent_id=? AND trashed_at IS NULL "
                                     "ORDER BY position, id", (d["id"],)))
     if markdown:
-        d["markdown"] = notedoc.doc_to_markdown(d["doc"])
+        d["markdown"] = notedoc.doc_to_markdown(notedoc.retitle(d["doc"], _current_titles(c, d["doc"])))   # links read with today's titles
     return d
 
 

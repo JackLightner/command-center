@@ -46,6 +46,8 @@ vend = os.path.join(ROOT, "web", "vendor", "tiptap")
 idx = open(os.path.join(vend, "index.js"), encoding="utf-8").read()
 for name in re.search(r"import \{([^}]*)\} from './vendor/tiptap/index.js'", nbjs).group(1).split(","):
     assert re.search(r"\b" + name.strip() + r"\b", idx), "vendor/tiptap/index.js doesn't export " + name.strip()
+for spec in re.findall(r"from '\./vendor/tiptap/([^']+)'", nbjs):
+    assert os.path.exists(os.path.join(vend, spec)), "notebook.js imports vendor/tiptap/" + spec + ", which isn't saved"
 for f in os.listdir(vend):
     if f.endswith(".js"):
         src = open(os.path.join(vend, f), encoding="utf-8").read()

@@ -13,7 +13,7 @@ import {
   Color, FontFamily, TextAlign, Link, TaskList, TaskItem, Placeholder, Table, TableRow, TableCell, TableHeader, Image,
   Suggestion
 } from './vendor/tiptap/index.js';
-import { Selection, TextSelection } from './vendor/tiptap/tiptap-pm__state.js';
+import { Selection, TextSelection, PluginKey } from './vendor/tiptap/tiptap-pm__state.js';
 
 const L = window.__live;
 const SAVE_DELAY = 800, SAVE_MAX_WAIT = 5000, REFRESH_MS = 20000;
@@ -121,7 +121,19 @@ const NoteLink = Node.create({
     return ['a', { class: 'nb-nlink', 'data-note': node.attrs.id, href: '#notebook/' + node.attrs.id },
       n ? titleOf(n) : (node.attrs.title || 'Missing page')];
   },
-  renderText({ node }) { return node.attrs.title || ''; }
+  renderText({ node }) { return node.attrs.title || ''; },
+  addNodeView() {
+    return ({ node }) => {
+      const a = document.createElement('a'), v = { a, node };
+      a.className = 'nb-nlink'; a.contentEditable = 'false';
+      paintLink(a, node); LINK_VIEWS.add(v);
+      return {
+        dom: a,
+        update: n => { if (n.type.name !== 'noteLink') return false; v.node = n; paintLink(a, n); return true; },
+        destroy: () => LINK_VIEWS.delete(v)
+      };
+    };
+  }
 });
 
 const Figure = Image.extend({
@@ -280,7 +292,7 @@ function extensions() {
     TaskList, TaskItem.configure({ nested: true }),
     Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
     Figure.configure({ inline: false, allowBase64: false }), Callout, Preformatted, Embed, NoteLink, Indent, Spacing,
-    TitleNav, BlockKeys, SlashCommands,
+    TitleNav, BlockKeys, SlashCommands, PageLinks,
     Placeholder.configure({
       includeChildren: false,
       placeholder: ({ node }) => node.type.name === 'heading' ? 'Heading ' + node.attrs.level
@@ -310,6 +322,7 @@ function mount() {
   NB.main.addEventListener('keydown', onMainKey);
   document.body.appendChild(tb.el);
   document.body.appendChild(slash.el);
+  document.body.appendChild(links.el);
   [rm.el, mv.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
   hookSearch();
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
@@ -335,6 +348,7 @@ async function loadTree() {
   try {
     const t = await call('GET', '/notebook');
     T.folders = t.folders; T.notes = t.notes; T.loaded = true;
+    t.notes.forEach(n => { KNOWN_TITLES[n.id] = titleOf(n); });
   } catch (e) { if (!T.loaded) say(e.network ? 'Can’t reach the server.' : e.message); }
 }
 
@@ -425,6 +439,8 @@ function drawSide() {
     '<button data-trash aria-haspopup="dialog">' + use('trash') + 'Trash</button></div>';
   NB.side.innerHTML = h;
   NB.side.scrollTop = scroll;
+  paintLinks();
+  if (NB.cur) drawRefs();
   const inp = $('[data-newfolder]', NB.side); if (inp) inp.focus();
   const rn = $('[data-rename]', NB.side); if (rn && document.activeElement !== rn) { rn.focus(); rn.select(); }
 }
@@ -592,7 +608,7 @@ function drawPage() {
     '<div class="nb-menu nb-imenu" role="dialog" aria-label="Choose an icon" hidden></div></div>' +
     '<div class="nb-headtools">' + (n.icon ? '' : '<button data-icon-pick>' + svg(I.smile) + 'Add icon</button>') + '</div>' +
     '<textarea class="nb-title" rows="1" placeholder="New page" aria-label="Page title" spellcheck="true">' + esc(n.title) + '</textarea>' +
-    '<div class="nb-editor"></div></article>';
+    '<div class="nb-editor"></div><div class="nb-refs"></div></article>';
   NB.editor = new Editor({
     element: $('.nb-editor', NB.main),
     extensions: extensions(),
@@ -612,6 +628,7 @@ function drawPage() {
   page.addEventListener('mouseleave', bh.typing);
   status();
   drawConflict();
+  drawRefs();
   if (NB.focusTitle) { NB.focusTitle = false; focusTitle(false); }
 }
 
@@ -622,6 +639,36 @@ function focusTitle(atEnd) {
   t.setSelectionRange(p, p);
 }
 
+/* under the page: sub-pages it doesn't already link to, and the pages that link here (with the linking sentence) */
+function linkedHere() {
+  const ids = new Set();
+  if (NB.editor) NB.editor.state.doc.descendants(n => { if (n.type.name === 'noteLink' && n.attrs.id) ids.add(+n.attrs.id); });
+  return ids;
+}
+function drawRefs() {
+  const box = NB.main && $('.nb-refs', NB.main); if (!box || !NB.cur) return;
+  const here = linkedHere(), subs = kidsOfNote(NB.cur.id).filter(n => !here.has(n.id)), back = NB.cur.backlinks || [];
+  const open = remember('nb.backOpen') !== '0', ic = n => '<span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span>';
+  let h = '';
+  if (subs.length) {
+    h += '<section class="nb-ref" aria-label="Sub-pages"><h2>Sub-pages <span>' + subs.length + '</span></h2>' +
+      subs.map(n => '<a class="nb-ref-row" href="#notebook/' + n.id + '">' + ic(n) + '<span class="nb-ref-t"><b>' + esc(titleOf(n)) + '</b></span></a>').join('') + '</section>';
+  }
+  if (back.length) {
+    h += '<section class="nb-ref" aria-label="Linked from"><h2><button class="nb-ref-tog" data-backtog aria-expanded="' + open + '">' + svg(I.chev) +
+      'Linked from <span>' + back.length + '</span></button></h2>' + (open ? back.map(b => {
+        const n = noteOf(b.id) || b;
+        return '<a class="nb-ref-row" href="#notebook/' + b.id + '">' + ic(n) + '<span class="nb-ref-t"><b>' + esc(titleOf(n)) + '</b>' +
+          (b.context ? '<small>' + esc(b.context).replace(/«/g, '<mark>').replace(/»/g, '</mark>') + '</small>' : '') + '</span></a>';
+      }).join('') : '') + '</section>';
+  }
+  box.innerHTML = h;
+}
+async function loadBacklinks() {
+  const n = NB.cur; if (!n) return;
+  try { const b = await call('GET', '/notes/' + n.id + '/backlinks'); if (NB.cur === n) { n.backlinks = b; drawRefs(); } } catch (e) { /* next refresh */ }
+}
+
 function drawBlank() {
   NB.main.innerHTML = '<div class="nb-blank"><h1>Your notebook is empty</h1><p>Pages hold notes, plans and meeting write-ups. ' +
     'Folders keep them together, and pages can link to each other.</p><button class="btn primary" data-new-page>' + svg(I.plus) + 'New page</button></div>';
@@ -630,7 +677,12 @@ function drawBlank() {
 /* ================================================================ page interactions */
 function onEditorClick(e) {
   const nl = e.target.closest('a.nb-nlink');
-  if (nl) { e.preventDefault(); location.hash = '#notebook/' + nl.dataset.note; return; }
+  if (nl) {
+    e.preventDefault();
+    if (nl.classList.contains('nb-gone')) say('That page is in the Trash or was deleted. Restore it from the Trash to open it.');
+    else location.hash = '#notebook/' + nl.dataset.note;
+    return;
+  }
   const a = e.target.closest('a[href]');
   if (a && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const h = a.getAttribute('href'); if (SAFE_HREF.test(h)) window.open(h, '_blank', 'noopener'); }
 }
@@ -638,6 +690,7 @@ function onEditorClick(e) {
 function onMainInput(e) {
   if (e.target.matches('.nb-title')) {
     NB.cur.title = e.target.value.replace(/\n/g, ' ');
+    KNOWN_TITLES[NB.cur.id] = titleOf(NB.cur);
     queue({ title: true });
     const m = noteOf(NB.cur.id); if (m) m.title = NB.cur.title;
     redrawLabels();
@@ -691,6 +744,7 @@ function onMainClick(e) {
   if (tog) { setFlag(tog.dataset.flag, !NB.cur[tog.dataset.flag]); $('.nb-pmenu', NB.main).innerHTML = pageMenuHTML(); return; }
   const act = t.closest('[data-act]');
   if (act) { closeMenus(); pageAction(act.dataset.act); return; }
+  if (t.closest('[data-backtog]')) { remember('nb.backOpen', remember('nb.backOpen') === '0' ? '1' : '0'); drawRefs(); return; }
   const cf = t.closest('[data-conflict]');
   if (cf) { resolveConflict(cf.dataset.conflict); return; }
   if (!t.closest('.nb-menu')) closeMenus();
@@ -774,7 +828,7 @@ function schedule(ms) {
 function bodyFor(pending) {
   const b = { base_version: NB.cur.version };
   Object.keys(pending).forEach(k => {
-    if (k === 'doc') b.doc = NB.editor ? NB.editor.getJSON() : NB.cur.doc;
+    if (k === 'doc') b.doc = freshLinkTitles(NB.editor ? NB.editor.getJSON() : NB.cur.doc);
     else if (k === 'title') b.title = NB.cur.title;
     else b[k] = pending[k];
   });
@@ -794,6 +848,7 @@ function flush() {
     SV.offline = false; SV.error = null; SV.retry = 3000;
     note.version = res.version; note.updated_at = res.updated_at; note.links = res.links;
     syncMeta(res);
+    if (note === NB.cur) drawRefs();
     return true;
   }, e => {
     SV.pending = Object.assign({}, sent, SV.pending);                   // nothing sent was saved: keep it queued
@@ -858,6 +913,7 @@ async function refresh() {
   if (!active() || document.querySelector('[data-newfolder]') || NB.renaming || td.busy() || rm.isOpen()) return;
   await loadTree();
   drawSide();
+  if (NB.cur) loadBacklinks();
   if (NB.cur) {
     const m = noteOf(NB.cur.id);
     if (!m) return;                                                      // trashed elsewhere: leave the open page alone until you move on
@@ -1040,6 +1096,9 @@ const SLASH = [
     ['hr', 'Divider', 'A line between sections', 'hr horizontal rule separator line', '---', '—'],
     ['table', 'Table', 'A 3 × 3 table with a header row', 'grid rows columns', '', '▦'],
     ['br', 'Line break', 'New line in the same block', 'br newline soft return', 'Shift+Enter', '↵']]],
+  ['Pages', [
+    ['page', 'Page', 'A new sub-page inside this one', 'page subpage sub-page new child doc', '', '📄'],
+    ['link', 'Link to page', 'Link to another page', 'link mention reference page backlink', '[[', '↗']]],
   ['Layout', [
     ['al-left', 'Align left', '', 'alignment left', 'Ctrl+Shift+L', 'svg:left'],
     ['al-center', 'Align center', '', 'alignment centre center middle', 'Ctrl+Shift+E', 'svg:center'],
@@ -1072,30 +1131,26 @@ function slashRun(e, range, it) {
   if (k === 'hr') return c.setHorizontalRule().run();
   if (k === 'table') return c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   if (k === 'br') return c.setHardBreak().run();
+  if (k === 'link') return c.insertContent('[[').run();                       // opens the page picker
   if (k.startsWith('al-')) return (k === 'al-left' ? c.unsetTextAlign() : c.setTextAlign(k.slice(3))).run();
   if (k.startsWith('sp-')) return c.setSpacing({ tight: 'tight', loose: 'loose' }[k.slice(3)] || null).run();
   c.run();
   if (k === 'indent' || k === 'outdent') return indentBlock(e, k === 'indent' ? 1 : -1);
+  if (k === 'page') return newSubpage(e, '', true);
 }
 
-const slash = (() => {
-  const root = el('<div class="nb-menu nb-slash" role="listbox" aria-label="Insert or change a block" hidden></div>');
+/* A popup that follows a Suggestion plugin (the / menu, the [[ and @ page picker): arrow keys, Enter/Tab, Esc
+   closes it and leaves what you typed as text. opts: label, row(item) -> inner HTML, groupOf(item, props). */
+function suggestPopup(opts) {
+  const root = el('<div class="nb-menu nb-slash" role="listbox" aria-label="' + esc(opts.label) + '" hidden></div>');
   let props = null, items = [], idx = 0, dismissed = null, lastHit = '';
-  function icon(it) {
-    if (it.ic.startsWith('svg:')) return '<span class="nb-sl-ic">' + svg(ALIGN_PATH[it.ic.slice(4)]) + '</span>';
-    return '<span class="nb-sl-ic">' + esc(it.ic) + '</span>';
-  }
-  function row(it, i) {
-    return '<button class="nb-opt nb-sl" role="option" id="nb-sl-' + i + '" data-i="' + i + '" aria-selected="' + (i === idx) + '" tabindex="-1">' + icon(it) +
-      '<span class="nb-sl-t"><b>' + esc(it.t) + '</b>' + (it.d ? '<small>' + esc(it.d) + '</small>' : '') + '</span>' +
-      (it.hint ? '<kbd>' + esc(it.hint) + '</kbd>' : '') + '</button>';
-  }
   function draw() {
     if (!items.length) { root.innerHTML = '<div class="nb-sl-none">No results</div>'; return; }
     let h = '', group = null;
     items.forEach((it, i) => {
-      if (!(props && props.query) && it.group !== group) { group = it.group; h += '<h6>' + esc(group) + '</h6>'; }
-      h += row(it, i);
+      const g = opts.groupOf ? opts.groupOf(it, props) : null;
+      if (g && g !== group) { group = g; h += '<h6>' + esc(g) + '</h6>'; }
+      h += '<button class="nb-opt nb-sl" role="option" data-i="' + i + '" aria-selected="' + (i === idx) + '" tabindex="-1">' + opts.row(it, props) + '</button>';
     });
     root.innerHTML = h;
     const cur = root.querySelector('[aria-selected="true"]'); if (cur) cur.scrollIntoView({ block: 'nearest' });
@@ -1113,9 +1168,10 @@ const slash = (() => {
     props = p;
     if (dismissed === p.range.from) return;                             // Esc closed it: stay closed while typing on
     dismissed = null;
+    if (opts.onUpdate && opts.onUpdate(p)) return;
     const next = p.items || [];
     if (next.length) lastHit = p.query || '';
-    // nothing matches and you've typed a few letters past the last match: treat the "/" as plain text
+    // nothing matches and you've typed a few letters past the last match: treat it as plain text
     if (!next.length && (p.query || '').length > lastHit.length + 3) { root.hidden = true; return; }
     if (!keepIdx || items.length !== next.length) idx = 0;
     items = next;
@@ -1149,7 +1205,112 @@ const slash = (() => {
       };
     }
   };
-})();
+}
+
+const slash = suggestPopup({
+  label: 'Insert or change a block',
+  groupOf: (it, p) => (p && p.query ? null : it.group),
+  row: it => '<span class="nb-sl-ic">' + (it.ic.startsWith('svg:') ? svg(ALIGN_PATH[it.ic.slice(4)]) : esc(it.ic)) + '</span>' +
+    '<span class="nb-sl-t"><b>' + esc(it.t) + '</b>' + (it.d ? '<small>' + esc(it.d) + '</small>' : '') + '</span>' +
+    (it.hint ? '<kbd>' + esc(it.hint) + '</kbd>' : '')
+});
+
+/* ================================================================ links between pages: [[ and @ */
+function linkItems(query) {
+  const q = (query || '').replace(/\]+$/, '').trim().toLowerCase(), here = NB.cur && NB.cur.id;
+  let notes = T.notes.filter(n => n.id !== here);
+  if (q) {
+    notes = notes.map(n => {
+      const t = titleOf(n).toLowerCase(), all = t + ' ' + notePath(n).toLowerCase();
+      return [t === q ? 0 : t.startsWith(q) ? 1 : t.split(/\s+/).some(w => w.startsWith(q)) ? 2 : all.includes(q) ? 3 : -1, n];
+    }).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  } else {
+    notes = notes.slice().sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));   // most recently edited first
+  }
+  const out = notes.slice(0, 8).map(n => ({ kind: 'note', n }));
+  if (NB.cur) out.push({ kind: 'new', title: (query || '').replace(/\]+$/, '').trim() });
+  return out;
+}
+function insertLink(e, range, n) {
+  e.chain().focus().deleteRange(range)
+    .insertContent([{ type: 'noteLink', attrs: { id: n.id, title: titleOf(n) } }, { type: 'text', text: ' ' }]).run();
+}
+function linkRun(e, range, it) {
+  if (it.kind === 'note') return insertLink(e, range, it.n);
+  e.chain().focus().deleteRange(range).run();
+  return newSubpage(e, it.title, false);
+}
+/* make a sub-page of the open page and put a link to it where the cursor is; open it when `go` */
+async function newSubpage(e, title, go) {
+  const parent = NB.cur; if (!parent) return;
+  let n;
+  try { n = await call('POST', '/notes', { title: title || '', parent_id: parent.id }); }
+  catch (err) { say(err.network ? 'Can’t reach the server. Try again in a moment.' : err.message); return; }
+  T.notes.push(metaOf(n)); setOpen('n' + parent.id, true); drawSide();
+  if (NB.cur !== parent || NB.editor !== e) return;                        // you moved on meanwhile: the page exists, no link
+  e.chain().focus().insertContent([{ type: 'noteLink', attrs: { id: n.id, title: titleOf(n) } }, { type: 'text', text: ' ' }]).run();
+  if (go) {
+    if (!(await flush())) return;
+    NB.focusTitle = true; location.hash = '#notebook/' + n.id;
+  } else say('Added the sub-page “' + titleOf(n) + '”');
+}
+
+const links = suggestPopup({
+  label: 'Link to a page',
+  groupOf: it => (it.kind === 'new' ? 'New' : 'Link to a page'),
+  row: it => it.kind === 'new'
+    ? '<span class="nb-sl-ic">' + svg(I.plus) + '</span><span class="nb-sl-t"><b>' + (it.title ? 'New sub-page “' + esc(it.title) + '”' : 'New sub-page') +
+      '</b><small>Inside ' + esc(titleOf(NB.cur)) + '</small></span>'
+    : '<span class="nb-sl-ic">' + (it.n.icon ? esc(it.n.icon) : svg(I.page)) + '</span><span class="nb-sl-t"><b>' + esc(titleOf(it.n)) + '</b>' +
+      '<small>' + esc(notePath(it.n) || 'Top level') + '</small></span>',
+  onUpdate: p => {                                                          // "[[Title]]" typed out in full links straight away
+    if (!/\]\]$/.test(p.query || '')) return false;
+    const want = p.query.slice(0, -2).trim().toLowerCase();
+    const n = T.notes.find(x => NB.cur && x.id !== NB.cur.id && titleOf(x).toLowerCase() === want);
+    if (n) { insertLink(p.editor, p.range, n); return true; }
+    return false;
+  }
+});
+
+/* [[ anywhere, @ after a space or at the start of a line (so email addresses don't trigger it) */
+const PageLinks = Extension.create({
+  name: 'pageLinks',
+  addProseMirrorPlugins() {
+    const base = {
+      editor: this.editor, decorationClass: 'nb-slash-q',
+      allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
+      items: ({ query }) => linkItems(query),
+      command: ({ editor, range, props }) => linkRun(editor, range, props),
+      render: () => links.renderer()
+    };
+    return [
+      Suggestion(Object.assign({}, base, { char: '[[', pluginKey: new PluginKey('nbLinkBrackets'), allowSpaces: true, allowedPrefixes: null })),
+      Suggestion(Object.assign({}, base, { char: '@', pluginKey: new PluginKey('nbLinkAt') }))
+    ];
+  }
+});
+
+/* page links show the page's current title and icon; renames elsewhere repaint them (paintLinks) */
+const LINK_VIEWS = new Set();
+const KNOWN_TITLES = {};                                                     // last title seen per page, kept after it's trashed
+/* links store the title they were made with; each save writes the pages' current titles into them */
+function freshLinkTitles(doc) {
+  (function walk(n) {
+    if (n.type === 'noteLink' && n.attrs && KNOWN_TITLES[n.attrs.id]) n.attrs.title = KNOWN_TITLES[n.attrs.id];
+    (n.content || []).forEach(walk);
+  })(doc);
+  return doc;
+}
+function paintLink(a, node) {
+  const id = node.attrs.id, n = noteOf(id);
+  a.dataset.note = id; a.href = '#notebook/' + id;
+  a.textContent = n ? titleOf(n) : (KNOWN_TITLES[id] || node.attrs.title || 'Untitled');
+  if (n && n.icon) a.dataset.icon = n.icon; else delete a.dataset.icon;
+  const gone = T.loaded && !n;
+  a.classList.toggle('nb-gone', gone);
+  a.title = gone ? 'This page is in the Trash or was deleted' : 'Open ' + titleOf(n || { title: node.attrs.title });
+}
+function paintLinks() { LINK_VIEWS.forEach(v => paintLink(v.a, v.node)); }
 
 /* ================================================================ blocks: what the handle and the shortcuts act on */
 const LIST_ITEMS = ['listItem', 'taskItem'];
