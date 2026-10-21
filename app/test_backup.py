@@ -89,4 +89,21 @@ db.backup = real_backup
 db._DAILY_TRIED = None                                     # as if the app were restarted
 assert db.daily_backup()["status"] == "made" and "daily-20261103.db" in files()
 
+# ---- uploaded images are mirrored into backups/uploads/: new files copied, existing ones left, never deleted
+import base64  # noqa: E402
+png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+f = db.save_upload(png, "dot.png")
+mirror = os.path.join(BK, "uploads")
+assert db.backup_uploads() == 1 and os.listdir(mirror) == [f["name"]]
+assert db.backup_uploads() == 0, "already there: nothing to copy"
+open(os.path.join(db.uploads_dir(), "a" * 64 + ".png"), "wb").write(b"not what the name says")
+assert db.backup_uploads() == 0 and not os.path.exists(os.path.join(mirror, "a" * 64 + ".png")), "a damaged file is not backed up"
+open(os.path.join(db.uploads_dir(), "notes.txt"), "w").close()
+db.backup()
+assert sorted(os.listdir(mirror)) == [f["name"]], "only files this app made are copied"
+os.remove(os.path.join(db.uploads_dir(), f["name"]))
+db.backup()
+assert os.listdir(mirror) == [f["name"]], "the mirror keeps a file after it is pruned"
+assert f["name"] not in db.prune_backups(), "pruning old backups never touches the uploads mirror"
+
 print("backup tests passed")

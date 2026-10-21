@@ -9,12 +9,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
-from flask import Flask, jsonify, request, send_from_directory  # noqa: E402
+from flask import Flask, jsonify, request, send_file, send_from_directory  # noqa: E402
 
 import db  # noqa: E402
 
 WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))
 app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = db.UPLOAD_MAX + 1024 ** 2    # an image upload plus its form wrapping
 db.init_db()
 
 
@@ -33,10 +34,19 @@ def _not_found(e):
     return jsonify(error="not found"), 404
 
 
+@app.errorhandler(413)
+def _too_large(e):
+    return jsonify(error="images can be up to 10 MB"), 413
+
+
 @app.after_request
 def _no_cache(resp):
-    # the saved editor library (60+ small files) may be kept and re-checked (304), so the page doesn't refetch it all
-    resp.headers["Cache-Control"] = "no-cache" if request.path.startswith("/vendor/") else "no-store"
+    # the saved editor library (60+ small files) may be kept and re-checked (304), so the page doesn't refetch it all;
+    # an uploaded file's name is its content hash, so it never changes and can be kept for good
+    if request.path.startswith("/api/files/") and resp.status_code == 200:
+        resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    else:
+        resp.headers["Cache-Control"] = "no-cache" if request.path.startswith("/vendor/") else "no-store"
     return resp
 
 
@@ -524,6 +534,35 @@ def notes_empty_trash():
 @app.get("/api/notes/<int:nid>/backlinks")
 def notes_backlinks(nid):
     return jsonify(db.get_backlinks(nid))
+
+
+# ------------------------------------------------------------------------ files
+@app.post("/api/files")
+def files_upload():
+    f = request.files.get("file")
+    if not f:
+        raise db.DashboardError("send the image as a form field named 'file'")
+    return jsonify(db.save_upload(f.read(db.UPLOAD_MAX + 1), f.filename)), 201
+
+
+@app.get("/api/files")
+def files_list():
+    return jsonify(db.list_files())
+
+
+@app.get("/api/files/<name>")
+def files_get(name):
+    found = db.file_path(name)
+    if not found:
+        return jsonify(error="not found"), 404
+    resp = send_file(found[0], mimetype=found[1], conditional=True)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@app.post("/api/files/prune")
+def files_prune():
+    return jsonify(db.prune_files(qint("min_age_days", 7)))
 
 
 # ---------------------------------------------------------------------- KPIs

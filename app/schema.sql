@@ -372,3 +372,15 @@ CREATE INDEX IF NOT EXISTS idx_note_links_to ON note_links(to_id);
 
 -- Full-text search over title + body_text; rowid = notes.id, kept in step by db.py.
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(title, body, tokenize='unicode61 remove_diacritics 2');
+
+-- ---- Files (schema version 12): images pasted, dropped or uploaded into notes ----
+-- The bytes live in data/uploads/<sha256>.<ext> (same content = same file, stored once); notes point at
+-- /api/files/<name>. Backups mirror the folder into data/backups/uploads/.
+CREATE TABLE IF NOT EXISTS files (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL UNIQUE,
+    mime           TEXT NOT NULL,
+    size           INTEGER NOT NULL,
+    original_name  TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);

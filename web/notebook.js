@@ -97,21 +97,6 @@ const Preformatted = Node.create({
   renderHTML() { return ['pre', { class: 'nb-pre' }, 0]; }
 });
 
-const Embed = Node.create({
-  name: 'embed', group: 'block', atom: true, draggable: true,
-  addAttributes() { return { src: { default: null }, caption: { default: null } }; },
-  parseHTML() { return [{ tag: 'div[data-embed]', getAttrs: d => ({ src: d.getAttribute('data-embed'), caption: d.getAttribute('data-caption') }) }]; },
-  renderHTML({ node }) {
-    const { src, caption } = node.attrs, out = ['div', { class: 'nb-embed', 'data-embed': src, 'data-caption': caption }];
-    if (src && EMBED_OK.test(src)) {
-      out.push(['iframe', { src, title: caption || 'Embedded media', loading: 'lazy', allowfullscreen: 'true', referrerpolicy: 'strict-origin-when-cross-origin',
-        sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups' }]);
-    } else out.push(['a', { href: src && SAFE_HREF.test(src) ? src : null, target: '_blank', rel: 'noopener noreferrer' }, caption || src || 'Embedded media']);
-    if (caption) out.push(['div', { class: 'nb-cap' }, caption]);
-    return out;
-  }
-});
-
 const NoteLink = Node.create({
   name: 'noteLink', group: 'inline', inline: true, atom: true, selectable: true,
   addAttributes() { return { id: { default: null }, title: { default: null } }; },
@@ -136,6 +121,84 @@ const NoteLink = Node.create({
   }
 });
 
+/* captions under images and embeds: a plain input inside the node view, written into the node's `caption` */
+function captionField(getPos, editor, type) {
+  const cap = document.createElement('input');
+  cap.className = 'nb-cap-in'; cap.placeholder = 'Add a caption'; cap.setAttribute('aria-label', 'Caption'); cap.spellcheck = true;
+  cap.addEventListener('input', () => {
+    const pos = getPos(); if (typeof pos !== 'number') return;
+    const n = editor.state.doc.nodeAt(pos); if (!n || n.type.name !== type) return;
+    const v = cap.value.trim() ? cap.value : null;
+    if (n.attrs.caption !== v) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, null, Object.assign({}, n.attrs, { caption: v })));
+  });
+  cap.addEventListener('keydown', e => {
+    const pos = getPos(); if (typeof pos !== 'number') return;
+    if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'Escape') {      // on to the line below (made if there is none)
+      e.preventDefault();
+      const n = editor.state.doc.nodeAt(pos), after = pos + n.nodeSize;
+      const tr = editor.state.tr;
+      if (after >= tr.doc.content.size) tr.insert(after, editor.schema.nodes.paragraph.create());
+      tr.setSelection(Selection.near(tr.doc.resolve(after + 1)));
+      editor.view.dispatch(tr.scrollIntoView()); editor.view.focus();
+    }
+    if (e.key === 'ArrowUp' || (e.key === 'Backspace' && !cap.value)) { e.preventDefault(); editor.commands.setNodeSelection(pos); editor.view.focus(); }
+  });
+  return cap;
+}
+function setCaption(cap, n) { if (document.activeElement !== cap) cap.value = n.attrs.caption || ''; }
+
+const Embed = Node.create({
+  name: 'embed', group: 'block', atom: true, draggable: true,
+  addAttributes() { return { src: { default: null }, caption: { default: null } }; },
+  parseHTML() { return [{ tag: 'div[data-embed]', getAttrs: d => ({ src: d.getAttribute('data-embed'), caption: d.getAttribute('data-caption') }) }]; },
+  renderHTML({ node }) {
+    const { src, caption } = node.attrs, out = ['div', { class: 'nb-embed', 'data-embed': src, 'data-caption': caption }];
+    if (src && EMBED_OK.test(src)) {
+      out.push(['iframe', { src, title: caption || 'Embedded media', loading: 'lazy', allowfullscreen: 'true', referrerpolicy: 'strict-origin-when-cross-origin',
+        sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups' }]);
+    } else out.push(['a', { href: src && SAFE_HREF.test(src) ? src : null, target: '_blank', rel: 'noopener noreferrer' }, caption || src || 'Embedded media']);
+    if (caption) out.push(['div', { class: 'nb-cap' }, caption]);
+    return out;
+  },
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      const box = document.createElement('div'), frame = document.createElement('div'), cap = captionField(getPos, editor, 'embed');
+      box.className = 'nb-embed'; frame.className = 'nb-embed-frame';
+      box.append(frame, cap);
+      let shown = null;
+      const paint = n => {
+        const src = n.attrs.src || '';
+        if (src !== shown) {
+          shown = src; frame.innerHTML = '';
+          if (src && EMBED_OK.test(src)) {
+            const f = document.createElement('iframe');
+            Object.entries({ src, title: n.attrs.caption || 'Embedded media', loading: 'lazy', allowfullscreen: 'true',
+              referrerpolicy: 'strict-origin-when-cross-origin', sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups' })
+              .forEach(([k, v]) => f.setAttribute(k, v));
+            frame.appendChild(f);
+          } else {
+            const a = document.createElement('a');
+            if (SAFE_HREF.test(src)) a.href = src;
+            a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'nb-embed-card';
+            a.innerHTML = svg(I.link) + '<span><b></b><small></small></span>';
+            a.querySelector('b').textContent = n.attrs.caption || hostOf(src) || 'Link';
+            a.querySelector('small').textContent = src + ' · Ctrl+click to open';
+            frame.appendChild(a);
+          }
+        }
+        setCaption(cap, n); box.classList.toggle('nb-nocap', !n.attrs.caption);
+      };
+      paint(node);
+      return {
+        dom: box, update: n => { if (n.type.name !== 'embed') return false; paint(n); return true; },
+        stopEvent: e => e.target === cap, ignoreMutation: () => true,
+        selectNode: () => box.classList.add('ProseMirror-selectednode'), deselectNode: () => box.classList.remove('ProseMirror-selectednode')
+      };
+    };
+  }
+});
+function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+
 const Figure = Image.extend({
   addAttributes() {
     return Object.assign({}, this.parent && this.parent(), {
@@ -147,6 +210,28 @@ const Figure = Image.extend({
     delete a.caption;
     const img = ['img', mergeAttributes(this.options.HTMLAttributes, a)];
     return cap ? ['figure', { class: 'nb-fig' }, img, ['figcaption', {}, cap]] : ['figure', { class: 'nb-fig' }, img];
+  },
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      const fig = document.createElement('figure'), img = document.createElement('img'), cap = captionField(getPos, editor, 'image');
+      const broken = document.createElement('div');
+      fig.className = 'nb-fig'; img.draggable = false;
+      broken.className = 'nb-broken'; broken.textContent = 'This image couldn’t be loaded'; broken.hidden = true;
+      fig.append(img, broken, cap);
+      img.addEventListener('error', () => { broken.hidden = false; img.hidden = true; });
+      img.addEventListener('load', () => { broken.hidden = true; img.hidden = false; });
+      const paint = n => {
+        if (img.getAttribute('src') !== (n.attrs.src || '')) img.setAttribute('src', n.attrs.src || '');
+        img.alt = n.attrs.alt || n.attrs.caption || '';
+        setCaption(cap, n); fig.classList.toggle('nb-nocap', !n.attrs.caption);
+      };
+      paint(node);
+      return {
+        dom: fig, update: n => { if (n.type.name !== 'image') return false; paint(n); return true; },
+        stopEvent: e => e.target === cap, ignoreMutation: () => true,
+        selectNode: () => fig.classList.add('ProseMirror-selectednode'), deselectNode: () => fig.classList.remove('ProseMirror-selectednode')
+      };
+    };
   }
 });
 
@@ -320,9 +405,19 @@ function mount() {
   NB.main.addEventListener('click', onMainClick);
   NB.main.addEventListener('input', onMainInput);
   NB.main.addEventListener('keydown', onMainKey);
+  // a file dropped beside the text (not on it) is added at the end, instead of the browser opening it
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].indexOf('Files') >= 0;
+  NB.view.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  NB.view.addEventListener('drop', e => {
+    if (!hasFiles(e) || e.target.closest('.ProseMirror')) return;
+    e.preventDefault();
+    if (NB.editor) uploadImages(NB.editor, e.dataTransfer.files, NB.editor.state.doc.content.size);
+    else say('Open a page first, then drop the image on it.');
+  });
   document.body.appendChild(tb.el);
   document.body.appendChild(slash.el);
   document.body.appendChild(links.el);
+  [media.el, media.file, tt.el].forEach(x => document.body.appendChild(x));
   [rm.el, mv.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
   hookSearch();
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
@@ -554,7 +649,7 @@ function syncMeta(n) {                                                    // kee
 
 /* ================================================================ opening a note */
 function closeNote() {
-  bh.hide();
+  bh.hide(); tt.hide(); media.close(false);
   if (NB.editor) { NB.editor.destroy(); NB.editor = null; }
   NB.cur = null; tb.hide();
 }
@@ -614,12 +709,27 @@ function drawPage() {
     extensions: extensions(),
     content: n.doc,
     editorProps: {
-      attributes: { class: 'nb-prose', 'aria-label': 'Page content', 'aria-multiline': 'true', role: 'textbox', spellcheck: 'true' }
+      attributes: { class: 'nb-prose', 'aria-label': 'Page content', 'aria-multiline': 'true', role: 'textbox', spellcheck: 'true' },
+      handlePaste: (view, event) => {                                      // a pasted picture is uploaded and shown
+        const files = event.clipboardData ? [...event.clipboardData.files] : [];
+        if (!files.some(f => IMAGE_TYPES.test(f.type))) return false;
+        uploadImages(NB.editor, files, view.state.selection.from); return true;
+      },
+      handleDrop: (view, event, slice, moved) => {
+        const files = !moved && event.dataTransfer ? [...event.dataTransfer.files] : [];
+        if (!files.length) return false;
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        uploadImages(NB.editor, files, at ? at.pos : view.state.selection.from); return true;
+      }
     },
-    onUpdate: () => { queue({ doc: true }); bh.typing(); },
-    onSelectionUpdate: () => tb.update(),
-    onFocus: () => tb.update(),
-    onBlur: ({ event }) => { if (!(event && event.relatedTarget && tb.el.contains(event.relatedTarget))) tb.hide(); if (NB.stale) refreshCurrent(); }
+    onUpdate: () => { queue({ doc: true }); bh.typing(); tt.update(); },
+    onSelectionUpdate: () => { tb.update(); tt.update(); },
+    onFocus: () => { tb.update(); tt.update(); },
+    onBlur: ({ event }) => {
+      const to = event && event.relatedTarget;
+      if (!(to && tb.el.contains(to))) tb.hide();
+      if (!(to && tt.el.contains(to))) tt.hide(); if (NB.stale) refreshCurrent(); }
   });
   $('.nb-editor', NB.main).addEventListener('click', onEditorClick);
   bh.attach($('.nb-editor', NB.main));
@@ -867,6 +977,7 @@ function status(mode) {
   if (SV.conflict) { txt = 'Not saved: changed elsewhere'; warn = true; }
   else if (SV.offline) { txt = 'Not saved yet, retrying…'; warn = true; }
   else if (SV.error) { txt = 'Couldn’t save'; warn = true; }
+  else if (UP.count) txt = UP.count === 1 ? 'Uploading an image…' : 'Uploading ' + UP.count + ' images…';
   else if (mode === 'saving' || SV.inflight || Object.keys(SV.pending).length) txt = 'Saving…';
   else txt = 'Edited ' + ago(NB.cur.updated_at);
   s.textContent = txt; s.classList.toggle('nb-warn', warn);
@@ -1096,6 +1207,9 @@ const SLASH = [
     ['hr', 'Divider', 'A line between sections', 'hr horizontal rule separator line', '---', '—'],
     ['table', 'Table', 'A 3 × 3 table with a header row', 'grid rows columns', '', '▦'],
     ['br', 'Line break', 'New line in the same block', 'br newline soft return', 'Shift+Enter', '↵']]],
+  ['Media', [
+    ['image', 'Image', 'Upload one, or paste a link', 'image picture photo screenshot upload img', '', '🖼'],
+    ['embed', 'Embed', 'YouTube, Vimeo, Loom, Figma, Google Docs', 'embed video youtube vimeo loom figma google docs sheets slides iframe media', '', '▶']]],
   ['Pages', [
     ['page', 'Page', 'A new sub-page inside this one', 'page subpage sub-page new child doc', '', '📄'],
     ['link', 'Link to page', 'Link to another page', 'link mention reference page backlink', '[[', '↗']]],
@@ -1137,6 +1251,7 @@ function slashRun(e, range, it) {
   c.run();
   if (k === 'indent' || k === 'outdent') return indentBlock(e, k === 'indent' ? 1 : -1);
   if (k === 'page') return newSubpage(e, '', true);
+  if (k === 'image' || k === 'embed') return media.open(k, e);
 }
 
 /* A popup that follows a Suggestion plugin (the / menu, the [[ and @ page picker): arrow keys, Enter/Tab, Esc
@@ -1972,6 +2087,145 @@ function hookSearch() {
     }, 160);
   };
 }
+
+/* ================================================================ images, embeds, tables */
+const UP = { count: 0 };                                                   // uploads in flight (shown in the status)
+const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
+const UPLOAD_LIMIT = 10 * 1024 * 1024;
+
+/* put a block at pos; an empty paragraph there is replaced rather than left above and below it */
+function insertBlockAt(e, pos, json) {
+  const doc = e.state.doc, $p = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  if ($p.depth >= 1 && $p.parent.type.name === 'paragraph' && !$p.parent.content.size) {
+    return e.chain().focus().insertContentAt({ from: $p.before(), to: $p.after() }, json).run();
+  }
+  return e.chain().focus().insertContentAt($p.pos, json).run();
+}
+
+async function uploadImages(e, files, pos) {
+  files = [...(files || [])];
+  const imgs = files.filter(f => IMAGE_TYPES.test(f.type));
+  if (!imgs.length) { say('Only PNG, JPG, GIF and WebP images can be added to a page.'); return; }
+  if (imgs.length < files.length) say('Only the images were added; other files were skipped.');
+  UP.count += imgs.length; status();
+  for (const f of imgs) {
+    try {
+      if (f.size > UPLOAD_LIMIT) throw new Error('“' + (f.name || 'That image') + '” is over 10 MB.');
+      const fd = new FormData(); fd.append('file', f, f.name || 'image');
+      let r;
+      try { r = await fetch('/api/files', { method: 'POST', body: fd, cache: 'no-store' }); }
+      catch (err) { throw new Error('Can’t reach the server, so the image wasn’t added.'); }
+      const j = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((j && j.error) || 'The upload failed.');
+      if (NB.editor !== e) continue;                                       // you moved to another page meanwhile
+      const named = f.name && !/^image\.\w+$/i.test(f.name) ? f.name.replace(/\.\w+$/, '') : null;
+      insertBlockAt(e, pos, { type: 'image', attrs: { src: j.url, alt: named } });
+      pos = e.state.selection.to;                                          // the next one goes below it
+    } catch (err) { say(err.message); }
+    finally { UP.count--; status(); }
+  }
+}
+
+/* a pasted page link becomes something that can be shown in the page */
+function toEmbed(url) {
+  let u; try { u = new URL(url); } catch (e) { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const h = u.hostname.replace(/^(www|m)\./, '');
+  let m;
+  if (h === 'youtube.com' && u.searchParams.get('v')) return 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(u.searchParams.get('v'));
+  if (h === 'youtube.com' && (m = u.pathname.match(/^\/(embed|shorts|live)\/([\w-]+)/))) return 'https://www.youtube-nocookie.com/embed/' + m[2];
+  if (h === 'youtu.be' && (m = u.pathname.match(/^\/([\w-]+)/))) return 'https://www.youtube-nocookie.com/embed/' + m[1];
+  if (h === 'vimeo.com' && (m = u.pathname.match(/^\/(\d+)/))) return 'https://player.vimeo.com/video/' + m[1];
+  if (h === 'loom.com' && (m = u.pathname.match(/^\/(share|embed)\/(\w+)/))) return 'https://www.loom.com/embed/' + m[2];
+  if (h === 'figma.com' && /^\/(file|design|proto|board)\//.test(u.pathname)) return 'https://www.figma.com/embed?embed_host=share&url=' + encodeURIComponent(u.href);
+  if (h === 'docs.google.com' && (m = u.pathname.match(/^\/(document|spreadsheets|presentation)\/d\/([\w-]+)/))) {
+    return 'https://docs.google.com/' + m[1] + '/d/' + m[2] + (m[1] === 'presentation' ? '/embed' : '/preview');
+  }
+  return u.href;                                                           // anything else shows as a link card
+}
+
+/* /image and /embed: a small panel at the cursor (upload, or paste a link) */
+const media = (() => {
+  const root = el('<div class="nb-menu nb-media" role="dialog" hidden></div>');
+  const file = el('<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>');
+  let kind = null, pos = 0, ed = null;
+  function close(refocus) { if (root.hidden) return; root.hidden = true; if (refocus && ed) ed.commands.focus(); }
+  function open(k, e) {
+    kind = k; ed = e; pos = e.state.selection.from;
+    root.setAttribute('aria-label', k === 'image' ? 'Add an image' : 'Embed a link');
+    root.innerHTML = k === 'image'
+      ? '<h6>Image</h6><button class="nb-md-up" data-upload>' + svg('M12 16V4M7 9l5-5 5 5M4 20h16') + 'Upload an image</button>' +
+        '<label class="nb-md-l">or paste a link to one<input class="nb-mv-q" data-url type="url" placeholder="https://…/picture.png" spellcheck="false"></label>' +
+        '<small>PNG, JPG, GIF or WebP, up to 10 MB. You can also paste or drop images straight into the page.</small>'
+      : '<h6>Embed</h6><label class="nb-md-l">Paste a link<input class="nb-mv-q" data-url type="url" placeholder="YouTube, Vimeo, Loom, Figma or Google Docs" spellcheck="false"></label>' +
+        '<small>Those play or open right in the page. Any other link shows as a card.</small>';
+    root.hidden = false;
+    const c = e.view.coordsAtPos(pos);
+    placeFixed(root, { left: c.left, right: c.left, top: c.top, bottom: c.bottom });
+    const f = root.querySelector(k === 'image' ? '[data-upload]' : '[data-url]'); if (f) f.focus();
+  }
+  function useUrl() {
+    const v = (root.querySelector('[data-url]').value || '').trim();
+    if (!v) return;
+    const url = /^[a-z][\w+.-]*:/i.test(v) ? v : 'https://' + v;
+    if (!/^https?:\/\/[^\s/]/i.test(url)) { say('That isn’t a web address (http or https).'); return; }
+    close(false);
+    if (kind === 'image') insertBlockAt(ed, pos, { type: 'image', attrs: { src: url } });
+    else { const src = toEmbed(url); if (src) insertBlockAt(ed, pos, { type: 'embed', attrs: { src } }); }
+  }
+  root.addEventListener('click', e => { if (e.target.closest('[data-upload]')) file.click(); });
+  root.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('[data-url]')) { e.preventDefault(); useUrl(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+  });
+  file.addEventListener('change', () => { const fs = file.files; close(false); if (fs && fs.length) uploadImages(ed, fs, pos); file.value = ''; });
+  document.addEventListener('mousedown', e => { if (!root.hidden && !root.contains(e.target)) close(false); });
+  return { el: root, file, open, close };
+})();
+
+/* when the cursor is in a table: rows, columns, header row, delete */
+const tt = (() => {
+  const root = el('<div class="nb-tb nb-tt" role="toolbar" aria-label="Table" hidden></div>');
+  const B = (cmd, label, d) => '<button data-t="' + cmd + '" title="' + label + '" aria-label="' + label + '">' + svg(d) + '</button>';
+  root.innerHTML =
+    B('addRowBefore', 'Add a row above', 'M4 13h16v7H4zM12 3v7M8.5 6.5h7') + B('addRowAfter', 'Add a row below', 'M4 4h16v7H4zM12 14v7M8.5 17.5h7') +
+    B('addColumnBefore', 'Add a column to the left', 'M13 4h7v16h-7zM3 12h7M6.5 8.5v7') + B('addColumnAfter', 'Add a column to the right', 'M4 4h7v16H4zM14 12h7M17.5 8.5v7') +
+    '<span class="nb-sepv"></span>' +
+    B('deleteRow', 'Delete this row', 'M4 9h16v6H4zM9 5l6 0M8 19h8') + B('deleteColumn', 'Delete this column', 'M9 4h6v16H9zM5 9v6M19 9v6') +
+    '<span class="nb-sepv"></span>' +
+    '<button data-t="toggleHeaderRow" title="Header row" aria-label="Header row" aria-pressed="false">' + svg('M4 4h16v16H4zM4 9h16') + '<span>Header</span></button>' +
+    '<span class="nb-sepv"></span>' + B('deleteTable', 'Delete the table', 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14');
+  function tableAt(e) {
+    const $f = e.state.selection.$from;
+    for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'table') return { pos: $f.before(d), node: $f.node(d) };
+    return null;
+  }
+  function hide() { root.hidden = true; }
+  function update() {
+    const e = NB.editor, s = e && e.state.selection;
+    if (!e || !active() || !(e.isFocused || root.contains(document.activeElement))) return hide();
+    const t = tableAt(e);
+    if (!t || (!s.empty && !s.$anchorCell)) return hide();                  // a text selection gets the text toolbar instead
+    const dom = e.view.nodeDOM(t.pos); if (!dom || !dom.getBoundingClientRect) return hide();
+    const head = t.node.firstChild && t.node.firstChild.firstChild && t.node.firstChild.firstChild.type.name === 'tableHeader';
+    root.querySelector('[data-t="toggleHeaderRow"]').setAttribute('aria-pressed', !!head);
+    root.hidden = false;
+    const r = dom.getBoundingClientRect(), w = root.offsetWidth, h = root.offsetHeight;
+    let top = r.top - h - 8;
+    if (top < 112) top = r.bottom + 8;
+    root.style.top = Math.round(top) + 'px';
+    root.style.left = Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))) + 'px';
+  }
+  root.addEventListener('mousedown', e => e.preventDefault());
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-t]'); if (!b || !NB.editor) return;
+    const ok = NB.editor.chain().focus()[b.dataset.t]().run();
+    if (!ok) say('That can’t be done here.');
+    update();
+  });
+  window.addEventListener('scroll', () => { if (!root.hidden) update(); }, { passive: true });
+  return { el: root, update, hide };
+})();
 
 /* ================================================================ start */
 mount();

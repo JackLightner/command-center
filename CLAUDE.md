@@ -53,8 +53,10 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   (pre-upgrade) 10, `manual-...` (API `/api/backup`, MCP `backup_db`) 10. `rollover()` calls
   `daily_backup()` first, so the day's copy is taken before anything changes; it never raises, skips
   below 1 GB free, writes problems to stderr (logs/server.log), tries once per process per day, and
-  prunes only after a good copy. `prune_backups()` deletes only exact pattern matches. Restore = stop
-  the app, copy a backup over `data/dashboard.db` (delete any `-wal`/`-shm` beside it), start again.
+  prunes only after a good copy. `prune_backups()` deletes only exact pattern matches. Every backup also
+  mirrors `data/uploads/` into `data/backups/uploads/` (`backup_uploads`: copies new files only, checks each against
+  its hash name, never deletes from the mirror). Restore = stop the app, copy a backup over `data/dashboard.db`
+  (delete any `-wal`/`-shm` beside it), copy `data/backups/uploads/*` into `data/uploads/`, start again.
 - `web/reorder.js` + `reorder.css` (injected after wrapup.js): grips on task/subtask/test rows and group
   headers, pointer + keyboard dragging in Project view (no sort/filter). It only rearranges TASKS / TESTS /
   SUBS / GROUPS / TG; live.js (`orderNow` / `syncOrder`) notices and saves the new order.
@@ -188,7 +190,19 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   (`freshLinkTitles`). Under each page `.nb-refs` lists Sub-pages not already linked in the text and "Linked from"
   (collapsible, remembered), from `backlinks[].context`. db: `_note_backlinks` adds `context` (notedoc.link_context:
   the linking block's text with the link in « », trimmed to ~160 chars, quoted with this page's current title);
-  `get_note(markdown=True)` renders links with current titles (notedoc.retitle). Not built yet: uploads.
+  `get_note(markdown=True)` renders links with current titles (notedoc.retitle).
+  Images and embeds (Phase 6, schema v12): `files` table + bytes in `data/uploads/<sha256>.<ext>` (same content stored
+  once). `db.save_upload` takes the type from the bytes (PNG/JPG/GIF/WebP only; SVG refused, it can carry scripts),
+  max 10 MB (`UPLOAD_MAX`; Flask MAX_CONTENT_LENGTH answers 413). `file_path` only serves names matching
+  `FILE_NAME`; `GET /api/files/<name>` sends nosniff and is cached for good (names never change meaning).
+  `prune_files(min_age_days=7)` deletes files no note uses (Trash counts as using) and older than the grace period;
+  it is never run automatically. API `POST /api/files` (multipart field `file`), `GET /api/files`,
+  `POST /api/files/prune`; MCP `upload_file(path)`, `list_files`, `prune_files`. Editor: paste or drop image files
+  (anywhere on the page; other files are skipped with a toast), or `/image` (upload button or a link) and `/embed`
+  (`toEmbed` turns YouTube, Vimeo, Loom, Figma and Google Docs/Sheets/Slides links into their player URLs; other links
+  become a link card). Image and embed blocks have node views with a caption box (`captionField`: Enter/Down
+  continues below, Up selects the block). `insertBlockAt` replaces an empty line instead of splitting around it.
+  `tt` is the table toolbar (rows, columns, header row, delete), shown while the cursor is in a table.
 - Notebook (schema v11): `note_folders` (nest via `parent_id`,
   `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
   cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,

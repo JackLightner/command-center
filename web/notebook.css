@@ -130,10 +130,7 @@
 .nb-prose .nb-callout[data-callout="warning"] { background: rgba(214, 180, 70, .15); }
 .nb-callout-ic { flex: none; font-size: 1.2em; line-height: 1.35; user-select: none; }
 .nb-callout-body { flex: 1; min-width: 0; }
-.nb-prose figure.nb-fig { margin: 10px 0; }
-.nb-prose figure.nb-fig img { display: block; max-width: 100%; border-radius: 6px; }
 .nb-prose figure.nb-fig figcaption { font-size: 14px; color: var(--text-3); margin-top: 6px; }
-.nb-prose .ProseMirror-selectednode img, .nb-prose .ProseMirror-selectednode iframe { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nb-prose .nb-embed { margin: 10px 0; }
 .nb-prose .nb-embed iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; background: var(--surface); }
 .nb-prose .nb-embed > a { display: block; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 8px; text-decoration: none; color: var(--text-2); }
@@ -301,6 +298,38 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 .nb-ref-t small { font-size: 13.5px; color: var(--text-3); line-height: 1.45; }
 .nb-ref-t mark { background: var(--accent-soft); color: var(--text-2); border-radius: 3px; padding: 0 2px; }
 @media (prefers-reduced-motion: reduce) { .nb-ref-tog .ic { transition: none; } }
+
+/* ---- images and embeds: caption field under each, shown when there is one or you point at it ---- */
+.nb-prose figure.nb-fig, .nb-prose .nb-embed { position: relative; margin: 12px 0; border-radius: 8px; }
+.nb-prose figure.nb-fig img { display: block; max-width: 100%; height: auto; border-radius: 6px; margin: 0 auto 0 0; }
+.nb-prose figure.nb-fig.ProseMirror-selectednode, .nb-prose .nb-embed.ProseMirror-selectednode { background: none; outline: 2px solid var(--accent); outline-offset: 4px; }
+.nb-cap-in { display: block; width: 100%; margin-top: 6px; padding: 2px 0; background: transparent; border: 0; outline: none;
+  color: var(--text-3); font: inherit; font-size: 14px; }
+.nb-cap-in::placeholder { color: var(--text-3); opacity: .7; }
+.nb-cap-in:focus { color: var(--text-2); }
+.nb-nocap > .nb-cap-in { opacity: 0; transition: opacity .12s; }
+.nb-nocap:hover > .nb-cap-in, .nb-nocap.ProseMirror-selectednode > .nb-cap-in, .nb-nocap > .nb-cap-in:focus { opacity: 1; }
+.nb-broken { padding: 22px 16px; border: 1px dashed var(--line-2); border-radius: 8px; color: var(--text-3); font-size: 14px; text-align: center; }
+.nb-embed-frame iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; background: var(--surface); }
+.nb-prose a.nb-embed-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 8px;
+  text-decoration: none; color: var(--text-2); }
+.nb-prose a.nb-embed-card:hover { background: rgba(250, 246, 236, .04); }
+.nb-embed-card span { min-width: 0; display: flex; flex-direction: column; }
+.nb-embed-card b { color: var(--text); font-weight: 500; }
+.nb-embed-card small { font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-menu.nb-media { position: fixed; top: 0; left: 0; width: 340px; z-index: 64; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.nb-media h6 { padding: 2px 2px 0; }
+.nb-md-up { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+.nb-md-up:hover { filter: brightness(1.06); }
+.nb-md-l { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-3); }
+.nb-md-l .nb-mv-q { margin: 0; }
+.nb-media small { font-size: 12.5px; color: var(--text-3); line-height: 1.4; padding: 0 2px; }
+
+/* ---- table toolbar ---- */
+.nb-tb.nb-tt button span { font-size: 13px; }
+.nb-tb.nb-tt button[aria-pressed="true"] { color: var(--accent); }
+.nb-prose th, .nb-prose td { transition: background .1s; }
+.nb-prose .selectedCell { background: transparent; }
 
 @media (max-width: 820px) {
   .nb { grid-template-columns: 1fr; margin: 0 -16px; }

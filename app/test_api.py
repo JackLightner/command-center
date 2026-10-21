@@ -274,4 +274,24 @@ assert call("post", f"/api/notes/{p['id']}/trash").status_code == 200
 assert p["id"] in call("post", "/api/notes/empty-trash").json["deleted"]
 assert call("get", f"/api/notes/{p['id']}").status_code == 404
 assert "notebook" in call("get", "/api/bootstrap").json
+# files: multipart upload, served with its type, cached for good, refused when not an image or too big
+import base64  # noqa: E402
+import io  # noqa: E402
+png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+r = call("post", "/api/files", data={"file": (io.BytesIO(png), "dot.png")}, content_type="multipart/form-data")
+assert r.status_code == 201 and r.json["mime"] == "image/png"
+url = r.json["url"]
+g = call("get", url)
+assert g.status_code == 200 and g.data == png and g.mimetype == "image/png"
+assert "immutable" in g.headers["Cache-Control"] and g.headers["X-Content-Type-Options"] == "nosniff"
+assert call("get", "/api/files/" + "0" * 64 + ".png").status_code == 404
+assert call("get", "/api/files/..%2Fapi.db").status_code == 404
+assert call("get", "/api/notes").headers["Cache-Control"] == "no-store", "everything else is never cached"
+bad = call("post", "/api/files", data={"file": (io.BytesIO(b"<svg/>"), "x.svg")}, content_type="multipart/form-data")
+assert bad.status_code == 400 and "PNG" in bad.json["error"]
+assert call("post", "/api/files", data={}, content_type="multipart/form-data").status_code == 400
+big = call("post", "/api/files", data={"file": (io.BytesIO(bytes([0x89]) + b"PNG" + b"0" * (12 * 1024 ** 2)), "big.png")}, content_type="multipart/form-data")
+assert big.status_code == 413 and "10 MB" in big.json["error"]
+assert [f["url"] for f in call("get", "/api/files").json] == [url]
+assert call("post", "/api/files/prune").json == {"deleted": []}
 print("api tests passed")

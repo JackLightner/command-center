@@ -1,5 +1,6 @@
 """Run: python app/test_mcp.py  -- launches the server over stdio like Claude does (throwaway DB)."""
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -161,6 +162,13 @@ async def main():
             assert len(data(await s.call_tool("trash_note", {"note_id": nt["id"]}))["trashed"]) == 2
             assert data(await s.call_tool("restore_note", {"note_id": nt["id"]}))["subpages"][0]["id"] == lk["id"]
             assert data(await s.call_tool("delete_note_folder", {"folder_id": fo["id"]}))["notes_trashed"] == 2
+            img = os.path.join(tempfile.mkdtemp(), "dot.png")
+            with open(img, "wb") as fh:
+                fh.write(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="))
+            up = data(await s.call_tool("upload_file", {"path": img}))
+            assert up["url"].startswith("/api/files/") and up["original_name"] == "dot.png"
+            assert (await s.call_tool("upload_file", {"path": img + ".missing"})).isError
+            assert items(await s.call_tool("list_files", {}))[0]["name"] == up["name"]
 
             today = data(await s.call_tool("get_today", {}))
             assert [x["top3_rank"] for x in today["top3"]] == [1, 2]

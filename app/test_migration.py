@@ -221,7 +221,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 11
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 12
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -273,7 +273,7 @@ PRAGMA user_version = 10;
 conn.close()
 db.init_db()
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 12
     have = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}
 assert {"note_folders", "notes", "note_links", "notes_fts", "idx_notes_folder"} <= have
 assert db.get_task(1)["title"] == "keep me"
@@ -282,5 +282,21 @@ assert db.search_notes("world")[0]["id"] == n["id"]
 assert os.listdir(os.path.join(os.path.dirname(path10), "backups")), "the database is copied before it is upgraded"
 db.init_db()   # second run is a no-op
 print("v10 -> latest migration passed")
+
+# ---- a version-11 database (before uploaded files): notes are untouched, the files table appears.
+path11 = os.path.join(tempfile.mkdtemp(), "v11.db")
+db.DB_PATH = path11
+db.init_db()
+keep = db.add_note("Keep me", markdown="text")
+conn = sqlite3.connect(path11)
+conn.executescript("DROP TABLE files; PRAGMA user_version = 11;")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert c.execute("SELECT 1 FROM sqlite_master WHERE name='files'").fetchone()
+assert db.get_note(keep["id"])["title"] == "Keep me" and db.list_files() == []
+db.init_db()   # second run is a no-op
+print("v11 -> latest migration passed")
 
 print("migration test passed")

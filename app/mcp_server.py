@@ -611,6 +611,31 @@ def reorder_note_folders(ids: list[int], parent_id: int | None = None) -> list[d
 
 
 @mcp.tool()
+def upload_file(path: str) -> dict:
+    """Store an image from this computer (PNG, JPG, GIF or WebP, up to 10 MB) so a note can show it. Put the
+    returned url in a note as markdown: ![caption](url "caption")."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(db.UPLOAD_MAX + 1)
+    except OSError as e:
+        raise db.DashboardError(f"can't read {path}: {e.strerror}")
+    return db.save_upload(data, os.path.basename(path))
+
+
+@mcp.tool()
+def list_files() -> list[dict]:
+    """Stored images, newest first, with how many notes (Trash included) use each."""
+    return db.list_files()
+
+
+@mcp.tool()
+def prune_files(min_age_days: int = 7) -> dict:
+    """Delete stored images no note uses any more and older than min_age_days. Backup copies are kept.
+    Confirm with Jack first."""
+    return db.prune_files(min_age_days)
+
+
+@mcp.tool()
 def delete_note_folder(folder_id: int) -> dict:
     """Delete a folder and its sub-folders; their notes go to the Trash (not deleted). Confirm with Jack first."""
     return db.delete_note_folder(folder_id)

@@ -5,6 +5,7 @@ Both the Flask API and the MCP server call these functions, so business rules
 """
 import contextvars
 import csv
+import hashlib
 import io
 import json
 import os
@@ -20,7 +21,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -140,6 +141,7 @@ def init_db():
         _migrate_v8_to_v9(conn)
         _migrate_v9_to_v10(conn)
         _migrate_v10_to_v11(conn)
+        _migrate_v11_to_v12(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -286,6 +288,11 @@ def _migrate_v9_to_v10(conn):
 def _migrate_v10_to_v11(conn):
     """v11: the Notebook. Only adds note_folders / notes / note_links / notes_fts (from schema.sql);
     nothing existing is touched."""
+    conn.executescript(_read_schema())
+
+
+def _migrate_v11_to_v12(conn):
+    """v12: uploaded files (images in notes). Only adds the `files` table; nothing existing is touched."""
     conn.executescript(_read_schema())
 
 
@@ -3573,12 +3580,106 @@ def get_backlinks(note_id):
         return _note_backlinks(c, note_id)
 
 
+# ---------------------------------------------------------------------- files (images in notes)
+# Stored by content: data/uploads/<sha256>.<ext>, so the same picture pasted twice is kept once and a name never
+# changes meaning (the browser may cache it forever). The type comes from the file's own bytes, never its name;
+# SVG is refused (it can carry scripts).
+
+UPLOAD_MAX = 10 * 1024 ** 2
+FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
+MIME_OF = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+
+def uploads_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "uploads")
+
+
+def _sniff_image(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _file_out(d):
+    d["url"] = "/api/files/" + d["name"]
+    return d
+
+
+def save_upload(data, filename=None):
+    """Keep an image (PNG, JPG, GIF or WebP, up to 10 MB). Returns {id, name, url, mime, size, original_name}."""
+    if not data:
+        raise DashboardError("the file is empty")
+    if len(data) > UPLOAD_MAX:
+        raise DashboardError("images can be up to 10 MB")
+    ext = _sniff_image(data)
+    if not ext:
+        raise DashboardError("only PNG, JPG, GIF and WebP images can be added")
+    name = hashlib.sha256(data).hexdigest() + "." + ext
+    folder = uploads_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
+    if not os.path.exists(path):
+        tmp = f"{path}.tmp-{os.getpid()}"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    original = (_text(os.path.basename(filename or "")) or None)
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM files WHERE name=?", (name,)).fetchone():
+            cur = c.execute("INSERT INTO files (name, mime, size, original_name, created_at) VALUES (?,?,?,?,?)",
+                            (name, MIME_OF[ext], len(data), original and original[:200], _now()))
+            _log(c, "file_uploaded", "file", cur.lastrowid, original, size=len(data))
+        return _one(c.execute("SELECT * FROM files WHERE name=?", (name,)), _file_out)
+
+
+def file_path(name):
+    """(path, mime) of a stored file, or None. Only names this app made are ever served."""
+    if not FILE_NAME.match(name or ""):
+        return None
+    path = os.path.join(uploads_dir(), name)
+    return (path, MIME_OF[name.rsplit(".", 1)[1]]) if os.path.isfile(path) else None
+
+
+def list_files():
+    """Every stored file with `used`: how many notes (Trash included) show it."""
+    with tx() as c:
+        out = _rows(c.execute("SELECT * FROM files ORDER BY created_at DESC, id DESC"), _file_out)
+        for f in out:
+            f["used"] = c.execute("SELECT COUNT(*) FROM notes WHERE instr(doc, ?) > 0", (f["name"],)).fetchone()[0]
+        return out
+
+
+def prune_files(min_age_days=7):
+    """Delete stored files no note uses any more (Trash included) and that are older than min_age_days, so
+    an image you just removed (and might Undo) is safe. Copies in data/backups/uploads/ are kept."""
+    cutoff = (_nowdt() - timedelta(days=max(0, int(min_age_days)))).strftime("%Y-%m-%d %H:%M:%S")
+    removed = []
+    with tx() as c:
+        for r in c.execute("SELECT id, name FROM files WHERE created_at < ?", (cutoff,)).fetchall():
+            if c.execute("SELECT 1 FROM notes WHERE instr(doc, ?) > 0 LIMIT 1", (r["name"],)).fetchone():
+                continue
+            c.execute("DELETE FROM files WHERE id=?", (r["id"],))
+            path = os.path.join(uploads_dir(), r["name"])
+            if os.path.isfile(path):
+                os.remove(path)
+            removed.append(r["name"])
+        if removed:
+            _log(c, "files_pruned", "file", None, None, count=len(removed))
+    return {"deleted": removed}
+
+
 # ------------------------------------------------------------- export / backup
 
 EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "breakdown_tables",
                  "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
                  "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes",
-                 "note_folders", "notes", "note_links")
+                 "note_folders", "notes", "note_links", "files")
 
 
 def export_all():
@@ -3627,7 +3728,37 @@ def backup(dest_dir=None, kind="manual"):
     if not ok:
         raise DashboardError("backup copy failed its integrity check; nothing was replaced")
     os.replace(tmp, dest)       # atomic; if two processes race, both wrote a good copy of the same data
+    backup_uploads(dest_dir)
     return dest
+
+
+def backup_uploads(dest_dir=None):
+    """Mirror data/uploads/ into <backups>/uploads/. Files are named by their content, so a file already there is
+    the same file: only new ones are copied (and checked against their name), nothing is ever deleted from the
+    mirror. Returns how many were copied."""
+    src = uploads_dir()
+    if not os.path.isdir(src):
+        return 0
+    names = [n for n in os.listdir(src) if FILE_NAME.match(n)]
+    if not names:
+        return 0
+    dest = os.path.join(dest_dir or _backup_dir(), "uploads")
+    os.makedirs(dest, exist_ok=True)
+    copied = 0
+    for n in names:
+        target = os.path.join(dest, n)
+        if os.path.exists(target):
+            continue
+        tmp = f"{target}.tmp-{os.getpid()}"
+        shutil.copyfile(os.path.join(src, n), tmp)
+        with open(tmp, "rb") as f:
+            good = hashlib.sha256(f.read()).hexdigest() == n.split(".")[0]
+        if not good:                                    # a damaged source file: don't put it in the backup
+            os.remove(tmp)
+            continue
+        os.replace(tmp, target)
+        copied += 1
+    return copied
 
 
 def prune_backups(dest_dir=None):

@@ -279,4 +279,31 @@ assert "doc" not in db.get_bootstrap()["notebook"]["notes"][0], "the tree carrie
 ex = db.export_all()
 assert {"note_folders", "notes", "note_links"} <= set(ex) and len(ex["notes"]) == 2
 
+# ---- files: images are stored by their content, checked by their bytes, pruned only when unused and old
+import base64  # noqa: E402
+png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+gif = b"GIF89a" + bytes([1, 0, 1, 0, 0, 0, 0]) + b";"
+f1 = db.save_upload(png, "/".join(["C:", "Users", "me", "shot.png"]).replace("/", chr(92)))   # a Windows path
+assert f1["mime"] == "image/png" and f1["url"] == "/api/files/" + f1["name"] and f1["original_name"] == "shot.png"
+assert f1["name"].endswith(".png") and len(f1["name"]) == 64 + 4
+assert db.save_upload(png, "again.png")["id"] == f1["id"], "the same picture is kept once"
+assert db.save_upload(gif, "x.png")["mime"] == "image/gif", "the type comes from the bytes, not the name"
+for bad in (b"", b"<svg onload=alert(1)/>", b"%PDF-1.4", bytes([0x89]) + b"PNG" + b"x" * (db.UPLOAD_MAX)):
+    assert raises(db.save_upload, bad, "x.png"), bad[:12]
+assert db.file_path(f1["name"])[1] == "image/png"
+for bad in ("../notebook.db", f1["name"].upper(), "x.png", f1["name"][:-4] + ".svg"):
+    assert db.file_path(bad) is None, bad
+pic = db.add_note("With a picture", markdown="![A dot](" + f1["url"] + " \"Our dot\")")
+assert pic["doc"]["content"][0]["attrs"] == {"src": f1["url"], "alt": "A dot", "caption": "Our dot"}
+used = {f["name"]: f["used"] for f in db.list_files()}
+assert used[f1["name"]] == 1 and len(used) == 2
+assert db.prune_files()["deleted"] == [], "nothing is younger than a week... and the dot is in use"
+NOW[0] += timedelta(days=8)
+gone = db.prune_files()["deleted"]
+assert gone and f1["name"] not in gone and db.file_path(f1["name"]), "in use: kept"
+assert all(db.file_path(n) is None for n in gone), "unused and old: deleted from disk"
+db.trash_note(pic["id"])
+assert db.prune_files()["deleted"] == [], "a page in the Trash still holds its images"
+assert "files" in db.export_all()
+
 print("notebook test passed")
