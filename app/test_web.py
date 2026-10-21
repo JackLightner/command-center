@@ -51,6 +51,9 @@ for f in os.listdir(vend):
         src = open(os.path.join(vend, f), encoding="utf-8").read()
         for spec in re.findall(r"""(?:from|import)\s*\(?\s*["']([^"']+)["']""", src):
             assert spec.startswith("./") and os.path.exists(os.path.join(vend, spec[2:])), f + " imports " + spec + " (not saved locally)"
+for fn in ("searchIndex", "searchRender", "toastUndo", "toast", "route"):
+    assert ("function " + fn + "(") in html, "notebook.js hooks the mockup function " + fn + " (Ctrl K search, Undo, routing)"
+assert 'class="search"' in html and "spop" in html, "notebook.js adds notes to the mockup's Ctrl K search popup (.search / .spop)"
 for node in ("callout", "preformatted", "embed", "noteLink", "caption"):
     assert node in nbjs, "notebook.js must define the '" + node + "' node that app/notedoc.py writes"
 

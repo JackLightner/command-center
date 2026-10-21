@@ -33,7 +33,7 @@ const SAFE_HREF = /^(https?:\/\/[^\s/]|mailto:[^\s]|#notebook\/\d+$)/i;
 
 /* ================================================================ state */
 const T = { folders: [], notes: [], loaded: false };               // the tree (no bodies)
-const NB = { cur: null, editor: null, view: null, side: null, main: null, opening: 0, stale: false, newFolder: null };
+const NB = { cur: null, editor: null, view: null, side: null, main: null, opening: 0, stale: false, newFolder: null, renaming: null };
 const SV = { pending: {}, first: 0, timer: null, inflight: null, conflict: null, offline: false, error: null, retry: 3000 };
 
 /* ================================================================ helpers */
@@ -302,11 +302,16 @@ function mount() {
   nav.insertBefore(a, after ? after.nextSibling : null);
   NB.side.addEventListener('click', onSideClick);
   NB.side.addEventListener('keydown', onSideKey);
+  NB.side.addEventListener('contextmenu', onSideContext);
+  NB.side.addEventListener('dblclick', onSideDblClick);
+  td.attach(NB.side);
   NB.main.addEventListener('click', onMainClick);
   NB.main.addEventListener('input', onMainInput);
   NB.main.addEventListener('keydown', onMainKey);
   document.body.appendChild(tb.el);
   document.body.appendChild(slash.el);
+  [rm.el, mv.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
+  hookSearch();
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
 }
 
@@ -340,24 +345,46 @@ function kidsOfNote(id) { return T.notes.filter(n => n.parent_id === id); }
 function notesIn(fid) { return T.notes.filter(n => !n.parent_id && (n.folder_id || null) === fid); }
 function foldersIn(pid) { return T.folders.filter(f => (f.parent_id || null) === pid); }
 
-function noteRow(n, d, open) {
+function noteDescIds(id) {                                                 // sub-pages at any depth
+  const out = [], walk = p => kidsOfNote(p).forEach(k => { out.push(k.id); walk(k.id); });
+  walk(id); return out;
+}
+function folderTreeIds(id) { const out = [id], walk = p => foldersIn(p).forEach(f => { out.push(f.id); walk(f.id); }); walk(id); return out; }
+function folderPath(fid) {
+  const parts = []; let f = fid ? folderOf(fid) : null, guard = 0;
+  while (f && guard++ < 50) { parts.unshift(f.name); f = f.parent_id ? folderOf(f.parent_id) : null; }
+  return parts.join(' / ');
+}
+function notePath(n) {                                                    // "Growth / BFCM / Parent page"
+  const parts = []; let p = n.parent_id ? noteOf(n.parent_id) : null, guard = 0;
+  while (p && guard++ < 50) { parts.unshift(titleOf(p)); p = p.parent_id ? noteOf(p.parent_id) : null; }
+  const fp = folderPath(n.folder_id);
+  return [fp].concat(parts).filter(Boolean).join(' / ');
+}
+const isRenaming = (kind, id) => NB.renaming && NB.renaming.kind === kind && NB.renaming.id === id;
+const renameInput = (val, ph) => '<input class="nb-rename" data-rename value="' + esc(val) + '" placeholder="' + ph + '" aria-label="New name" spellcheck="false">';
+const moreBtn = (kind, id, label) => '<button class="nb-ra" data-more="' + kind + ':' + id + '" aria-haspopup="menu" title="Rename, move, delete…" aria-label="More actions for ' + esc(label) + '">' + use('dots') + '</button>';
+
+function noteRow(n, d, open, fav) {
   const kids = kidsOfNote(n.id), key = 'n' + n.id, isOpen = open.has(key);
-  const on = NB.cur && NB.cur.id === n.id;
+  const on = NB.cur && NB.cur.id === n.id, icon = '<span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span>';
   let h = '<div class="nb-row' + (on ? ' nb-on' : '') + '" role="treeitem" style="--d:' + d + '" data-note="' + n.id + '"' +
-    (kids.length ? ' aria-expanded="' + isOpen + '"' : '') + (on ? ' aria-current="page"' : '') + '>' +
-    '<button class="nb-tw' + (kids.length ? '' : ' nb-leaf') + '" data-toggle="' + key + '" tabindex="-1" aria-label="Show sub-pages">' + svg(I.chev) + '</button>' +
-    '<a class="nb-rl" href="#notebook/' + n.id + '"><span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span>' +
-    '<span class="nb-rt' + (n.title ? '' : ' nb-untitled') + '">' + esc(titleOf(n)) + '</span></a>' +
-    '<button class="nb-ra" data-new-sub="' + n.id + '" title="Add a page inside" aria-label="Add a page inside ' + esc(titleOf(n)) + '">' + svg(I.plus) + '</button></div>';
-  if (kids.length && isOpen) kids.forEach(k => { h += noteRow(k, d + 1, open); });
+    (kids.length && !fav ? ' aria-expanded="' + isOpen + '"' : '') + (on ? ' aria-current="page"' : '') + '>' +
+    '<button class="nb-tw' + (kids.length && !fav ? '' : ' nb-leaf') + '" data-toggle="' + key + '" tabindex="-1" aria-label="Show sub-pages">' + svg(I.chev) + '</button>' +
+    (!fav && isRenaming('note', n.id) ? '<span class="nb-rl">' + icon + renameInput(n.title || '', 'Untitled') + '</span>'
+      : '<a class="nb-rl" href="#notebook/' + n.id + '" draggable="false">' + icon + '<span class="nb-rt' + (n.title ? '' : ' nb-untitled') + '">' + esc(titleOf(n)) + '</span></a>') +
+    moreBtn('note', n.id, titleOf(n)) +
+    (fav ? '' : '<button class="nb-ra" data-new-sub="' + n.id + '" title="Add a page inside" aria-label="Add a page inside ' + esc(titleOf(n)) + '">' + svg(I.plus) + '</button>') + '</div>';
+  if (!fav && kids.length && isOpen) kids.forEach(k => { h += noteRow(k, d + 1, open); });
   return h;
 }
 function folderRow(f, d, open) {
-  const key = 'f' + f.id, isOpen = open.has(key);
+  const key = 'f' + f.id, isOpen = open.has(key), icon = '<span class="nb-ri">' + (f.icon ? esc(f.icon) : svg(I.folder)) + '</span>';
   let h = '<div class="nb-row" role="treeitem" style="--d:' + d + '" data-folder="' + f.id + '" aria-expanded="' + isOpen + '">' +
     '<button class="nb-tw" data-toggle="' + key + '" tabindex="-1" aria-label="Open folder">' + svg(I.chev) + '</button>' +
-    '<button class="nb-rl" data-toggle="' + key + '"><span class="nb-ri">' + (f.icon ? esc(f.icon) : svg(I.folder)) + '</span>' +
-    '<span class="nb-rt">' + esc(f.name) + '</span></button>' +
+    (isRenaming('folder', f.id) ? '<span class="nb-rl">' + icon + renameInput(f.name, 'Folder name') + '</span>'
+      : '<button class="nb-rl" data-toggle="' + key + '">' + icon + '<span class="nb-rt">' + esc(f.name) + '</span></button>') +
+    moreBtn('folder', f.id, f.name) +
     '<button class="nb-ra" data-new-in="' + f.id + '" title="Add a page to this folder" aria-label="Add a page to ' + esc(f.name) + '">' + svg(I.plus) + '</button></div>';
   if (isOpen) {
     const sub = foldersIn(f.id), notes = notesIn(f.id);
@@ -382,34 +409,58 @@ function drawSide() {
     let f = n && n.folder_id ? folderOf(n.folder_id) : null;
     while (f && guard++ < 100) { open.add('f' + f.id); f = f.parent_id ? folderOf(f.parent_id) : null; }
   }
+  const scroll = NB.side.scrollTop;
   let h = '';
   if (favs.length) {
-    h += '<h2>Favorites</h2><div role="tree" aria-label="Favorites">';
-    favs.forEach(n => { h += noteRow(n, 0, new Set()); });
+    h += '<h2>Favorites</h2><div class="nb-favs" role="tree" aria-label="Favorites">';
+    favs.forEach(n => { h += noteRow(n, 0, open, true); });
     h += '</div>';
   }
-  h += '<h2>Pages</h2><div role="tree" aria-label="Pages">';
+  h += '<h2 class="nb-droptop" title="Drop here to move to the top level">Pages</h2><div class="nb-tree" role="tree" aria-label="Pages">';
   foldersIn(null).forEach(f => { h += folderRow(f, 0, open); });
   notesIn(null).forEach(n => { h += noteRow(n, 0, open); });
   if (NB.newFolder === 0) h += newFolderRow(0);
   h += '</div><div class="nb-side-foot"><button data-new-page>' + svg(I.plus) + 'New page</button>' +
-    '<button data-new-folder>' + svg(I.folder) + 'New folder</button></div>';
+    '<button data-new-folder>' + svg(I.folder) + 'New folder</button>' +
+    '<button data-trash aria-haspopup="dialog">' + use('trash') + 'Trash</button></div>';
   NB.side.innerHTML = h;
+  NB.side.scrollTop = scroll;
   const inp = $('[data-newfolder]', NB.side); if (inp) inp.focus();
+  const rn = $('[data-rename]', NB.side); if (rn && document.activeElement !== rn) { rn.focus(); rn.select(); }
 }
 
 function onSideClick(e) {
   const t = e.target;
+  if (t.closest('[data-rename]')) return;
+  const more = t.closest('[data-more]');
+  if (more) { const [kind, id] = more.dataset.more.split(':'); rm.toggle(kind, +id, more); return; }
   const tog = t.closest('[data-toggle]');
   if (tog) { const k = tog.dataset.toggle, row = tog.closest('.nb-row'); setOpen(k, row.getAttribute('aria-expanded') !== 'true'); drawSide(); return; }
   const sub = t.closest('[data-new-sub]'); if (sub) { newPage({ parent_id: +sub.dataset.newSub }); return; }
   const inF = t.closest('[data-new-in]'); if (inF) { setOpen('f' + inF.dataset.newIn, true); newPage({ folder_id: +inF.dataset.newIn }); return; }
   if (t.closest('[data-new-page]')) { newPage({}); return; }
-  if (t.closest('[data-new-folder]')) { NB.newFolder = 0; drawSide(); }
+  if (t.closest('[data-new-folder]')) { NB.newFolder = 0; drawSide(); return; }
+  const tr = t.closest('[data-trash]'); if (tr) trash.toggle(tr);
+}
+function rowOf(node) {
+  const row = node && node.closest && node.closest('.nb-row');
+  if (!row) return null;
+  return row.dataset.note ? { kind: 'note', id: +row.dataset.note, row } : { kind: 'folder', id: +row.dataset.folder, row };
 }
 function onSideKey(e) {
+  const rn = e.target.closest('[data-rename]');
+  if (rn) {
+    if (e.key === 'Enter') { e.preventDefault(); finishRename(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finishRename(false); }
+    return;
+  }
   const inp = e.target.closest('[data-newfolder]');
-  if (!inp) return;
+  if (!inp) {
+    const r = rowOf(e.target); if (!r) return;
+    if (e.key === 'F2' && !r.row.closest('.nb-favs')) { e.preventDefault(); startRename(r.kind, r.id); }
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); rm.toggle(r.kind, r.id, r.row.querySelector('[data-more]')); }
+    return;
+  }
   if (e.key === 'Escape') { e.stopPropagation(); NB.newFolder = null; drawSide(); }
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -417,10 +468,54 @@ function onSideKey(e) {
     NB.newFolder = null;
     if (!name) { drawSide(); return; }
     call('POST', '/note-folders', { name, parent_id: parent }).then(f => {
-      T.folders.push(Object.assign({ note_count: 0 }, f)); setOpen('f' + f.id, true); drawSide();
+      T.folders.push(Object.assign({ note_count: 0 }, f)); setOpen('f' + f.id, true);
+      if (parent) setOpen('f' + parent, true);
+      drawSide();
     }, err => { say(err.message); drawSide(); });
   }
 }
+function onSideContext(e) {
+  const r = rowOf(e.target); if (!r || e.target.closest('input')) return;
+  e.preventDefault();
+  rm.toggle(r.kind, r.id, r.row.querySelector('[data-more]'), { x: e.clientX, y: e.clientY });
+}
+function onSideDblClick(e) {
+  const r = rowOf(e.target); if (!r || r.row.closest('.nb-favs') || e.target.closest('button.nb-ra, input')) return;
+  e.preventDefault(); startRename(r.kind, r.id);
+}
+
+/* ---- rename in place (F2, double-click, or the row menu) ---- */
+function startRename(kind, id) { rm.close(); NB.renaming = { kind, id }; drawSide(); }
+async function finishRename(save) {
+  const r = NB.renaming; if (!r) return;
+  const inp = $('[data-rename]', NB.side), val = inp ? inp.value.trim() : '';
+  NB.renaming = null;
+  if (!save) { drawSide(); return; }
+  if (r.kind === 'folder') {
+    const f = folderOf(r.id);
+    if (!val || !f || val === f.name) { drawSide(); return; }
+    f.name = val; drawSide(); if (NB.cur) redrawLabels();
+    try { Object.assign(f, await call('PATCH', '/note-folders/' + r.id, { name: val })); }
+    catch (e) { say(e.message); await loadTree(); drawSide(); }
+    return;
+  }
+  const n = noteOf(r.id);
+  if (!n || val === (n.title || '')) { drawSide(); return; }
+  if (NB.cur && NB.cur.id === r.id) {                                       // the open page: same path as typing in its title
+    NB.cur.title = val; n.title = val;
+    const t = $('.nb-title', NB.main); if (t) t.value = val;
+    queue({ title: true }); redrawLabels(); drawSide();
+    return;
+  }
+  n.title = val; drawSide();
+  try { syncMeta(await call('PATCH', '/notes/' + r.id, { title: val, base_version: n.version })); }
+  catch (e) { say(e.status === 409 ? 'That page changed elsewhere; try again.' : e.message); await loadTree(); drawSide(); }
+}
+document.addEventListener('focusout', e => {                               // clicking away from the box keeps the new name
+  if (e.target.matches && e.target.matches('[data-rename]') && NB.renaming) {
+    setTimeout(() => { if (NB.renaming && document.activeElement !== $('[data-rename]', NB.side)) finishRename(true); }, 0);
+  }
+});
 
 async function newPage(where) {
   if (!(await flush())) return;
@@ -611,6 +706,7 @@ function pageMenuHTML() {
   return '<h6>Style</h6><div class="nb-fonts" role="group" aria-label="Font">' + fonts + '</div>' + tg('small_text', 'Small text') + tg('full_width', 'Full width') +
     '<hr><button class="nb-opt" role="menuitem" data-act="copy-md">' + use('copy') + 'Copy as Markdown</button>' +
     '<button class="nb-opt" role="menuitem" data-act="duplicate">' + svg(I.page) + 'Duplicate</button>' +
+    '<button class="nb-opt" role="menuitem" data-act="move">' + svg('M5 12h14M13 6l6 6-6 6') + 'Move to…</button>' +
     '<button class="nb-opt" role="menuitem" data-act="trash">' + use('trash') + 'Move to Trash</button>';
 }
 function iconMenuHTML() {
@@ -653,21 +749,8 @@ async function pageAction(a) {
     try { const d = await call('POST', '/notes/' + n.id + '/duplicate'); syncMeta(d); location.hash = '#notebook/' + d.id; }
     catch (e) { say(e.message); }
   }
-  if (a === 'trash') {
-    if (!(await flush())) return;
-    try {
-      const r = await call('POST', '/notes/' + n.id + '/trash');
-      T.notes = T.notes.filter(x => r.trashed.indexOf(x.id) < 0);
-      const next = n.parent_id ? n.parent_id : 0;
-      closeNote(); remember('nb.last', next ? String(next) : '');
-      location.hash = next ? '#notebook/' + next : '#notebook';
-      if (typeof toastUndo === 'function') {
-        toastUndo('Moved “' + esc(titleOf(n)) + '” to Trash', () => {
-          call('POST', '/notes/' + n.id + '/restore').then(async () => { await loadTree(); location.hash = '#notebook/' + n.id; drawSide(); }, e => say(e.message));
-        });
-      } else say('Moved to Trash');
-    } catch (e) { say(e.message); }
-  }
+  if (a === 'trash') trashNote(n.id);
+  if (a === 'move') mv.open({ kind: 'note', id: n.id }, $('[data-pmenu]', NB.main));
 }
 
 /* ================================================================ saving */
@@ -772,7 +855,7 @@ window.addEventListener('beforeunload', e => {
 
 /* ================================================================ changes made elsewhere (Claude) */
 async function refresh() {
-  if (!active() || document.querySelector('[data-newfolder]')) return;
+  if (!active() || document.querySelector('[data-newfolder]') || NB.renaming || td.busy() || rm.isOpen()) return;
   await loadTree();
   drawSide();
   if (NB.cur) {
@@ -1307,9 +1390,432 @@ const bh = (() => {
   return { attach, onMove, hide: () => { closeMenu(false); handle.hidden = true; target = null; }, typing: hide, openMenuFor };
 })();
 
+/* ================================================================ moving pages and folders */
+/* put a floating panel next to an anchor (a rect or a point), inside the window */
+function placeFixed(node, r) {
+  node.style.left = '0px'; node.style.top = '0px';
+  const w = node.offsetWidth, h = node.offsetHeight;
+  let left = r.left, top = r.bottom + 4;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px';
+}
+async function afterMove(openKeys) {
+  (openKeys || []).forEach(k => setOpen(k, true));
+  await loadTree();
+  if (NB.cur) {
+    const m = noteOf(NB.cur.id);
+    if (m) { NB.cur.folder_id = m.folder_id; NB.cur.parent_id = m.parent_id; redrawLabels(); }
+  }
+  drawSide();
+}
+/* a note goes into a folder (folder_id), under a page (parent_id), or to the top level (both null);
+   position = its place among its new siblings, null = last */
+async function moveNoteTo(id, folder_id, parent_id, position) {
+  try {
+    await call('POST', '/notes/' + id + '/move', { folder_id, parent_id, position: position == null ? null : position });
+    await afterMove([parent_id ? 'n' + parent_id : folder_id ? 'f' + folder_id : null].filter(Boolean));
+  } catch (e) { say(e.message); await afterMove(); }
+}
+async function moveFolderTo(id, parent_id, position) {
+  try {
+    await call('POST', '/note-folders/' + id + '/move', { parent_id, position: position == null ? null : position });
+    await afterMove(parent_id ? ['f' + parent_id] : []);
+  } catch (e) { say(e.message); await afterMove(); }
+}
+
+/* ---- the row menu ("…" on a row, right-click, Shift+F10) ---- */
+const rm = (() => {
+  const root = el('<div class="nb-menu nb-rmenu" role="menu" hidden></div>');
+  let it = null, confirm = false, anchorBtn = null;
+  const item = (act, label, icon, cls) => '<button class="nb-opt' + (cls ? ' ' + cls : '') + '" role="menuitem" data-r="' + act + '">' + (icon || '') + '<span>' + label + '</span></button>';
+  function html() {
+    if (it.kind === 'folder') {
+      const f = folderOf(it.id); if (!f) return '';
+      if (confirm) {
+        const ids = new Set(folderTreeIds(f.id)), n = T.notes.filter(x => ids.has(x.folder_id)).length, subs = ids.size - 1;
+        return '<div class="nb-confirm"><b>Delete “' + esc(f.name) + '”?</b><p>' +
+          (n ? (n === 1 ? '1 page moves' : n + ' pages move') + ' to the Trash, where you can restore ' + (n === 1 ? 'it' : 'them') + '. ' : '') +
+          (subs ? (subs === 1 ? '1 folder inside is' : subs + ' folders inside are') + ' deleted too.' : (n ? '' : 'The folder is empty.')) + '</p>' +
+          '<div class="nb-confirm-b"><button class="nb-danger" data-r="delete-yes">Delete folder</button><button data-r="cancel">Cancel</button></div></div>';
+      }
+      return item('rename', 'Rename', svg('M4 20h4L19 9l-4-4L4 16zM14 6l4 4'), '') + item('newpage', 'New page here', svg(I.plus)) +
+        item('newfolder', 'New folder inside', svg(I.folder)) + item('move', 'Move to…', svg('M5 12h14M13 6l6 6-6 6')) + '<hr>' +
+        item('delete', 'Delete folder', use('trash'), 'nb-danger');
+    }
+    const n = noteOf(it.id); if (!n) return '';
+    return item('rename', 'Rename', svg('M4 20h4L19 9l-4-4L4 16zM14 6l4 4')) +
+      item('fav', n.favorite ? 'Remove from Favorites' : 'Add to Favorites', svg(I.star)) +
+      item('newsub', 'Add a page inside', svg(I.plus)) + item('dup', 'Duplicate', use('copy')) +
+      item('move', 'Move to…', svg('M5 12h14M13 6l6 6-6 6')) + '<hr>' + item('trash', 'Move to Trash', use('trash'), 'nb-danger');
+  }
+  function open(kind, id, anchor, point) {
+    close(false);
+    it = { kind, id }; confirm = false; anchorBtn = anchor || null;
+    root.innerHTML = html(); root.hidden = false;
+    const r = point ? { left: point.x, right: point.x, top: point.y, bottom: point.y } : anchor.getBoundingClientRect();
+    placeFixed(root, r);
+    if (anchor) anchor.setAttribute('aria-expanded', 'true');
+    const f = root.querySelector('button'); if (f) f.focus();
+  }
+  function close(refocus) {
+    if (root.hidden) return;
+    root.hidden = true;
+    if (anchorBtn) { anchorBtn.setAttribute('aria-expanded', 'false'); if (refocus && anchorBtn.isConnected) anchorBtn.focus(); }
+  }
+  async function act(a) {
+    if (root.hidden || !it) return;
+    const target = it;
+    if (a === 'delete') { confirm = true; root.innerHTML = html(); root.querySelector('[data-r="cancel"]').focus(); return; }
+    if (a === 'cancel') { confirm = false; root.innerHTML = html(); root.querySelector('button').focus(); return; }
+    const anchor = anchorBtn;
+    close(false);
+    if (a === 'rename') return startRename(target.kind, target.id);
+    if (a === 'move') return mv.open(target, anchor);
+    if (target.kind === 'folder') {
+      if (a === 'newpage') { setOpen('f' + target.id, true); return newPage({ folder_id: target.id }); }
+      if (a === 'newfolder') { setOpen('f' + target.id, true); NB.newFolder = target.id; return drawSide(); }
+      if (a === 'delete-yes') {
+        const f = folderOf(target.id), ids = new Set(folderTreeIds(target.id));
+        const openGone = NB.cur && ids.has(NB.cur.folder_id);
+        if (openGone && !(await flush())) return;
+        try {
+          const r = await call('DELETE', '/note-folders/' + target.id);
+          say('Deleted “' + (f ? f.name : 'folder') + '”.' + (r.notes_trashed ? ' ' + r.notes_trashed + (r.notes_trashed === 1 ? ' page is' : ' pages are') + ' in the Trash.' : ''));
+          if (openGone) { closeNote(); remember('nb.last', ''); location.hash = '#notebook'; }
+          await afterMove();
+        } catch (e) { say(e.message); }
+      }
+      return;
+    }
+    if (a === 'fav') {
+      const n = noteOf(target.id); if (!n) return;
+      if (NB.cur && NB.cur.id === n.id) return setFlag('favorite', !NB.cur.favorite);
+      try { syncMeta(await call('PATCH', '/notes/' + n.id, { favorite: !n.favorite })); drawSide(); } catch (e) { say(e.message); }
+      return;
+    }
+    if (a === 'newsub') return newPage({ parent_id: target.id });
+    if (a === 'dup') {
+      if (!(await flush())) return;
+      try { const d = await call('POST', '/notes/' + target.id + '/duplicate'); await loadTree(); location.hash = '#notebook/' + d.id; drawSide(); }
+      catch (e) { say(e.message); }
+      return;
+    }
+    if (a === 'trash') return trashNote(target.id);
+  }
+  root.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) act(b.dataset.r); });
+  root.addEventListener('keydown', e => {
+    const items = [...root.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]; if (n) n.focus(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+  });
+  document.addEventListener('mousedown', e => { if (!root.hidden && !root.contains(e.target) && !e.target.closest('[data-more]')) close(false); });
+  return {
+    el: root, close, isOpen: () => !root.hidden,
+    toggle(kind, id, anchor, point) { if (!root.hidden && it && it.kind === kind && it.id === id && !point) close(true); else open(kind, id, anchor, point); }
+  };
+})();
+
+/* trash a page from anywhere (row menu, page menu); Undo restores it */
+async function trashNote(id) {
+  const n = noteOf(id); if (!n) return;
+  const isOpen = NB.cur && (NB.cur.id === id || noteDescIds(id).indexOf(NB.cur.id) >= 0);
+  if (isOpen && !(await flush())) return;
+  try {
+    const r = await call('POST', '/notes/' + id + '/trash');
+    T.notes = T.notes.filter(x => r.trashed.indexOf(x.id) < 0);
+    if (isOpen) {
+      const next = n.parent_id || 0;
+      closeNote(); remember('nb.last', next ? String(next) : '');
+      location.hash = next ? '#notebook/' + next : '#notebook';
+    }
+    drawSide();
+    if (typeof toastUndo === 'function') {
+      toastUndo('Moved “' + esc(titleOf(n)) + '” to Trash', () => {
+        call('POST', '/notes/' + id + '/restore').then(async () => { await loadTree(); drawSide(); if (isOpen) location.hash = '#notebook/' + id; }, e => say(e.message));
+      });
+    } else say('Moved to Trash');
+  } catch (e) { say(e.message); }
+}
+
+/* ---- Move to…: a searchable list of destinations ---- */
+const mv = (() => {
+  const root = el('<div class="nb-menu nb-move" role="dialog" aria-label="Move to" hidden>' +
+    '<input class="nb-mv-q" placeholder="Move to a folder or page…" aria-label="Find a destination" spellcheck="false">' +
+    '<div class="nb-mv-list" role="listbox" aria-label="Destinations"></div></div>');
+  const q = $('.nb-mv-q', root), list = $('.nb-mv-list', root);
+  let src = null, items = [], idx = 0, anchor = null;
+  function destinations() {
+    const out = [{ kind: 'top', label: 'Top level', sub: 'Not in a folder', icon: svg('M3 11l9-8 9 8M5 10v10h14V10') }];
+    const badF = src.kind === 'folder' ? new Set(folderTreeIds(src.id)) : new Set();
+    const badN = src.kind === 'note' ? new Set([src.id].concat(noteDescIds(src.id))) : new Set();
+    const walk = (pid, depth) => foldersIn(pid).forEach(f => {
+      if (badF.has(f.id)) return;
+      out.push({ kind: 'folder', id: f.id, label: f.name, sub: folderPath(f.parent_id), depth, icon: f.icon ? esc(f.icon) : svg(I.folder) });
+      walk(f.id, depth + 1);
+    });
+    walk(null, 0);
+    if (src.kind === 'note') {
+      T.notes.forEach(n => { if (!badN.has(n.id)) out.push({ kind: 'note', id: n.id, label: titleOf(n), sub: notePath(n) || 'Top level', icon: n.icon ? esc(n.icon) : svg(I.page), page: true }); });
+    }
+    return out;
+  }
+  function isHere(d) {
+    if (src.kind === 'folder') { const f = folderOf(src.id); return d.kind === 'top' ? !f.parent_id : d.kind === 'folder' && f.parent_id === d.id; }
+    const n = noteOf(src.id);
+    if (d.kind === 'note') return n.parent_id === d.id;
+    if (n.parent_id) return false;
+    return d.kind === 'top' ? !n.folder_id : n.folder_id === d.id;
+  }
+  function draw() {
+    const term = q.value.trim().toLowerCase();
+    items = destinations().filter(d => !term || (d.label + ' ' + d.sub).toLowerCase().indexOf(term) >= 0);
+    idx = Math.min(idx, Math.max(0, items.length - 1));
+    let h = '', group = null;
+    items.forEach((d, i) => {
+      const g = d.page ? 'Inside a page' : 'Folders';
+      if (g !== group && !term) { group = g; h += '<h6>' + g + '</h6>'; }
+      h += '<button class="nb-opt nb-mv-i" role="option" data-i="' + i + '" aria-selected="' + (i === idx) + '" tabindex="-1"' +
+        (!term && !d.page && d.depth ? ' style="padding-left:' + (8 + d.depth * 14) + 'px"' : '') + '>' +
+        '<span class="nb-ri">' + d.icon + '</span><span class="nb-mv-t"><b>' + esc(d.label) + '</b>' +
+        (term || d.page ? '<small>' + esc(d.sub) + '</small>' : '') + '</span>' + (isHere(d) ? '<kbd>Here now</kbd>' : '') + '</button>';
+    });
+    list.innerHTML = h || '<div class="nb-sl-none">Nothing matches</div>';
+    const cur = list.querySelector('[aria-selected="true"]'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  }
+  function pick(i) {
+    const d = items[i]; if (!d) return;
+    const s = src; close();
+    if (isHere(d)) return;
+    if (s.kind === 'folder') moveFolderTo(s.id, d.kind === 'folder' ? d.id : null);
+    else if (d.kind === 'note') moveNoteTo(s.id, null, d.id);
+    else moveNoteTo(s.id, d.kind === 'folder' ? d.id : null, null);
+  }
+  function close() { root.hidden = true; if (anchor && anchor.isConnected) anchor.focus(); anchor = null; }
+  q.addEventListener('input', () => { idx = 0; draw(); });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; draw(); } }
+    if (e.key === 'Enter') { e.preventDefault(); pick(idx); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  list.addEventListener('mousedown', e => e.preventDefault());
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  document.addEventListener('mousedown', e => { if (!root.hidden && !root.contains(e.target)) close(); });
+  return {
+    el: root,
+    open(s, anchorEl) {
+      src = s; anchor = anchorEl || null; idx = 0; q.value = '';
+      draw(); root.hidden = false;
+      const r = (anchorEl && anchorEl.isConnected ? anchorEl : NB.side).getBoundingClientRect();
+      placeFixed(root, anchorEl && anchorEl.isConnected ? r : { left: r.left + 12, right: r.left + 12, top: r.top + 40, bottom: r.top + 40 });
+      q.focus();
+    }
+  };
+})();
+
+/* ---- dragging rows in the Pages tree ----
+   A page dropped on a folder goes into it; on a page, becomes its sub-page (middle of the row) or lands just
+   above / below it (top or bottom edge). A folder goes into another folder or above / below one. Dropping on the
+   "Pages" heading moves it to the top level. Keyboard users have Move to… in the row menu. */
+const td = (() => {
+  const line = el('<div class="nb-tdrop" hidden></div>');
+  let src = null, start = null, moved = false, drop = null, suppress = false, overRow = null;
+  function clear() {
+    line.hidden = true;
+    if (overRow) { overRow.classList.remove('nb-dropinto'); overRow = null; }
+    const top = $('.nb-droptop', NB.side); if (top) top.classList.remove('nb-dropinto');
+  }
+  function allowed(t) {                                                        // can src land on/near target t?
+    if (src.kind === 'folder') {
+      if (t.kind !== 'folder') return false;
+      return folderTreeIds(src.id).indexOf(t.id) < 0;
+    }
+    if (t.kind === 'note') return t.id !== src.id && noteDescIds(src.id).indexOf(t.id) < 0;
+    return true;
+  }
+  function hit(x, y) {
+    const node = document.elementFromPoint(x, y);
+    if (!node || !NB.side.contains(node)) return null;
+    if (node.closest('.nb-droptop')) return { zone: 'top' };
+    const r = rowOf(node);
+    if (!r || !r.row.closest('.nb-tree') || !allowed(r)) return null;
+    const rect = r.row.getBoundingClientRect(), rel = (y - rect.top) / rect.height;
+    const expanded = r.row.getAttribute('aria-expanded') === 'true';
+    let zone = 'into';
+    if (src.kind === 'note' && r.kind === 'note') zone = rel < .28 ? 'before' : rel > .72 && !expanded ? 'after' : 'into';
+    if (src.kind === 'folder') zone = rel < .28 ? 'before' : rel > .72 && !expanded ? 'after' : 'into';
+    return { zone, t: r, rect };
+  }
+  function show(h) {
+    clear(); drop = h;
+    if (!h) return;
+    if (h.zone === 'top') { $('.nb-droptop', NB.side).classList.add('nb-dropinto'); return; }
+    if (h.zone === 'into') { overRow = h.t.row; overRow.classList.add('nb-dropinto'); return; }
+    const d = +getComputedStyle(h.t.row).getPropertyValue('--d') || 0;
+    Object.assign(line.style, { top: Math.round((h.zone === 'before' ? h.rect.top : h.rect.bottom) - 1) + 'px',
+      left: Math.round(h.rect.left + 24 + d * 14) + 'px', width: Math.round(h.rect.width - 28 - d * 14) + 'px' });
+    line.hidden = false;
+  }
+  function commit() {
+    const h = drop, s = src; if (!h) return;
+    if (h.zone === 'top') return s.kind === 'note' ? moveNoteTo(s.id, null, null) : moveFolderTo(s.id, null);
+    const t = h.t;
+    if (h.zone === 'into') {
+      if (s.kind === 'folder') return moveFolderTo(s.id, t.id);
+      return t.kind === 'folder' ? moveNoteTo(s.id, t.id, null) : moveNoteTo(s.id, null, t.id);
+    }
+    if (s.kind === 'folder') {
+      const g = folderOf(t.id), sibs = foldersIn(g.parent_id || null).filter(f => f.id !== s.id);
+      return moveFolderTo(s.id, g.parent_id || null, sibs.indexOf(g) + (h.zone === 'after' ? 1 : 0));
+    }
+    const n = noteOf(t.id), sibs = (n.parent_id ? kidsOfNote(n.parent_id) : notesIn(n.folder_id || null)).filter(x => x.id !== s.id);
+    return moveNoteTo(s.id, n.parent_id ? null : (n.folder_id || null), n.parent_id || null, sibs.indexOf(n) + (h.zone === 'after' ? 1 : 0));
+  }
+  function end(ok) {
+    const was = moved;
+    if (was) { document.body.classList.remove('nb-grabbing'); if (src && src.row.isConnected) src.row.classList.remove('nb-dragsrc'); }
+    if (was && ok) commit();
+    clear(); src = null; moved = false; drop = null;
+    if (was) { suppress = true; setTimeout(() => { suppress = false; }, 0); }   // only the click that ends this drag
+  }
+  return {
+    line,
+    attach(side) {
+      side.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || NB.renaming) return;
+        const r = rowOf(e.target);
+        if (!r || !r.row.closest('.nb-tree') || e.target.closest('button.nb-ra, button.nb-tw, input')) return;
+        src = r; start = { x: e.clientX, y: e.clientY }; moved = false;
+      });
+      side.addEventListener('click', e => { if (suppress) { suppress = false; e.preventDefault(); e.stopPropagation(); } }, true);
+      document.addEventListener('pointermove', e => {
+        if (!src) return;
+        if (!moved) {
+          if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
+          moved = true; rm.close(); document.body.classList.add('nb-grabbing'); src.row.classList.add('nb-dragsrc');
+        }
+        show(hit(e.clientX, e.clientY));
+        const sr = NB.side.getBoundingClientRect();
+        if (e.clientY < sr.top + 30) NB.side.scrollTop -= 10; else if (e.clientY > sr.bottom - 30) NB.side.scrollTop += 10;
+      });
+      document.addEventListener('pointerup', () => { if (src) end(true); });
+      document.addEventListener('pointercancel', () => { if (src) end(false); });
+      window.addEventListener('keydown', e => { if (src && moved && e.key === 'Escape') { e.preventDefault(); end(false); } }, true);
+    },
+    busy: () => !!src && moved
+  };
+})();
+
+/* ---- the Trash: restore, delete forever, empty ---- */
+const trash = (() => {
+  const root = el('<div class="nb-menu nb-trash" role="dialog" aria-label="Trash" hidden>' +
+    '<div class="nb-tr-h"><b>Trash</b><small>Restore a page, or delete it for good.</small></div>' +
+    '<input class="nb-mv-q" placeholder="Search the Trash" aria-label="Search the Trash" spellcheck="false">' +
+    '<div class="nb-tr-list"></div><div class="nb-tr-foot"></div></div>');
+  const q = $('input', root), list = $('.nb-tr-list', root), foot = $('.nb-tr-foot', root);
+  let items = [], ask = null, anchor = null, loading = false;
+  function roots() { const ids = new Set(items.map(n => n.id)); return items.filter(n => !ids.has(n.parent_id)); }
+  function subCount(id) { let c = 0; const walk = p => items.forEach(n => { if (n.parent_id === p) { c++; walk(n.id); } }); walk(id); return c; }
+  function draw() {
+    const term = q.value.trim().toLowerCase();
+    const rs = roots().filter(n => !term || (titleOf(n) + ' ' + (n.preview || '')).toLowerCase().indexOf(term) >= 0);
+    list.innerHTML = loading && !items.length ? '<div class="nb-sl-none">Loading…</div>' : !rs.length ? '<div class="nb-sl-none">' + (term ? 'Nothing matches' : 'The Trash is empty') + '</div>' :
+      rs.map(n => {
+        const subs = subCount(n.id), where = folderPath(n.folder_id);
+        if (ask === n.id) {
+          return '<div class="nb-tr-row nb-confirm"><span>Delete “' + esc(titleOf(n)) + '”' + (subs ? ' and ' + subs + (subs === 1 ? ' sub-page' : ' sub-pages') : '') +
+            ' forever? This can’t be undone.</span><div class="nb-confirm-b"><button class="nb-danger" data-kill-yes="' + n.id + '">Delete forever</button>' +
+            '<button data-kill-no>Cancel</button></div></div>';
+        }
+        return '<div class="nb-tr-row"><span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span><span class="nb-mv-t"><b>' + esc(titleOf(n)) + '</b>' +
+          '<small>' + esc([where || 'Top level', 'deleted ' + ago(n.trashed_at), subs ? '+' + subs + (subs === 1 ? ' sub-page' : ' sub-pages') : ''].filter(Boolean).join(' · ')) + '</small></span>' +
+          '<button class="nb-ib" data-restore="' + n.id + '" title="Restore" aria-label="Restore ' + esc(titleOf(n)) + '">' + svg('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5') + '</button>' +
+          '<button class="nb-ib" data-kill="' + n.id + '" title="Delete forever" aria-label="Delete ' + esc(titleOf(n)) + ' forever">' + use('trash') + '</button></div>';
+      }).join('');
+    foot.innerHTML = ask === 'all'
+      ? '<div class="nb-confirm"><span>Delete ' + (items.length === 1 ? 'the page' : 'all ' + items.length + ' pages') + ' in the Trash forever? This can’t be undone.</span>' +
+        '<div class="nb-confirm-b"><button class="nb-danger" data-empty-yes>Empty Trash</button><button data-kill-no>Cancel</button></div></div>'
+      : '<button class="nb-tr-empty" data-empty' + (items.length ? '' : ' disabled') + '>Empty Trash</button>';
+  }
+  function place() {                                                       // above or below the button, whichever has room
+    if (root.hidden || !anchor || !anchor.isConnected) return;
+    const r = anchor.getBoundingClientRect(), up = r.top - 70, down = window.innerHeight - r.bottom - 10;
+    root.style.maxHeight = Math.round(Math.min(480, Math.max(up, down))) + 'px';
+    placeFixed(root, r);                                                    // below if it fits, otherwise above
+  }
+  async function load() {
+    loading = true; draw();
+    try { items = await call('GET', '/notes?trashed=1'); } catch (e) { say(e.message); }
+    loading = false; draw();
+  }
+  async function run(fn, msg) {
+    try { await fn(); if (msg) say(msg); } catch (e) { say(e.message); }
+    ask = null; await Promise.all([load(), loadTree()]); drawSide();
+    if (hashId() === 0 && !NB.cur && T.notes.length) onRoute();             // a restore into an empty notebook opens it
+  }
+  root.addEventListener('click', e => {
+    const t = e.target;
+    const rs = t.closest('[data-restore]');
+    if (rs) { const n = items.find(x => x.id === +rs.dataset.restore); return run(() => call('POST', '/notes/' + rs.dataset.restore + '/restore'), 'Restored “' + titleOf(n) + '”'); }
+    const k = t.closest('[data-kill]'); if (k) { ask = +k.dataset.kill; draw(); const b = $('[data-kill-yes]', root); if (b) b.focus(); return; }
+    const ky = t.closest('[data-kill-yes]'); if (ky) return run(() => call('DELETE', '/notes/' + ky.dataset.killYes), 'Deleted forever');
+    if (t.closest('[data-kill-no]')) { ask = null; draw(); q.focus(); return; }
+    if (t.closest('[data-empty]')) { ask = 'all'; draw(); const b = $('[data-empty-yes]', root); if (b) b.focus(); return; }
+    if (t.closest('[data-empty-yes]')) return run(() => call('POST', '/notes/empty-trash'), 'The Trash is empty');
+  });
+  q.addEventListener('input', draw);
+  root.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (ask) { ask = null; draw(); q.focus(); } else close(); } });
+  document.addEventListener('mousedown', e => { if (!root.hidden && !root.contains(e.target) && !e.target.closest('[data-trash]')) close(); });
+  function close() { if (root.hidden) return; root.hidden = true; ask = null; if (anchor && anchor.isConnected) anchor.focus(); }
+  return {
+    el: root,
+    toggle(btn) {
+      if (!root.hidden) return close();
+      anchor = btn; q.value = ''; ask = null; root.hidden = false;
+      load().then(place); place(); q.focus();
+    }
+  };
+})();
+
+/* ================================================================ notes in the app's Ctrl K search */
+function hookSearch() {
+  if (typeof searchIndex !== 'function' || typeof searchRender !== 'function' || window.searchIndex.nbHooked) return;
+  const baseIndex = window.searchIndex, baseRender = window.searchRender;
+  const snippet = s => esc(s || '').replace(/«/g, '<mark>').replace(/»/g, '</mark>').replace(/\n/g, ' ');
+  window.searchIndex = function () {
+    const idx = baseIndex.apply(this, arguments);
+    idx.push(['Notebook', '#notebook', 'Page']);
+    T.notes.forEach(n => idx.push([titleOf(n), '#notebook/' + n.id, 'Note', notePath(n) || 'Notebook']));
+    return idx;
+  };
+  window.searchIndex.nbHooked = true;
+  let timer = 0, seq = 0;
+  window.searchRender = function (box, q) {
+    baseRender.apply(this, arguments);
+    clearTimeout(timer);
+    const term = (q || '').trim(), my = ++seq;
+    if (term.length < 2) return;
+    timer = setTimeout(async () => {                                        // words inside notes come from the server's search
+      let hits;
+      try { hits = await call('GET', '/notes/search?limit=8&q=' + encodeURIComponent(term)); } catch (e) { return; }
+      const input = box.querySelector('input'), pop = box.querySelector('.spop');
+      if (my !== seq || !input || input.value.trim() !== term || !pop || pop.hidden) return;
+      const have = new Set([...pop.querySelectorAll('[data-go]')].map(b => b.dataset.go));
+      const fresh = hits.filter(h => !have.has('#notebook/' + h.id));
+      if (!fresh.length) return;
+      const none = pop.querySelector('.none'); if (none) none.remove();
+      pop.insertAdjacentHTML('beforeend', '<div class="sg">In notes</div>' + fresh.map(h =>
+        '<button class="nb-sres" role="option" data-go="#notebook/' + h.id + '" aria-selected="false"><span>' + (h.icon ? esc(h.icon) + ' ' : '') + esc(titleOf(h)) +
+        '</span><small class="nb-snip">' + snippet(h.snippet) + '</small></button>').join(''));
+      if (!pop.querySelector('[aria-selected="true"]')) { const f = pop.querySelector('button'); if (f) f.setAttribute('aria-selected', 'true'); }
+    }, 160);
+  };
+}
+
 /* ================================================================ start */
 mount();
 window.addEventListener('hashchange', onRoute);
 document.addEventListener('click', e => { if (NB.main && e.target.isConnected && !NB.main.contains(e.target)) closeMenus(); });   // a redrawn menu's old button is detached: not an outside click
 if (hashId() !== null) onRoute();
+else loadTree();                                                             // so Ctrl K can find notes from any page
 window.__notebook = { state: NB, tree: T, save: SV, flush };                 // handy in the console and for tests

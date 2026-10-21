@@ -158,7 +158,9 @@ def doc_to_text(doc):
         t = n.get("type")
         a = n.get("attrs") or {}
         if t == "tableRow":
-            lines.append(" | ".join(_inline_text(c).strip() for c in n.get("content") or ()))
+            cells = [_inline_text(c).strip() for c in n.get("content") or ()]
+            if any(cells):                                # an empty row adds nothing to search
+                lines.append(" | ".join(cells))
             return
         if t in ("image", "embed"):
             cap = a.get("caption") or a.get("alt")

@@ -163,7 +163,21 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   820px) targets the innermost list item, else the top-level block (`blockFromPos`); drag moves a block among its own
   siblings (pointer events, `.nb-drop` line), click opens Turn into / Duplicate / Move up / Move down / Delete, and
   + adds a block below and types "/". `blockOps` does the work; shortcuts: Ctrl+D duplicate, Ctrl+Shift+Up/Down move,
-  Ctrl+/ block menu. Not built yet: rename/move in the tree, Trash view, search in Ctrl K, `[[` links, uploads.
+  Ctrl+/ block menu.
+  Tree (Phase 4): each row has "…" (also right-click, Shift+F10): pages get Rename, Favorites, Add a page inside,
+  Duplicate, Move to…, Move to Trash; folders get Rename, New page here, New folder inside, Move to…, Delete folder
+  (inline confirm; its pages go to the Trash). Rename is in place (F2 or double-click; `NB.renaming`), and renaming the
+  open page goes through the normal title autosave. `mv` is the searchable Move to… picker (also in the page menu).
+  `td` drags rows in the Pages tree with pointer events: a page onto a folder goes in, onto a page's middle becomes its
+  sub-page, near a row's top/bottom edge lands above/below; folders go into or beside folders; the "Pages" heading
+  means top level. Moves call `moveNoteTo` / `moveFolderTo` (positions counted among the new siblings, without the
+  moved item) and then reload the tree. `trash` is the Trash panel (restore, delete forever, Empty Trash, each with an
+  inline confirm). `trashNote()` is the one trash path (row menu and page menu, Undo toast). The tree refresh skips
+  while renaming, dragging or a row menu is open.
+  Ctrl K: `hookSearch()` wraps the mockup's `searchIndex` (adds "Notebook" and every page title, type `Note`, found
+  instantly) and `searchRender` (then asks `/api/notes/search` for words inside notes and appends an "In notes" group
+  with highlighted snippets). The tree loads on start so search works from any page. test_web.py checks those mockup
+  functions still exist. Not built yet: `[[` links, uploads.
 - Notebook (schema v11): `note_folders` (nest via `parent_id`,
   `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
   cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,
