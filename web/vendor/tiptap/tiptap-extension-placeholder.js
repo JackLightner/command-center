@@ -1,0 +1,7 @@
+/**
+ * Bundled by jsDelivr using Rollup v4.62.2 and esbuild v0.28.1.
+ * Original file: /npm/@tiptap/extension-placeholder@2.27.3/dist/index.js
+ *
+ * Do NOT use SRI with dynamically generated files! More information: https://www.jsdelivr.com/using-sri-with-dynamic-files
+ */
+import{Extension as u,isNodeEmpty as m}from"./tiptap-core.js";import{Plugin as y,PluginKey as f}from"./tiptap-pm__state.js";import{Decoration as E,DecorationSet as C}from"./tiptap-pm__view.js";const l=u.create({name:"placeholder",addOptions(){return{emptyEditorClass:"is-editor-empty",emptyNodeClass:"is-empty",placeholder:"Write something \u2026",showOnlyWhenEditable:!0,showOnlyCurrent:!0,includeChildren:!1}},addProseMirrorPlugins(){return[new y({key:new f("placeholder"),props:{decorations:({doc:o,selection:a})=>{const d=this.editor.isEditable||!this.options.showOnlyWhenEditable,{anchor:i}=a,s=[];if(!d)return null;const c=this.editor.isEmpty;return o.descendants((t,e)=>{const n=i>=e&&i<=e+t.nodeSize,h=!t.isLeaf&&m(t);if((n||!this.options.showOnlyCurrent)&&h){const r=[this.options.emptyNodeClass];c&&r.push(this.options.emptyEditorClass);const p=E.node(e,e+t.nodeSize,{class:r.join(" "),"data-placeholder":typeof this.options.placeholder=="function"?this.options.placeholder({editor:this.editor,node:t,pos:e,hasAnchor:n}):this.options.placeholder});s.push(p)}return this.options.includeChildren}),C.create(o,s)}}})]}});export{l as Placeholder,l as default};

@@ -141,7 +141,22 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   owner and Group by Owner lists a task under each of its owners. live.js tracks `owns` (sends person ids), loads
   `PEOPLE` from the bootstrap (`setPeople`) and exposes `window.livePeople` for the people dialog.
 
-- Notebook (schema v11; back end only so far, the editor UI is the next phase): `note_folders` (nest via `parent_id`,
+- Notebook front end: `web/notebook.js` + `notebook.css` (classes `nb-`), injected last by build_web.py as
+  `<script type="module">`. It imports TipTap 2 from `web/vendor/tiptap/index.js`: a local copy (64 flat ES module files,
+  one version per package, MANIFEST.txt lists source URL + sha256) made by `tools/vendor_tiptap.py` from jsDelivr's +esm
+  builds. Re-run that script to update it (it keeps the pinned version unless you pass one); never edit the vendored files.
+  api.py maps .js to text/javascript (Windows can say text/plain, which browsers refuse for modules) and lets `/vendor/`
+  be cached with revalidation (everything else stays no-store). notebook.js adds the nav link and `#v-notebook`
+  (`#notebook/<id>`), a page tree (folders, sub-pages, Favorites, New page / New folder), and the page: icon, title,
+  editor, selection toolbar (Turn into, B I U S code sup sub, link, text colour + highlight, font, alignment; Alt+F10
+  focuses it), page menu (font Default/Serif/Mono, Small text, Full width, Copy as Markdown, Duplicate, Trash with Undo).
+  It defines the custom nodes notedoc.py writes (callout, preformatted, embed, noteLink, image caption) plus an `indent`
+  attribute (Tab / Shift-Tab). Notes are NOT in live.js's globals or diff loop: each is fetched on open, saved 0.8 s
+  after typing stops (max 5 s) with PATCH + base_version, and a 409 shows "Show the other version / Keep mine". It
+  re-pulls the tree every 20 s and on focus, and reloads the open note only when nothing is unsaved and you aren't in it.
+  `window.__notebook` exposes state for debugging. Not built yet: `/` menu, drag and drop, rename/move in the tree,
+  Trash view, search in Ctrl K, `[[` links, uploads.
+- Notebook (schema v11): `note_folders` (nest via `parent_id`,
   `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
   cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,
   `trashed_at`). `doc` is the editor's TipTap/ProseMirror JSON and is the source of truth; `app/notedoc.py` (pure, no

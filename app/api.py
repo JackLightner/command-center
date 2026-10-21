@@ -1,9 +1,13 @@
 """Flask API: localhost only. One route per db.py function, no logic of its own.
 Also serves the front end from ../web if it exists (no build step)."""
+import mimetypes
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Windows can map .js to text/plain in the registry; browsers refuse to run ES modules served that way.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
 
 from flask import Flask, jsonify, request, send_from_directory  # noqa: E402
 
@@ -31,7 +35,8 @@ def _not_found(e):
 
 @app.after_request
 def _no_cache(resp):
-    resp.headers["Cache-Control"] = "no-store"
+    # the saved editor library (60+ small files) may be kept and re-checked (304), so the page doesn't refetch it all
+    resp.headers["Cache-Control"] = "no-cache" if request.path.startswith("/vendor/") else "no-store"
     return resp
 
 

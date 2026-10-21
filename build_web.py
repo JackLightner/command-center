@@ -16,7 +16,8 @@ OUT = os.path.join(ROOT, "web", "index.html")
 
 HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="stylesheet" href="live.css">\n<link rel="stylesheet" href="wrapup.css">\n'
-            '<link rel="stylesheet" href="reorder.css">\n<link rel="stylesheet" href="campaigns.css">\n')
+            '<link rel="stylesheet" href="reorder.css">\n<link rel="stylesheet" href="campaigns.css">\n'
+            '<link rel="stylesheet" href="notebook.css">\n')
 BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>\n'
             '<div id="live-fatal" role="alert"><b>Can’t reach the dashboard server</b>'
             '<p id="live-fatal-msg">Start it with start.bat, then try again.</p>'
@@ -24,7 +25,8 @@ BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>
             '<div id="live-offline" role="status">Can’t reach the server. Your latest changes are '
             'not saved yet. Retrying…</div>\n')
 SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script>\n'
-              '<script src="reorder.js"></script>\n<script src="campaigns.js"></script>\n')
+              '<script src="reorder.js"></script>\n<script src="campaigns.js"></script>\n'
+              '<script type="module" src="notebook.js"></script>\n')   # a module (imports vendor/tiptap); runs after the rest
 
 
 def main():

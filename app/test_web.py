@@ -1,5 +1,6 @@
 """Run: python app/test_web.py -- builds the live page from the mockup and checks it is served."""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,26 @@ for name, marker in (("live.js", "syncAll"), ("live.css", "live-loading"), ("wra
     r = c.get("/" + name, headers=H)
     assert r.status_code == 200 and marker in r.get_data(as_text=True), name
 assert c.get("/nope.js", headers=H).status_code == 404
+
+# the Notebook: an ES module importing the saved TipTap copy, so .js must be served as JavaScript
+assert html.index('<script type="module" src="notebook.js">') > html.index('src="campaigns.js"') and 'href="notebook.css"' in html
+for path, marker in (("/notebook.js", "v-notebook"), ("/vendor/tiptap/index.js", "StarterKit"),
+                     ("/vendor/tiptap/tiptap-core.js", "Editor"), ("/notebook.css", "nb-prose")):
+    r = c.get(path, headers=H)
+    assert r.status_code == 200 and marker in r.get_data(as_text=True), path
+    assert r.mimetype in ("text/javascript", "application/javascript", "text/css"), (path, r.mimetype)
+nbjs = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
+vend = os.path.join(ROOT, "web", "vendor", "tiptap")
+idx = open(os.path.join(vend, "index.js"), encoding="utf-8").read()
+for name in re.search(r"import \{([^}]*)\} from './vendor/tiptap/index.js'", nbjs).group(1).split(","):
+    assert re.search(r"\b" + name.strip() + r"\b", idx), "vendor/tiptap/index.js doesn't export " + name.strip()
+for f in os.listdir(vend):
+    if f.endswith(".js"):
+        src = open(os.path.join(vend, f), encoding="utf-8").read()
+        for spec in re.findall(r"""(?:from|import)\s*\(?\s*["']([^"']+)["']""", src):
+            assert spec.startswith("./") and os.path.exists(os.path.join(vend, spec[2:])), f + " imports " + spec + " (not saved locally)"
+for node in ("callout", "preformatted", "embed", "noteLink", "caption"):
+    assert node in nbjs, "notebook.js must define the '" + node + "' node that app/notedoc.py writes"
 
 # the new screen's class names must not collide with the mockup's own (the Test write-up page owns "wu-")
 import re
