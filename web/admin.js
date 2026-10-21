@@ -63,7 +63,7 @@
     if (document.getElementById('v-admin')) return;
     view = document.createElement('section');
     view.className = 'view'; view.id = 'v-admin'; view.setAttribute('data-view', 'admin'); view.setAttribute('aria-label', 'Admin');
-    view.innerHTML = '<div class="vhead"><div><h1>Changelog</h1><p>How Command Center has grown, version by version.</p></div></div><div class="adm-body"></div>';
+    view.innerHTML = '<div class="vhead"><div><h1>Changelog</h1></div></div><div class="adm-body"></div>';
     document.getElementById('main').appendChild(view);
     view.addEventListener('click', function (e) {
       var f = e.target.closest('[data-adm-filter]');

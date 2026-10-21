@@ -11,6 +11,10 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.17.1 — 2026-10-21 — Changelog polish
+### Changed
+- The Changelog page drops its subtitle.
+
 ## 0.17.0 — 2026-10-21 — Admin menu and changelog
 A home for the app's own settings, starting with this page.
 ### Added
