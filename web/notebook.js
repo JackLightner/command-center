@@ -47,7 +47,8 @@ const I = {
   chev: 'M6 9l6 6 6-6', plus: 'M12 5v14M5 12h14', page: 'M7 3h7l5 5v13H7zM14 3v5h5', folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z', link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01', unlink: 'M10 14a4 4 0 0 0 5.7 0l1.3-1.3M14 10a4 4 0 0 0-5.7 0L7 11.3M4 4l16 16',
-  board: 'M3 4.5h18v12H3zM12 16.5V20M8 20h8M7 8.5h4v4H7zM14 10.5h3'
+  board: 'M3 4.5h18v12H3zM12 16.5V20M8 20h8M7 8.5h4v4H7zM14 10.5h3',
+  clip: 'M16.5 6.5l-7.8 7.8a2 2 0 0 0 2.8 2.8l7.8-7.8a4 4 0 0 0-5.6-5.6l-7.8 7.8a6 6 0 0 0 8.5 8.5L20 14'
 };
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 function remember(key, val) { try { if (val === undefined) return localStorage.getItem(key); localStorage.setItem(key, val); } catch (e) { } return null; }
@@ -426,12 +427,14 @@ function mount() {
   document.body.appendChild(slash.el);
   document.body.appendChild(links.el);
   [media.el, media.file, tt.el, lightbox.el].forEach(x => document.body.appendChild(x));
-  [rm.el, mv.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
+  [rm.el, mv.el, ap.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
   hookSearch();
+  hookLinks();
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
 }
 
 function hashId() { const m = /^#notebook(?:\/(\d+))?/.exec(location.hash || ''); return m ? (m[1] ? +m[1] : 0) : null; }
+function hashCard() { const m = /^#notebook\/\d+\/card\/([\w-]+)$/.exec(location.hash || ''); return m ? m[1] : null; }
 
 async function onRoute() {
   const id = hashId();
@@ -443,7 +446,7 @@ async function onRoute() {
     if (pick) { location.replace('#notebook/' + pick.id); return; }
     closeNote(); drawSide(); drawBlank(); return;
   }
-  if (NB.cur && NB.cur.id === id) { drawSide(); return; }
+  if (NB.cur && NB.cur.id === id) { drawSide(); if (hashCard() && NB.board) NB.board.openCard(hashCard()); return; }
   openNote(id);
 }
 
@@ -788,7 +791,8 @@ function drawBoard() {
     host.innerHTML = '';
     NB.board = m.mountBoard(host, n, {
       onChange: () => queue({ doc: true }),
-      say,
+      say, focusCard: hashCard(),
+      attach: (cardId, btn) => ap.open('#notebook/' + n.id + '/card/' + cardId, btn),
       uploading: d => { UP.count = Math.max(0, UP.count + d); status(); }
     });
   }, () => { host.innerHTML = '<div class="bd-loading">Couldn’t load the whiteboard. Reload the page to try again.</div>'; });
@@ -924,6 +928,7 @@ function pageMenuHTML() {
     return '<button class="nb-opt" role="menuitem" data-act="copy-md">' + use('copy') + 'Copy outline</button>' +
       '<button class="nb-opt" role="menuitem" data-act="duplicate">' + svg(I.board) + 'Duplicate</button>' +
       '<button class="nb-opt" role="menuitem" data-act="move">' + svg('M5 12h14M13 6l6 6-6 6') + 'Move to…</button>' +
+      '<button class="nb-opt" role="menuitem" data-act="attach">' + svg(I.clip) + 'Attach to a task…</button>' +
       '<button class="nb-opt" role="menuitem" data-act="trash">' + use('trash') + 'Move to Trash</button>';
   }
   const fonts = Object.keys(FONTS).map(k => '<button role="menuitemradio" aria-checked="' + ((n.font || 'default') === k) + '" data-font="' + k + '">' +
@@ -934,6 +939,7 @@ function pageMenuHTML() {
     '<hr><button class="nb-opt" role="menuitem" data-act="copy-md">' + use('copy') + 'Copy as Markdown</button>' +
     '<button class="nb-opt" role="menuitem" data-act="duplicate">' + svg(I.page) + 'Duplicate</button>' +
     '<button class="nb-opt" role="menuitem" data-act="move">' + svg('M5 12h14M13 6l6 6-6 6') + 'Move to…</button>' +
+    '<button class="nb-opt" role="menuitem" data-act="attach">' + svg(I.clip) + 'Attach to a task…</button>' +
     '<button class="nb-opt" role="menuitem" data-act="trash">' + use('trash') + 'Move to Trash</button>';
 }
 function iconMenuHTML() {
@@ -979,6 +985,7 @@ async function pageAction(a) {
   }
   if (a === 'trash') trashNote(n.id);
   if (a === 'move') mv.open({ kind: 'note', id: n.id }, $('[data-pmenu]', NB.main));
+  if (a === 'attach') ap.open('#notebook/' + n.id, $('[data-pmenu]', NB.main));
 }
 
 /* ================================================================ saving */
@@ -1961,6 +1968,84 @@ const mv = (() => {
     }
   };
 })();
+
+/* ---- Attach to a task…: puts a link to this page, board or code card on an open task or a campaign
+   (db.add_attachment accepts #notebook/<id> and #notebook/<id>/card/<card>); it shows in the task's Links. */
+const ap = (() => {
+  const root = el('<div class="nb-menu nb-move" role="dialog" aria-label="Attach to a task or campaign" hidden>' +
+    '<input class="nb-mv-q" placeholder="Attach to a task or campaign…" aria-label="Find a task or campaign" spellcheck="false">' +
+    '<div class="nb-mv-list" role="listbox" aria-label="Tasks and campaigns"></div></div>');
+  const q = $('.nb-mv-q', root), list = $('.nb-mv-list', root);
+  let url = null, all = [], items = [], idx = 0, anchor = null, loading = false;
+  function draw() {
+    const term = q.value.trim().toLowerCase();
+    items = all.filter(d => !term || (d.label + ' ' + d.sub).toLowerCase().indexOf(term) >= 0).slice(0, 80);
+    idx = Math.min(idx, Math.max(0, items.length - 1));
+    let h = '', group = null;
+    items.forEach((d, i) => {
+      if (d.group !== group) { group = d.group; h += '<h6>' + group + '</h6>'; }
+      h += '<button class="nb-opt nb-mv-i" role="option" data-i="' + i + '" aria-selected="' + (i === idx) + '" tabindex="-1">' +
+        '<span class="nb-mv-t"><b>' + esc(d.label) + '</b><small>' + esc(d.sub) + '</small></span></button>';
+    });
+    list.innerHTML = h || '<div class="nb-sl-none">' + (loading ? 'Loading…' : 'Nothing matches') + '</div>';
+    const cur = list.querySelector('[aria-selected="true"]'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  }
+  async function load() {
+    loading = true; all = []; draw();
+    try {
+      const [tasks, camps] = await Promise.all([call('GET', '/tasks'), call('GET', '/campaigns')]);
+      all = tasks.map(t => ({ group: 'Tasks', type: 'task', id: t.id, label: t.title, sub: [t.project, t.status].filter(Boolean).join(' · ') }))
+        .concat(camps.filter(c => c.status !== 'Closed').map(c => ({ group: 'Campaigns', type: 'campaign', id: c.id, label: c.name, sub: c.status })));
+    } catch (e) { say(e.network ? 'Can’t reach the server.' : e.message); }
+    loading = false; draw();
+  }
+  async function pick(i) {
+    const d = items[i]; if (!d) return;
+    const link = url; close();
+    try {
+      await call('POST', '/' + d.type + 's/' + d.id + '/attachments', { url: link });
+      say('Attached to “' + d.label + '”');
+      if (L && L.pull) L.pull(true);                                         // so the task's Links show it now
+    } catch (e) { say(e.network ? 'Can’t reach the server.' : e.message); }
+  }
+  function close() { root.hidden = true; if (anchor && anchor.isConnected) anchor.focus(); anchor = null; }
+  q.addEventListener('input', () => { idx = 0; draw(); });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; draw(); } }
+    if (e.key === 'Enter') { e.preventDefault(); pick(idx); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  list.addEventListener('mousedown', e => e.preventDefault());
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  document.addEventListener('mousedown', e => { if (!root.hidden && !root.contains(e.target)) close(); });
+  return {
+    el: root,
+    open(link, anchorEl) {
+      url = link; anchor = anchorEl || null; idx = 0; q.value = '';
+      root.hidden = false; load();
+      const r = (anchorEl && anchorEl.isConnected ? anchorEl : NB.main).getBoundingClientRect();
+      placeFixed(root, r);
+      q.focus();
+    }
+  };
+})();
+
+/* a task's Links can point at a page, board or code card (#notebook/...): the mockup shows only web links, so let these
+   through, and open them here rather than in a new tab */
+const NOTE_LINK = /^#notebook\/\d+(\/card\/[\w-]+)?$/;
+function hookLinks() {
+  if (typeof safeHref !== 'function' || window.safeHref.nbHooked) return;
+  const base = window.safeHref;
+  window.safeHref = function (u) { return NOTE_LINK.test(u || '') ? u : base.apply(this, arguments); };
+  window.safeHref.nbHooked = true;
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href^="#notebook/"][target="_blank"]');
+    if (!a || !NOTE_LINK.test(a.getAttribute('href'))) return;
+    e.preventDefault();
+    const x = document.querySelector('.th-x'); if (x && x.offsetParent) x.click();           // close the comment drawer
+    location.hash = a.getAttribute('href');
+  }, true);
+}
 
 /* ---- dragging rows in the Pages tree ----
    A page dropped on a folder goes into it; on a page, becomes its sub-page (middle of the row) or lands just

@@ -23,14 +23,16 @@ export function isCard(el) { return !!el && el.type === 'embeddable' && !el.isDe
 export function cardOf(el) { return Object.assign({}, STARTER, (el && el.customData && el.customData.card) || {}); }
 
 /* the page a card runs: its HTML (a fragment, or a whole document), CSS in the head, JS at the end of the body.
-   report=true adds the error reporter (on the board); exports leave it out. */
+   report=true is the board's copy: the error reporter, a viewport as wide as the card's page and a white backdrop.
+   Exports (copy, download) are the plain page: a phone-friendly viewport, nothing added. */
 export function buildDoc(card, id, report) {
   const css = String(card.css || '').replace(/<\/style/gi, '<\\/style'), js = String(card.js || '').replace(/<\/script/gi, '<\\/script');
-  const head = '<meta charset="utf-8"><meta name="viewport" content="width=' + (card.width || 1440) + '">' +
+  const own = /<meta[^>]+name=["']?viewport/i.test(card.html || '');       // a pasted page that sets its own viewport keeps it
+  const head = '<meta charset="utf-8">' + (own ? '' : '<meta name="viewport" content="' + (report ? 'width=' + (card.width || 1440) : 'width=device-width, initial-scale=1') + '">') +
     (report ? '<script>(function(){var id=' + JSON.stringify(String(id)) + ';function send(m){try{parent.postMessage({bdCard:id,error:String(m).slice(0,300)},"*")}catch(e){}}' +
       'addEventListener("error",function(e){send((e.message||"Error")+(e.lineno&&e.lineno>=window.__jsLine?" (JS line "+(e.lineno-window.__jsLine+1)+")":""))});' +
       'addEventListener("unhandledrejection",function(e){send(e.reason&&e.reason.message||e.reason)})})()<\/script>' : '') +
-    '<style>html{background:#fff}</style>' + (css.trim() ? '<style>\n' + css + '\n</style>' : '');
+    (report ? '<style>html{background:#fff}</style>' : '') + (css.trim() ? '<style>\n' + css + '\n</style>' : '');
   let html = String(card.html || ''), doc;
   const tail = js.trim() ? '<script>\n' + js + '\n</script>' : '';
   if (/<html[\s>]|<!doctype/i.test(html)) {                                // a whole page pasted in: slot ours into it
@@ -99,8 +101,12 @@ export function cardEditor(hooks) {
   const root = document.createElement('aside');
   root.className = 'bd-ed'; root.hidden = true;
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Code card');
+  const icon = d => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
   root.innerHTML = '<header class="bd-ed-head"><input class="bd-ed-name" placeholder="Untitled card" aria-label="Card name" spellcheck="false">' +
-    '<button class="bd-ed-x" data-close aria-label="Close" title="Close (Esc)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>' +
+    '<button class="bd-ed-x" data-cardact="copy" title="Copy the page’s HTML" aria-label="Copy the page’s HTML">' + icon('M9 9h10v10H9zM5 15V5h10') + '</button>' +
+    '<button class="bd-ed-x" data-cardact="download" title="Download as an .html file" aria-label="Download as an .html file">' + icon('M12 4v11M7 10l5 5 5-5M5 20h14') + '</button>' +
+    '<button class="bd-ed-x" data-cardact="attach" title="Attach to a task or campaign" aria-label="Attach to a task or campaign">' + icon('M16.5 6.5l-7.8 7.8a2 2 0 0 0 2.8 2.8l7.8-7.8a4 4 0 0 0-5.6-5.6l-7.8 7.8a6 6 0 0 0 8.5 8.5L20 14') + '</button>' +
+    '<button class="bd-ed-x" data-close aria-label="Close" title="Close (Esc)">' + icon('M6 6l12 12M18 6L6 18') + '</button></header>' +
     '<div class="bd-ed-bar"><div class="bd-ed-tabs" role="tablist">' + TABS.map(t => '<button role="tab" data-tab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
     '<div class="bd-ed-w" role="radiogroup" aria-label="Page width">' + WIDTHS.map(w => '<button role="radio" data-w="' + w[1] + '" title="' + w[1] + ' px">' + w[0] + '</button>').join('') +
     '<input class="bd-ed-wn" type="number" min="200" max="4000" step="10" aria-label="Custom width in pixels"></div></div>' +
@@ -134,7 +140,21 @@ export function cardEditor(hooks) {
     const t = e.target.closest('[data-tab]'); if (t) { show(t.dataset.tab); view.focus(); return; }
     const w = e.target.closest('[data-w]'); if (w) { flush(); hooks.update(id, { width: +w.dataset.w }); drawTabs(); return; }
     if (e.target.closest('[data-close]')) close();
+    const a = e.target.closest('[data-cardact]'); if (a) { flush(); act(a.dataset.cardact, a); }
   });
+
+  /* the card as a page of its own: copied, downloaded (no error reporter), or attached to a task */
+  function act(what, btn) {
+    const c = card(); if (!c) return;
+    const page = buildDoc(c, id, false), file = (c.name || 'card').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'card';
+    if (what === 'copy') navigator.clipboard.writeText(page).then(() => hooks.say('Copied the page’s HTML'), () => hooks.say('Couldn’t copy; try again'));
+    if (what === 'download') {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([page], { type: 'text/html' })); a.download = file + '.html';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    if (what === 'attach') hooks.attach(id, btn);
+  }
   root.addEventListener('input', e => {
     if (e.target.matches('.bd-ed-name')) hooks.update(id, { name: e.target.value });
   });

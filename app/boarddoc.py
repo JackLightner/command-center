@@ -15,7 +15,9 @@ db.py picks the module by the note's kind and calls it the same way.
 """
 import json
 import math
+import random
 import re
+import time
 
 from notedoc import NOTE_HREF, DocError, safe_href
 
@@ -101,6 +103,68 @@ def _clean_card(card, eid):
 def card_of(e):
     """A code card's {name, html, css, js, width}."""
     return (e.get("customData") or {}).get("card") or {}
+
+
+def clean_card(card, eid="new"):
+    """A card's code checked on its own (for Claude's card tools)."""
+    return _clean_card(card, eid)
+
+
+def page_height(width):
+    """A sensible page height for a card laid out this wide (desktop, tablet, phone)."""
+    return 900 if width >= 1024 else 1024 if width >= 600 else 844
+
+
+def _stamp(e):
+    """Mark an element changed, the way Excalidraw does, so an open board takes the new version."""
+    e["version"] = int(e.get("version") or 0) + 1
+    e["versionNonce"] = random.randint(1, 2 ** 31 - 1)
+    e["updated"] = int(time.time() * 1000)
+    return e
+
+
+def new_card(doc, card, beside=None):
+    """A code card element placed to the right of `beside` (an element id), else to the right of everything on the
+    board. It is drawn at half the page's size; Excalidraw fills in anything else it needs when the board opens."""
+    card = _clean_card(card, "new")
+    els = doc.get("elements") or []
+    w, h = card["width"] / 2, page_height(card["width"]) / 2
+    ref = _by_id(doc).get(beside) if beside else None
+    if beside and not ref:
+        raise DocError("there is no element %r on this board" % beside)
+    if ref:
+        x, y = ref["x"] + (ref.get("width") or 0) + 80, ref["y"]
+    elif els:
+        x, y = max(e.get("x", 0) + (e.get("width") or 0) for e in els) + 80, min(e.get("y", 0) for e in els)
+    else:
+        x, y = 0, 0
+    for _ in range(200):                                       # step down past anything already there
+        hit = [e for e in els if e.get("type") != "text" and x < e.get("x", 0) + (e.get("width") or 0) and
+               e.get("x", 0) < x + w and y < e.get("y", 0) + (e.get("height") or 0) and e.get("y", 0) < y + h]
+        if not hit:
+            break
+        y = max(e.get("y", 0) + (e.get("height") or 0) for e in hit) + 40
+    return _stamp({"id": "card-%010x" % random.getrandbits(40), "type": "embeddable", "x": x, "y": y, "width": w, "height": h,
+                   "angle": 0, "strokeColor": "transparent", "backgroundColor": "transparent", "fillStyle": "solid",
+                   "strokeWidth": 2, "strokeStyle": "solid", "roughness": 0, "opacity": 100, "groupIds": [],
+                   "frameId": None, "roundness": None, "seed": random.randint(1, 2 ** 31 - 1), "version": 0,
+                   "isDeleted": False, "boundElements": None, "link": CARD_LINK + "card", "locked": False,
+                   "customData": {"card": card}})
+
+
+def set_card(doc, card_id, **changes):
+    """Change a card's code, name or width in place (only the fields given). Returns the updated element."""
+    e = _by_id(doc).get(card_id)
+    if not e or not is_card(e):
+        raise DocError("there is no code card %r on this board" % card_id)
+    card = _clean_card(dict(card_of(e), **{k: v for k, v in changes.items() if v is not None}), card_id)
+    e["customData"] = dict(e.get("customData") or {}, card=card)
+    return _stamp(e)
+
+
+def card_out(e):
+    """A card as Claude reads it: its id and code."""
+    return dict(card_of(e), id=e["id"])
 
 
 def clean_doc(doc):
@@ -240,7 +304,7 @@ def doc_to_markdown(doc, title=None):
     loose = [e for e in items if not e.get("frameId") or e["frameId"] not in idx]
     for f in _reading_order(frames):
         inside = [e for e in items if e.get("frameId") == f["id"]]
-        lines += ["## " + (f.get("name") or "Frame"), ""] + [line(e) for e in _reading_order(inside)] + [""]
+        lines += ["## %s (frame id %s)" % (f.get("name") or "Frame", f["id"]), ""] + ([line(e) for e in _reading_order(inside)] or ["(empty)"]) + [""]
     if loose:
         lines += (["## Outside frames", ""] if frames else []) + [line(e) for e in _reading_order(loose)] + [""]
     if arrows:

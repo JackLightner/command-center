@@ -1690,6 +1690,7 @@ def delete_comment(comment_id):
 # ------------------------------------------------------------------ attachments (links)
 
 ATTACH_SCHEMES = ("http", "https")
+NOTE_LINK = re.compile(r"^#notebook/(\d+)(?:/card/([\w-]{1,100}))?$")     # a Notebook page or board, or one card on a board
 
 
 def _clean_url(url):
@@ -1716,18 +1717,42 @@ def _host(u):
     return re.sub(r"^www\.", "", m.group(1)) if m else u
 
 
+def _note_link_title(c, m):
+    """(title, note) for a link to a Notebook page / board / card: its current title and what it is."""
+    row = c.execute("SELECT kind, title, doc FROM notes WHERE id=?", (int(m.group(1)),)).fetchone()
+    if not row:
+        raise DashboardError(f"note {m.group(1)} not found")
+    title = row["title"] or "Untitled"
+    if not m.group(2):
+        return title, "Board" if row["kind"] == "board" else "Page"
+    card = next((e for e in json.loads(row["doc"]).get("elements", []) if e.get("id") == m.group(2) and boarddoc.is_card(e)),
+                None) if row["kind"] == "board" else None
+    if not card:
+        raise DashboardError(f"there is no code card {m.group(2)!r} on note {m.group(1)}")
+    return (boarddoc.card_of(card).get("name") or "Code card") + " · " + title, "Code card"
+
+
 def add_attachment(entity_type, entity_id, url, title=None, note=None):
-    """Attach a link to a task, subtask, test or campaign. Title defaults to the site name."""
+    """Attach a link to a task, subtask, test or campaign. Title defaults to the site name. A link to a Notebook
+    page or board (#notebook/<id>) or to one code card on a board (#notebook/<id>/card/<card id>) is kind 'note'
+    and defaults to that page's title."""
     _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
-    url = _clean_url(url)
-    title = _text(title) or _host(url)
+    m = NOTE_LINK.match((url or "").strip())
+    if not m and (url or "").strip().startswith("#"):
+        raise DashboardError("links inside the app look like #notebook/<page id> or #notebook/<board id>/card/<card id>")
+    url = m.group(0) if m else _clean_url(url)
     note = _text(note)
     table = COMMENT_TABLES[entity_type]
     with tx() as c:
         if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (entity_id,)).fetchone():
             raise DashboardError(f"{entity_type} {entity_id} not found")
+        if m:
+            t, what = _note_link_title(c, m)
+            title, note = _text(title) or t, note or what
+        else:
+            title = _text(title) or _host(url)
         cur = c.execute("INSERT INTO attachments (entity_type,entity_id,kind,title,url,note,created_at) "
-                        "VALUES (?,?,?,?,?,?,?)", (entity_type, entity_id, "link", title, url, note, _now()))
+                        "VALUES (?,?,?,?,?,?,?)", (entity_type, entity_id, "note" if m else "link", title, url, note, _now()))
         _log(c, "attachment_added", entity_type, entity_id, title, url=url)
         return _one(c.execute("SELECT * FROM attachments WHERE id=?", (cur.lastrowid,)))
 
@@ -4293,6 +4318,52 @@ def get_backlinks(note_id):
     with tx() as c:
         _note_or_fail(c, note_id)
         return _note_backlinks(c, note_id)
+
+
+# ---- code cards on boards (boarddoc.py does the work; saving goes through update_note, so versions protect them)
+
+def _board_doc(note_id):
+    with tx() as c:
+        row = _note_or_fail(c, note_id)
+    if row["kind"] != "board":
+        raise DashboardError(f"note {note_id} is a page, not a board")
+    if row["trashed_at"]:
+        raise DashboardError("that board is in the Trash; restore it first")
+    return json.loads(row["doc"]), row["version"]
+
+
+def get_card(note_id, card_id):
+    """One code card on a board: {id, name, html, css, js, width} plus the board's `version`."""
+    doc, version = _board_doc(note_id)
+    e = next((x for x in doc["elements"] if x["id"] == card_id and boarddoc.is_card(x)), None)
+    if not e:
+        raise DashboardError(f"there is no code card {card_id!r} on board {note_id}")
+    return dict(boarddoc.card_out(e), note_id=note_id, version=version)
+
+
+def set_card_code(note_id, card_id, base_version=None, html=None, css=None, js=None, name=None, width=None):
+    """Change a card's HTML, CSS, JS, name or page width (only what's given). base_version = the board version you
+    read; if the board changed since, nothing is saved (ConflictError)."""
+    doc, version = _board_doc(note_id)
+    try:
+        e = boarddoc.set_card(doc, card_id, html=html, css=css, js=js, name=name, width=width)
+    except notedoc.DocError as err:
+        raise DashboardError(str(err))
+    n = update_note(note_id, base_version=version if base_version is None else base_version, doc=doc)
+    return dict(boarddoc.card_out(e), note_id=note_id, version=n["version"])
+
+
+def add_card(note_id, html="", css="", js="", name="", width=1440, beside=None, base_version=None):
+    """Add a code card to a board, to the right of element `beside` (e.g. the frame it was made from), else to the
+    right of everything. Returns the card and the board's new version."""
+    doc, version = _board_doc(note_id)
+    try:
+        e = boarddoc.new_card(doc, {"html": html, "css": css, "js": js, "name": name, "width": width}, beside)
+    except notedoc.DocError as err:
+        raise DashboardError(str(err))
+    doc["elements"].append(e)
+    n = update_note(note_id, base_version=version if base_version is None else base_version, doc=doc)
+    return dict(boarddoc.card_out(e), note_id=note_id, version=n["version"])
 
 
 # ---------------------------------------------------------------------- files (images in notes)

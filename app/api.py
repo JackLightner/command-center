@@ -554,6 +554,21 @@ def notes_backlinks(nid):
     return jsonify(db.get_backlinks(nid))
 
 
+@app.post("/api/notes/<int:nid>/cards")
+def cards_add(nid):
+    return jsonify(db.add_card(nid, **body())), 201
+
+
+@app.get("/api/notes/<int:nid>/cards/<cid>")
+def cards_get(nid, cid):
+    return jsonify(db.get_card(nid, cid))
+
+
+@app.patch("/api/notes/<int:nid>/cards/<cid>")
+def cards_update(nid, cid):
+    return jsonify(db.set_card_code(nid, cid, **body()))
+
+
 # ------------------------------------------------------------------------ files
 @app.post("/api/files")
 def files_upload():

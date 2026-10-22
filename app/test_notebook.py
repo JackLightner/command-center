@@ -384,6 +384,38 @@ bare = boarddoc.clean_doc({"type": "board", "elements": [dict(card, customData={
 assert bare == {"html": "", "css": "", "js": "", "name": "", "width": 1440}, "a card with no code yet gets empty code"
 for bad in ({"html": 5}, {"width": 10}, {"width": True}, {"js": "x" * (boarddoc.CARD_CODE_MAX + 1)}, "not code"):
     assert raises(db.update_note, dup["id"], doc={"type": "board", "elements": [dict(card, customData={"card": bad})]}), bad
+# Claude's card tools: add beside a frame (stepping past what's there), read, change; versions protect Jack's edits
+nc = db.add_card(dup["id"], html="<p>Phone</p>", name="Signup (phone)", width=390, beside="f")
+assert nc["width"] == 390 and nc["name"] == "Signup (phone)" and nc["version"] == cv["version"] + 1
+placed = [e for e in db.get_note(dup["id"])["doc"]["elements"] if e["id"] == nc["id"]][0]
+frame = els["f"]
+assert placed["x"] == frame["x"] + frame["width"] + 80 and (placed["width"], placed["height"]) == (195, 422)
+assert placed["link"] == boarddoc.CARD_LINK + "card" and placed["version"] == 1, "a new element starts at version 1"
+got = db.get_card(dup["id"], nc["id"])
+assert got["html"] == "<p>Phone</p>" and got["version"] == nc["version"]
+ch = db.set_card_code(dup["id"], nc["id"], base_version=got["version"], css="p{color:red}")
+assert ch["css"] == "p{color:red}" and ch["html"] == "<p>Phone</p>", "only what's given changes"
+assert db.get_card(dup["id"], nc["id"])["version"] == ch["version"] == got["version"] + 1
+try:
+    db.set_card_code(dup["id"], nc["id"], base_version=got["version"], js="x()")
+    assert False, "a stale card edit must not overwrite the board"
+except db.ConflictError:
+    pass
+assert raises(db.get_card, dup["id"], "nope") and raises(db.set_card_code, dup["id"], "a", html="x"), "a box isn't a card"
+assert raises(db.add_card, dup["id"], beside="nope") and raises(db.add_card, dup["id"], width=50)
+assert raises(db.add_card, target["id"]), "cards go on boards, not pages"
+assert "(frame id f)" in db.get_note(dup["id"], markdown=True)["markdown"], "Claude can place a card beside a frame"
+
+# a task or campaign can link to a page, a board or one card (kind 'note'), titled after it
+tk = db.add_task("Ship the signup page", loop="GL1")
+a1 = db.add_attachment("task", tk["id"], "#notebook/%d" % dup["id"])
+assert (a1["kind"], a1["title"], a1["note"]) == ("note", dup["title"], "Board")
+a2 = db.add_attachment("task", tk["id"], "#notebook/%d/card/%s" % (dup["id"], nc["id"]))
+assert (a2["kind"], a2["title"], a2["note"]) == ("note", "Signup (phone) · " + dup["title"], "Code card")
+assert db.add_attachment("task", tk["id"], "#notebook/%d" % target["id"])["note"] == "Page"
+assert db.add_attachment("task", tk["id"], "example.com/x")["kind"] == "link", "web links work as before"
+for bad in ("#notebook/99999", "#notebook/%d/card/nope" % dup["id"], "#notebook/%d/card/c1" % target["id"], "#notebook/x"):
+    assert raises(db.add_attachment, "task", tk["id"], bad), bad
 db.trash_note(b["id"]), db.trash_note(dup["id"])
 assert f2["name"] not in db.prune_files(min_age_days=0)["deleted"] and db.file_path(f2["name"]), "a trashed board still holds its pictures"
 assert db.restore_note(b["id"])["kind"] == "board"

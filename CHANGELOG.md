@@ -11,6 +11,17 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.28.0 — 2026-10-22 — From board to production
+Code cards leave the board as real pages, Claude can build them from your sketches, and boards attach to tasks.
+### Added
+- A code card's editor can copy the page's HTML or download it as an .html file, ready to hand to production.
+- Claude can add code cards, read their code and change it. Ask it to turn a sketched frame into a page and the card
+  lands next to the frame; if you changed the board in the meantime, nothing of yours is overwritten.
+- "Attach to a task…" on a board or page (its menu) and on a code card (its editor) links it to an open task or a
+  campaign. The link shows in the task's Links and opens the board, or the card with its code open.
+### Changed
+- Clicking a card's small link icon opens its code instead of a dead web address.
+
 ## 0.27.0 — 2026-10-22 — Live code cards on boards
 Drop real HTML, CSS and JavaScript onto a board and see it running as it would on a page.
 ### Added

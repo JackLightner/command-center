@@ -49,6 +49,8 @@ export function mountBoard(host, note, hooks) {
       });
     },
     onOpen: () => host.classList.add('bd-editing'),
+    say: hooks.say,
+    attach: (id, btn) => hooks.attach && hooks.attach(id, btn),
     onClose: () => { host.classList.remove('bd-editing'); placeChip(); const c = box.querySelector('.excalidraw'); if (c) c.focus(); }
   });
   const chip = document.createElement('button');
@@ -94,8 +96,18 @@ export function mountBoard(host, note, hooks) {
     revealCard(id);
   }
 
+  /* select a card and open its code (a link to #notebook/<id>/card/<card>), once the board is ready */
+  let wantCard = hooks.focusCard || null;
+  function openCard(id) {
+    if (!api) { wantCard = id; return; }
+    if (!isCard(byId(id))) { hooks.say('That code card is no longer on this board.'); return; }
+    api.updateScene({ appState: { selectedElementIds: { [id]: true } } });
+    editor.open(id); revealCard(id);
+  }
+
   function onChange(els, st) {
     const key = sceneKey(els, st);
+    if (wantCard) { const id = wantCard; wantCard = null; setTimeout(() => openCard(id)); }
     if (baseline === null) baseline = key;                              // the first call is the board as loaded
     else if (key !== baseline) { baseline = key; hooks.onChange(); editor.sync(); }
     const sel = editor.current() && selectedCard(st);
@@ -160,6 +172,7 @@ export function mountBoard(host, note, hooks) {
       theme: 'dark', langCode: 'en', autoFocus: false, handleKeyboardGlobally: false,
       UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: false } },
       onChange, onPaste, generateIdForFile,
+      onLinkOpen: (el, ev) => { if (isCard(el)) { ev.preventDefault(); openCard(el.id); } },   // a card's link icon opens its code
       validateEmbeddable: url => (String(url).startsWith(CARD_LINK) ? true : undefined),
       renderEmbeddable: el => (isCard(el) ? h(CardFrame, { el }) : null),
       renderTopRightUI: () => h('button', { className: 'bd-addcard', onClick: () => addCard(), title: 'Add a code card' }, CODE_ICON, 'Code'),
@@ -196,12 +209,12 @@ export function mountBoard(host, note, hooks) {
     replace(next) {
       if (!api) return;
       baseline = null;
-      api.addFiles(filesOf(next));
-      api.updateScene({ elements: next.elements || [], appState: { viewBackgroundColor: next.background || '#ffffff' } });
+      api.addFiles(filesOf(next));                                        // restore: elements Claude added get every field Excalidraw expects
+      api.updateScene({ elements: restoreElements(next.elements || [], api.getSceneElementsIncludingDeleted()), appState: { viewBackgroundColor: next.background || '#ffffff' } });
       editor.sync();
     },
     focus() { const c = box.querySelector('.excalidraw'); if (c) c.focus(); },
-    openCard: id => editor.open(id),
+    openCard,
     api: () => api,                                                     // Excalidraw's own API (console, tests)
     destroy() {
       clearTimeout(viewTimer);

@@ -284,6 +284,20 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   pasting text that `looksLikeHtml` over the canvas makes a card (`onPaste`). api.py `_same_origin_only` refuses any
   `/api/` request whose Origin isn't the page's own or whose Sec-Fetch-Site is cross-site/same-site (GET /api/files/ stays
   open), because a card's frame (origin "null") and any web page can otherwise reach localhost.
+  Getting cards out (0.28): the editor's `data-cardact` buttons (never `data-act`: notebook.js's page menu listens for
+  that on the same container) copy or download `buildDoc(card, id, false)` (device-width viewport unless the page has its
+  own, no reporter, no forced background). Claude: db `get_card` / `set_card_code` (only the fields given) / `add_card`
+  (`beside` = an element id, e.g. the frame id the outline prints as `## Name (frame id X)`; else right of everything;
+  steps down past overlaps; sized at half the page, `boarddoc.page_height`); all go through `update_note`, so
+  `base_version` gives ConflictError. boarddoc `new_card` / `set_card` stamp version/versionNonce/updated; boards.js
+  `replace` runs `restoreElements` so elements Claude wrote get Excalidraw's missing fields. API `/api/notes/<id>/cards`
+  (+ `/<card>` GET/PATCH), MCP `get_card`, `set_card_code`, `add_card`. `onLinkOpen` turns a card's link icon into "open
+  its code". Attachments: `add_attachment` also takes `#notebook/<id>` and `#notebook/<id>/card/<card>` (`NOTE_LINK`;
+  kind `note`, title = the page / "card name · board", note = Page / Board / Code card; any other `#...` is refused);
+  weekly.py `mail_links` already skips them (web links only). notebook.js `ap` is the "Attach to a task…" picker (open
+  tasks + campaigns not Closed, POSTs the link, then `L.pull(true)`); `hookLinks` wraps the mockup's `safeHref` so these
+  links survive and opens them in place (closing the comment drawer); `hashCard()` + `NB.board.openCard` open a card from
+  `#notebook/<id>/card/<card>` (boards.js waits for Excalidraw with `wantCard`).
 - Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
   Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.

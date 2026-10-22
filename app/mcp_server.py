@@ -492,7 +492,8 @@ def delete_comment(comment_id: int) -> dict:
 def add_attachment(entity_type: str, entity_id: int, url: str, title: str | None = None,
                    note: str | None = None) -> dict:
     """Attach a link (completed work, a doc, a reference) to a task, subtask, test or campaign.
-    entity_type: task|subtask|test|campaign. Only http(s) links; title defaults to the site name."""
+    entity_type: task|subtask|test|campaign. http(s) links (title defaults to the site name), or a Notebook page or
+    board as #notebook/<note id>, or one code card on a board as #notebook/<note id>/card/<card id>."""
     return db.add_attachment(entity_type, entity_id, url, title, note)
 
 
@@ -623,6 +624,32 @@ def empty_note_trash() -> dict:
 def get_backlinks(note_id: int) -> list[dict]:
     """Notes that link to this note."""
     return db.get_backlinks(note_id)
+
+
+@mcp.tool()
+def get_card(note_id: int, card_id: str) -> dict:
+    """One live code card on a board: its HTML, CSS, JS, name and page width (the board's get_note outline lists
+    cards with their ids), plus the board's version for set_card_code."""
+    return db.get_card(note_id, card_id)
+
+
+@mcp.tool()
+def set_card_code(note_id: int, card_id: str, base_version: int | None = None, html: str | None = None,
+                  css: str | None = None, js: str | None = None, name: str | None = None,
+                  width: int | None = None) -> dict:
+    """Change a code card: html (a fragment, or a whole page), css, js, name, width (the page width it is laid out at:
+    1440 desktop, 768 tablet, 390 phone). Only what you pass changes. Pass base_version from get_card / get_note so an
+    edit Jack made since is never overwritten (you get an error instead: re-read and try again)."""
+    return db.set_card_code(note_id, card_id, base_version, html, css, js, name, width)
+
+
+@mcp.tool()
+def add_card(note_id: int, html: str = "", css: str = "", js: str = "", name: str = "", width: int = 1440,
+             beside: str | None = None, base_version: int | None = None) -> dict:
+    """Add a live code card to a board: a real page (HTML/CSS/JS, runs sandboxed) drawn on the board. To turn a
+    sketched frame into a page, read the board with get_note, write the page, and pass beside=<frame id> so the card
+    lands next to the sketch. width: 1440 desktop, 768 tablet, 390 phone."""
+    return db.add_card(note_id, html, css, js, name, width, beside, base_version)
 
 
 @mcp.tool()

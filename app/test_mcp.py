@@ -176,6 +176,12 @@ async def main():
             bd = data(await s.call_tool("add_note", {"title": "Flow", "kind": "board"}))
             assert bd["kind"] == "board" and data(await s.call_tool("get_note", {"note_id": bd["id"]}))["markdown"] == "(empty board)\n"
             assert (await s.call_tool("append_to_note", {"note_id": bd["id"], "markdown": "x"})).isError
+            cd = data(await s.call_tool("add_card", {"note_id": bd["id"], "html": "<h1>Hi</h1>", "name": "Hero"}))
+            assert cd["width"] == 1440 and "Code card \"Hero\"" in data(await s.call_tool("get_note", {"note_id": bd["id"]}))["markdown"]
+            got = data(await s.call_tool("get_card", {"note_id": bd["id"], "card_id": cd["id"]}))
+            up = data(await s.call_tool("set_card_code", {"note_id": bd["id"], "card_id": cd["id"], "base_version": got["version"], "css": "h1{}"}))
+            assert up["css"] == "h1{}" and up["html"] == "<h1>Hi</h1>"
+            assert (await s.call_tool("set_card_code", {"note_id": bd["id"], "card_id": cd["id"], "base_version": got["version"], "js": "x"})).isError
             assert data(await s.call_tool("trash_note", {"note_id": bd["id"]}))["trashed"] == [bd["id"]]
             assert data(await s.call_tool("move_note", {"note_id": lk["id"], "parent_id": nt["id"]}))["folder_id"] == fo["id"]
             assert len(items(await s.call_tool("list_notes", {"folder_id": fo["id"]}))) == 2

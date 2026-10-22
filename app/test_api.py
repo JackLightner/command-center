@@ -292,6 +292,14 @@ assert call("get", f"/api/notes/{bd['id']}").json["trashed_at"] is None, "nothin
 assert c.get("/api/notes", headers=dict(H, Origin="http://127.0.0.1:5000", **{"Sec-Fetch-Site": "same-origin"})).status_code == 200
 assert c.get("/api/files/" + "0" * 64 + ".png", headers=dict(H, Origin="null")).status_code == 404, "images stay readable (404: none here)"
 assert c.get("/", headers=dict(H, **{"Sec-Fetch-Site": "cross-site"})).status_code == 200, "only the API is guarded"
+cd = call("post", f"/api/notes/{bd['id']}/cards", json={"html": "<p>x</p>", "width": 768, "beside": "a"})
+assert cd.status_code == 201 and cd.json["width"] == 768
+cid, v = cd.json["id"], cd.json["version"]
+assert call("get", f"/api/notes/{bd['id']}/cards/{cid}").json["html"] == "<p>x</p>"
+assert call("patch", f"/api/notes/{bd['id']}/cards/{cid}", json={"base_version": v, "js": "go()"}).json["js"] == "go()"
+assert call("patch", f"/api/notes/{bd['id']}/cards/{cid}", json={"base_version": v, "js": "old"}).status_code == 409
+assert call("get", f"/api/notes/{bd['id']}/cards/nope").status_code == 400
+assert call("post", "/api/tasks/1/attachments", json={"url": f"#notebook/{bd['id']}/card/{cid}"}).json["note"] == "Code card"
 call("post", f"/api/notes/{bd['id']}/trash"), call("delete", f"/api/notes/{bd['id']}")
 assert call("post", f"/api/notes/{p['id']}/move", json={"folder_id": sub_f["id"]}).json["folder_id"] == sub_f["id"]
 assert [x["id"] for x in call("put", "/api/notes/order", json={"folder_id": sub_f["id"], "ids": [nid, p["id"]]}).json] == [nid, p["id"]]
