@@ -449,20 +449,23 @@
       snapBars(box);
     });
   };
-  /* Flexible widths leave 30 bars at ~5.4px each, which the browser rounds to 5 or 6: uneven. Give every bar the
-     same whole-pixel width and gap (tighter when there are many) and let the spare pixels sit on the left. */
+  /* Flexible widths leave 30 bars at ~5.4px each, which the browser rounds to 5 or 6: uneven. Every bar gets the
+     same width in whole screen pixels (devicePixelRatio, so Windows display scaling counts), and the pixels left
+     over are spread one at a time across the gaps, so the bars still run edge to edge under the number. */
   function snapBars(box) {
-    var bars = box.querySelectorAll('.bar'), n = bars.length, w = box.clientWidth;
-    if (!n || !w) return;
-    var gap = n > 20 ? 2 : n > 10 ? 3 : 4, bw = Math.max(1, Math.floor((w - gap * (n - 1)) / n));
+    var bars = box.querySelectorAll('.bar'), n = bars.length, r = box.getBoundingClientRect();
+    if (!n || !r.width) return;
+    var dpr = window.devicePixelRatio || 1, L = Math.ceil(r.left * dpr - 0.01), R = Math.floor(r.right * dpr + 0.01), W = R - L;
+    var gap = Math.round((n > 20 ? 2 : n > 10 ? 3 : 4) * dpr), bw = Math.max(1, Math.floor((W - gap * (n - 1)) / n));
+    var spare = Math.max(0, W - bw * n - gap * (n - 1)), shift = L / dpr - r.left;
     box.classList.add('live-snap');
-    box.style.setProperty('--bw', bw + 'px');
-    box.style.setProperty('--bgap', gap + 'px');
-    box.classList.toggle('live-thin', bw < 8);
-    // the card can sit on a fraction of a pixel, which blurs every bar edge: nudge the bars onto whole device pixels
-    box.style.setProperty('--bshift', '0px');
-    var dpr = window.devicePixelRatio || 1, x = bars[0].getBoundingClientRect().left * dpr;
-    box.style.setProperty('--bshift', -((x - Math.floor(x)) / dpr).toFixed(3) + 'px');
+    box.classList.toggle('live-thin', bw / dpr < 8);
+    Array.prototype.forEach.call(bars, function (b, i) {
+      var extra = n > 1 ? Math.floor(i * spare / (n - 1)) - Math.floor((i - 1) * spare / (n - 1)) : 0;
+      b.style.width = (bw / dpr) + 'px';
+      b.style.marginLeft = i ? ((gap + extra) / dpr) + 'px' : '0px';
+      b.style.transform = shift ? 'translateX(' + shift.toFixed(3) + 'px)' : '';
+    });
   }
   var snapT;
   window.addEventListener('resize', function () {

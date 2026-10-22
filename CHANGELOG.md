@@ -15,6 +15,11 @@ the last one. Dates before 2026-10-20 come from the build chats and the database
 ### Changed
 - On the Weekly update, the Covers line just says "edited" once you've changed the draft.
 
+## 0.20.2 — 2026-10-21 — Bars line up on At A Glance
+### Fixed
+- The bars under each number start right under it and end at the card's edge again, instead of starting
+  indented; they stay even at any window size and display scaling.
+
 ## 0.20.1 — 2026-10-21 — Even bars on At A Glance
 ### Fixed
 - The daily bars under each number (Last 28 and 30 days) are all the same width with even gaps, instead of a
