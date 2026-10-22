@@ -11,6 +11,10 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.25.2 — 2026-10-22 — Cleaner comment drawer
+### Changed
+- The comment drawer header shows just the task name; the "Links and comments" caption is gone.
+
 ## 0.25.1 — 2026-10-22 — "Nurse Mike" counts as brand
 ### Changed
 - Brand vs non-brand counts searches for "nurse mike" as brand, alongside Simple Nursing.
