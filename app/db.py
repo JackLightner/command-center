@@ -65,7 +65,7 @@ GROUPS = ("Owned", "Earned")
 AGGS = ("sum", "avg", "last", "ratio")
 FMTS = ("int", "k", "pct", "usd", "score")
 PANELS = ("organic", "ai", "klaviyo")
-PERIODS = ("yesterday", "7d", "28d", "30d", "mtd", "sem")
+PERIODS = ("yesterday", "7d", "28d", "30d", "90d", "mtd", "ytd", "sem")
 DEFAULT_PERIOD = "30d"
 COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
@@ -2166,6 +2166,10 @@ def _period_window(period, end_d, sem_start):
         return end_d - timedelta(days=27), end_d
     if period == "30d":
         return end_d - timedelta(days=29), end_d
+    if period == "90d":
+        return end_d - timedelta(days=89), end_d
+    if period == "ytd":
+        return end_d.replace(month=1, day=1), end_d
     if period == "mtd":
         return end_d.replace(day=1), end_d
     if not sem_start:
@@ -2274,6 +2278,47 @@ def kpi_trend(metric_key, grain="weekly", buckets=None, end=None, compare="yoy")
             pri, _m = _metric_value(c, d, ps.isoformat(), pe.isoformat())
             out.append({"start": s.isoformat(), "end": e.isoformat(), "value": cur, "prior": pri})
     return {"metric_key": metric_key, "grain": grain, "compare": compare, "points": out}
+
+
+def kpi_bars(metric_key, period=DEFAULT_PERIOD, end=None):
+    """The small chart under a Today card: the same days as kpi_summary's window for this metric
+    (its own newest day; a ratio with mature_days reads that far back), split into bars. Up to 31 days:
+    one bar a day. Up to 120: 7-day bars counted back from the last day (the oldest may be shorter).
+    Longer: calendar months. A sum's bar is its average per day (`per_day`), so a short bar isn't a
+    partial one; rates are the rate over the bar's days."""
+    _check(period, PERIODS, "period", nullable=False)
+    with tx() as c:
+        d = _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
+        if not d:
+            raise DashboardError(f"unknown metric_key '{metric_key}'")
+        settings = _settings(c)
+        end_d = _d(_check_date(end)) if end else _metric_end(d, _latest_by_metric(c), _latest_data_date(c))
+        s, e = _period_window(period, end_d, settings.get("semester_start"))
+        md = timedelta(days=d.get("mature_days") or 0)
+        s, e = s - md, e - md
+        days = (e - s).days + 1
+        if days <= 31:
+            spans, grain = [(s + timedelta(days=i), s + timedelta(days=i)) for i in range(days)], "day"
+        elif days <= 120:
+            spans, grain, hi = [], "week", e
+            while hi >= s:
+                spans.insert(0, (max(s, hi - timedelta(days=6)), hi))
+                hi -= timedelta(days=7)
+        else:
+            spans, grain, lo = [], "month", s
+            while lo <= e:
+                nxt = (lo.replace(day=1) + timedelta(days=32)).replace(day=1)
+                spans.append((lo, min(e, nxt - timedelta(days=1))))
+                lo = nxt
+        per_day = d["agg"] == "sum" and grain != "day"
+        bars = []
+        for a, b in spans:
+            v, n = _metric_value(c, d, a.isoformat(), b.isoformat())
+            if v is not None and per_day:
+                v = v / n if n else None
+            bars.append({"start": a.isoformat(), "end": b.isoformat(), "value": v, "days_with_data": n})
+    return {"metric_key": metric_key, "period": period, "grain": grain, "per_day": per_day,
+            "window": [s.isoformat(), e.isoformat()], "bars": bars}
 
 
 def get_yoy(metric_key, end=None, days=7, offset_days=364):

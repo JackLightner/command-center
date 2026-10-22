@@ -25,7 +25,7 @@
     tasks: {}, tests: {}, events: {}, subs: {}, // server ids we know about -> true
     groups: { task: [], test: [] },            // last group lists the server confirmed [{id,name}]
     order: { task: {}, test: {}, sub: {} },    // last item order the server confirmed, per group / per parent task
-    delAt: {}, settings: {}, daily: {}, hasKpi: false, win: {}, offline: false, rendering: false, feeds: [], cardWin: {},
+    delAt: {}, settings: {}, daily: {}, hasKpi: false, win: {}, offline: false, rendering: false, feeds: [], bars: {},
     campaigns: [], campComments: {}                 // read-only here; campaigns.js owns the Campaigns page
   };
   var FT = ['t', 'l', 'ch', 'pr', 'tl', 'due', 'est', 'col', 'link', 'g', 'owns', 'cid', 'ws'];   // tracked task fields (cid = campaign id, ws = workstream)
@@ -327,13 +327,20 @@
     if (w[0] === w[1]) return iso2md(w[1]);
     return iso2md(w[0]) + ' – ' + (w[0].slice(0, 7) === w[1].slice(0, 7) ? +w[1].slice(8) : iso2md(w[1]));
   }
+  var PERIODS = ['7d', '28d', '30d', '90d', 'ytd'];                 // the At A Glance date menu, in order
+  var PERIOD_NAMES = { '7d': 'Last 7 days', '28d': 'Last 28 days', '30d': 'Last 30 days', '90d': 'Last 90 days', ytd: 'This year' };
+  var CARD_KEYS = { trials: 'free_trial_starts', paid: 'trial_to_paid', sales: 'sales_usd' };
   function loadKpis() {
-    var per = ['yesterday', '7d', '30d', 'mtd'], out = {}, jobs = [];
-    if (S.settings.semester_start) per.push('sem');
-    per.forEach(function (p) {
+    var out = {}, jobs = [], bars = {};
+    PERIODS.forEach(function (p) {
       ['yoy', 'sem', 'prev'].forEach(function (c) {
         jobs.push(api('GET', '/kpis/summary?period=' + p + '&compare=' + c + '&headline=true')
           .then(function (r) { (out[p] = out[p] || {})[c] = r; }, function () { }));
+      });
+      // the bars under each card cover the same days as the card's number
+      Object.keys(CARD_KEYS).forEach(function (n) {
+        jobs.push(api('GET', '/kpis/' + CARD_KEYS[n] + '/bars?period=' + p)
+          .then(function (r) { (bars[p] = bars[p] || {})[n] = r; }, function () { }));
       });
     });
     var trends = ['free_trial_starts', 'trial_to_paid', 'sales_usd'], tr = { weekly: {}, daily: {} };
@@ -347,7 +354,7 @@
     jobs.push(api('GET', '/ai/predictiveness?weeks=26').then(function (r) { ai.pred = r; }, function () { }));
     jobs.push(api('GET', '/ai/revenue-link?weeks=26').then(function (r) { ai.rev = r; }, function () { }));
     jobs.push(api('GET', '/breakdowns/ai').then(function (r) { ai.bd = r; }, function () { }));
-    return Promise.all(jobs).then(function () { return { out: out, tr: tr, ai: ai }; });
+    return Promise.all(jobs).then(function () { return { out: out, tr: tr, ai: ai, bars: bars }; });
   }
 
   /* AI search report (aiModel / aiBodyHTML in the mockup read these): real weekly series once the sync has
@@ -373,28 +380,25 @@
     function metric(p, c, key) { var r = out[p] && out[p][c]; return r ? r.metrics.filter(function (m) { return m.metric_key === key; })[0] : null; }
     // 'x' = nothing to compare (shown as a dash); 'n' = still maturing (a cohort that hasn't had time to convert)
     function dPct(cur, pri) { return (cur == null || pri == null || pri === 0) ? 'x' : pctD(cur, pri); }
-    function dPt(cur, pri) { return cur == null ? 'x' : pri == null ? 'n' : ptD(cur, pri); }
-    ['yesterday', '7d', '30d', 'mtd', 'sem'].forEach(function (p) {
+    S.bars = k.bars || {};
+    PERIODS.forEach(function (p) {
       var yo = out[p] && out[p].yoy;
       S.win[p] = yo ? yo.window : null;
       var t = metric(p, 'yoy', 'free_trial_starts'), s = metric(p, 'yoy', 'sales_usd'), r = metric(p, 'yoy', 'trial_to_paid');
-      // each card's own days: a source running behind ends earlier; trial to paid reads the trials from 30 days back
-      S.cardWin[p] = { trials: t && t.window, paid: r && r.window, sales: s && s.window,
-                       has: { trials: !!(t && t.days_with_data.current), paid: !!(r && r.days_with_data.current), sales: !!(s && s.days_with_data.current) } };
       var tS = metric(p, 'sem', 'free_trial_starts'), sS = metric(p, 'sem', 'sales_usd'), rS = metric(p, 'sem', 'trial_to_paid');
       var tP = metric(p, 'prev', 'free_trial_starts'), sP = metric(p, 'prev', 'sales_usd'), rP = metric(p, 'prev', 'trial_to_paid');
       var tc = t && t.current, sc = s && s.current, rc = r && r.current;
       if (tc != null || sc != null || rc != null) any = true;
       GLANCE[p] = {
-        l: yo ? rangeLabel(yo.window) : (p === 'sem' ? 'Set semester start' : 'No data yet'),
+        l: PERIOD_NAMES[p],
         m: {
           trials: [tc == null ? '—' : Math.round(tc).toLocaleString('en-US'), dPct(tc, t && t.prior), dPct(tc, tS && tS.prior), dPct(tc, tP && tP.prior)],
-          paid: [rc == null ? '—' : rc.toFixed(1) + '%', dPt(rc, r && r.prior), dPt(rc, rS && rS.prior), dPt(rc, rP && rP.prior)],
+          // the change in the rate is shown like the others: percent change vs the comparison rate
+          paid: [rc == null ? '—' : rc.toFixed(1) + '%', dPct(rc, r && r.prior), dPct(rc, rS && rS.prior), dPct(rc, rP && rP.prior)],
           sales: [sc == null ? '—' : usd(sc), dPct(sc, s && s.prior), dPct(sc, sS && sS.prior), dPct(sc, sP && sP.prior)]
         }
       };
     });
-    GLANCE['28d'] = GLANCE['30d'];   // the mockup still names 28 days in a couple of places (scale base, custom range)
     S.hasKpi = any;
     setAi(k.ai);
 
@@ -409,8 +413,8 @@
     });
   }
 
-  /* Under each At A Glance card: which days it covers, and a warning when its feed is stale or the last
-     pull failed (data_feeds, written by the morning routine's files). */
+  /* Under each At A Glance card: a warning only when its feed is stale or the last pull failed
+     (data_feeds, written by the morning routine's files). */
   var FEED_OF = { trials: 'trials', paid: 'trials' };
   function feedNote(n) {
     var f = S.feeds.filter(function (x) { return x.feed === FEED_OF[n]; })[0];
@@ -420,21 +424,29 @@
     return { cls: 'warn', txt: 'Last pull failed; showing ' + iso2md(f.data_through), tip: f.last_error || '' };
   }
   function cardNotes() {
-    var cw = S.cardWin[curP];
     $$('.sc[data-m]').forEach(function (el) {
-      var n = el.dataset.m, w = cw && cw[n], note = el.querySelector('.live-asof');
+      var n = el.dataset.m, note = el.querySelector('.live-asof'), fn = feedNote(n);
       if (!note) { note = document.createElement('div'); note.className = 'live-asof'; el.insertBefore(note, el.querySelector('.yb')); }
-      var txt = '';
-      if (window.customOn || !w || !cw.has[n]) txt = '';
-      else if (n === 'paid') txt = 'Trials started ' + rangeShort(w);
-      else txt = 'Through ' + iso2md(w[1]);
-      var fn = feedNote(n);
-      note.innerHTML = (txt ? '<span>' + esc(txt) + '</span>' : '') +
-        (fn ? '<span class="live-feed ' + fn.cls + '" title="' + esc(fn.tip) + '">' + esc(fn.txt) + '</span>' : '');
-      note.hidden = !txt && !fn;
+      note.innerHTML = fn ? '<span class="live-feed ' + fn.cls + '" title="' + esc(fn.tip) + '">' + esc(fn.txt) + '</span>' : '';
+      note.hidden = !fn;
     });
   }
-  window.renderGlance = (function (orig) { return function () { var r = orig.apply(this, arguments); cardNotes(); return r; }; })(window.renderGlance);
+  window.renderGlance = (function (orig) { return function () { var r = orig.apply(this, arguments); cardNotes(); drawToday(); return r; }; })(window.renderGlance);
+  /* The bars under each card: the same days as the card's number (kpi_bars), so they change with the period.
+     A day per bar up to a month, then weeks, then months; counts are per day so a short bar isn't a partial one. */
+  window.drawToday = function () {
+    var per = S.bars[curP] || {};
+    $$('.sc[data-m]').forEach(function (el) {
+      var n = el.dataset.m, b = per[n], box = el.querySelector('.yb');
+      if (!box) return;
+      if (!b) { drawBars(box, [], [], FMT[n], 60, n === 'paid', false); return; }
+      var div = n === 'sales' ? 1000 : 1;
+      var vals = b.bars.map(function (x) { return x.value == null ? null : x.value / div; });
+      var labels = b.bars.map(function (x) { return b.grain === 'day' ? iso2md(x.start) : rangeShort([x.start, x.end]); });
+      var fmt = b.per_day ? function (x) { return FMT[n](x) + ' a day'; } : FMT[n];
+      drawBars(box, vals, labels, fmt, 60, n === 'paid', false);
+    });
+  };
 
   window.dailySeries = function (k) { return S.daily[k] || { v: [], l: [] }; };
   window.deltaOf = (function (orig) { return function (c) { return c === 'x' ? { up: null, txt: 'No comparison' } : orig(c); }; })(window.deltaOf);
@@ -450,11 +462,8 @@
     var w = S.win, lab = function (p) { return w[p] ? rangeShort(w[p]) : ''; };
     return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
       '<div class="dpop dPop" role="listbox" aria-label="Date range" hidden>' +
-      '<button role="option" data-p="yesterday"><span>Latest day</span><small>' + lab('yesterday') + '</small></button>' +
-      '<button role="option" data-p="7d"><span>Last 7 days</span><small>' + lab('7d') + '</small></button>' +
-      '<button role="option" data-p="30d"><span>Last 30 days</span><small>' + lab('30d') + '</small></button>' +
-      '<button role="option" data-p="mtd"><span>Month to date</span><small>' + lab('mtd') + '</small></button>' +
-      '<button role="option" data-p="sem"><span>Semester to date</span><small>' + (lab('sem') || 'not set') + '</small></button></div></div>' +
+      PERIODS.map(function (p) { return '<button role="option" data-p="' + p + '"><span>' + PERIOD_NAMES[p] + '</span><small>' + lab(p) + '</small></button>'; }).join('') +
+      '</div></div>' +
       '<div class="dsel"><button class="btn cBtn" aria-haspopup="listbox" aria-expanded="false"><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
       '<div class="dpop cpop cPop" role="listbox" aria-label="Compare to" hidden>' +
       '<button role="option" data-c="yoy"><span>Last year</span><small>same weekdays</small></button>' +
@@ -493,7 +502,8 @@
 
   function renderKpiParts() {
     $$('.ctl').forEach(function (x) { x.innerHTML = ctlHTML(); });
-    window.curLabel = (GLANCE[curP] || GLANCE['30d']).l;
+    if (!GLANCE[curP]) curP = '30d';
+    window.curLabel = GLANCE[curP].l;
     drawToday(); renderGlance();
     if ($('#v-metric').classList.contains('is-active')) renderMetric(curM);
   }

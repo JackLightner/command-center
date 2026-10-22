@@ -601,6 +601,12 @@ def kpi_trend(key):
                                 a.get("compare", "yoy")))
 
 
+@app.get("/api/kpis/<key>/bars")
+def kpi_bars(key):
+    a = request.args
+    return jsonify(db.kpi_bars(key, a.get("period", db.DEFAULT_PERIOD), a.get("end")))
+
+
 @app.get("/api/ai/predictiveness")
 def ai_predictiveness():
     a = request.args

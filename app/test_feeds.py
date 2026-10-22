@@ -109,6 +109,34 @@ assert wk[-1]["value"] is None and wk[0]["value"] is not None, "weeks still matu
 dl = db.kpi_trend("trial_to_paid", "daily", buckets=3)["points"]
 assert dl[-1]["start"] == "2026-09-20" and round(dl[-1]["value"], 1) == 12.5
 
+# ---- the bars under each card cover the same days as the card
+b7 = db.kpi_bars("free_trial_starts", "7d")
+assert b7["grain"] == "day" and len(b7["bars"]) == 7 and b7["bars"][-1]["start"] == "2026-10-20" and not b7["per_day"]
+b30 = db.kpi_bars("free_trial_starts")
+assert b30["period"] == "30d" and len(b30["bars"]) == 30 and b30["window"] == s["free_trial_starts"]["window"]
+assert sum(x["value"] for x in b30["bars"]) == s["free_trial_starts"]["current"], "the bars add up to the number"
+bp = db.kpi_bars("trial_to_paid")
+assert bp["window"] == s["trial_to_paid"]["window"] and all(x["value"] is not None for x in bp["bars"]), \
+    "trial-to-paid bars are the matured trials, none left blank"
+b90 = db.kpi_bars("free_trial_starts", "90d")
+assert b90["grain"] == "week" and b90["per_day"] and len(b90["bars"]) == 13
+assert b90["bars"][-1] == {"start": "2026-10-14", "end": "2026-10-20", "value": 300.0, "days_with_data": 7}
+assert b90["bars"][0]["start"] == "2026-07-23" and b90["bars"][0]["end"] == "2026-07-28", "the oldest bar may be short"
+assert b90["bars"][0]["value"] is None, "no data that far back in this test"
+by = db.kpi_bars("free_trial_starts", "ytd")
+assert by["grain"] == "month" and by["window"] == ["2026-01-01", "2026-10-20"] and len(by["bars"]) == 10
+assert by["bars"][-1]["start"] == "2026-10-01" and by["bars"][-1]["value"] == 625.0      # per day, Oct 1-20 (13 x 800, 7 x 300)
+assert db.kpi_bars("sales_usd", "7d")["bars"][-1]["start"] == "2026-10-13", "sales end on their own day"
+assert db.kpi_summary("90d")["window"] == ["2026-07-23", "2026-10-20"]
+assert db.kpi_summary("ytd")["window"] == ["2026-01-01", "2026-10-20"]
+assert raises(db.kpi_bars, "free_trial_starts", "bogus") and raises(db.kpi_bars, "nope")
+import api  # noqa: E402
+import mcp_server  # noqa: E402
+cl = api.app.test_client()
+assert len(cl.get("/api/kpis/free_trial_starts/bars?period=7d").json["bars"]) == 7
+assert cl.get("/api/kpis/free_trial_starts/bars?period=zzz").status_code == 400
+assert callable(mcp_server.get_kpi_bars)
+
 # ---- the drop folder: the routine's files are picked up, totals must match, errors are shown
 drop = feeds.FEEDS_DIR
 os.makedirs(drop)

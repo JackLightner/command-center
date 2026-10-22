@@ -88,7 +88,7 @@ def list_kpi_defs() -> list[dict]:
 def get_kpi_summary(period: str = "30d", compare: str = "yoy", end: str | None = None,
                     panel: str | None = None, headline: bool | None = None,
                     loop: str | None = None) -> dict:
-    """Metrics for a period with the comparison. period: yesterday|7d|28d|30d|mtd|sem.
+    """Metrics for a period with the comparison. period: yesterday|7d|28d|30d|90d|mtd|ytd|sem.
     compare: yoy (same weekdays last year) | sem (last year by semester week) | prev (previous
     period). Without `end` each metric ends on its own newest day (its as_of); a ratio with
     mature_days (trial_to_paid: 30) reads that many days back (its window). delta is percent for
@@ -120,6 +120,13 @@ def get_kpi_trend(metric_key: str, grain: str = "weekly", buckets: int | None = 
     """Chart series for one metric: weekly (Monday-start) or daily buckets, each with the
     comparison value for the same days."""
     return db.kpi_trend(metric_key, grain, buckets, end, compare)
+
+
+@mcp.tool()
+def get_kpi_bars(metric_key: str, period: str = "30d", end: str | None = None) -> dict:
+    """The bars under a Today card: the same days as get_kpi_summary's window for this metric, one bar
+    a day up to 31 days, 7-day bars up to 120, months beyond. Sums are per-day averages (per_day)."""
+    return db.kpi_bars(metric_key, period, end)
 
 
 @mcp.tool()

@@ -11,6 +11,18 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.19.0 — 2026-10-21 — At A Glance periods
+The date menu has the periods you use, and the bars under each number follow it.
+### Added
+- Last 90 days and This year in the At A Glance date menu (with Last 7, 28 and 30 days).
+### Changed
+- The date button names the period ("Last 30 days"); the dates sit beside each choice in the menu.
+- Trial to paid's change is a percent change, like the other cards (a rise from 10.7% to 14.3% shows as 33%).
+- The labels under each number are gone; a warning still appears there if the trials pull failed or is stale.
+### Fixed
+- The bars under each number cover the same days as the number: a bar a day up to a month, weeks for 90 days,
+  months for this year. Before, they always showed the last 12 weeks.
+
 ## 0.18.0 — 2026-10-21 — Free trials arrive on their own
 Free trial starts and trial-to-paid now fill in every morning from Power BI, and Today shows the last 30 days.
 ### Added

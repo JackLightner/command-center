@@ -240,14 +240,19 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `app/feeds.py` (no SQL) git-pulls the clone at `data/feeds` (or `DASHBOARD_FEEDS_DIR`) on start and every 15 min
   from api.py, checks the totals and calls `db.ingest_feed`. The newer of the two files wins. Setup and the
   Redshift path: docs/trial-feed.md. API `/api/feeds` (+ `/<feed>/ingest`, `/<feed>/error`, `/sync`); MCP
-  `ingest_feed`, `record_feed_error`, `get_feed_status`. Today shows each card's days ("Through Oct 20") and a
-  warning when the feed is stale or failed (live.js `cardNotes`, wraps `renderGlance`).
+  `ingest_feed`, `record_feed_error`, `get_feed_status`. Today shows a warning under the trial cards when the
+  feed is stale or failed (live.js `cardNotes`, wraps `renderGlance`).
 - KPI windows (v13): the default period is rolling 30 days (`DEFAULT_PERIOD = "30d"`; `28d` still works for
   callers). Without `end`, each metric's window ends on its own newest day (a ratio: its denominator's), returned
   as per-metric `as_of` / `window` / `prior_window`. `kpi_defs.mature_days` (ratios only; trial_to_paid = 30)
   shifts that ratio's window back so every trial counted has had 30 days to pay; daily trends end that much
-  earlier, weekly trends keep the shared weeks and leave maturing weeks None. live.js keeps `GLANCE['28d']` as an
-  alias of `30d` because the mockup still names it.
+  earlier, weekly trends keep the shared weeks and leave maturing weeks None. Periods also include `90d` and `ytd`
+  (Jan 1 to the end day). `db.kpi_bars(metric, period)` (API `/api/kpis/<key>/bars`, MCP `get_kpi_bars`) is the
+  chart under a Today card: exactly the metric's summary window, a bar per day up to 31 days, 7-day bars counted
+  back from the end up to 120, calendar months beyond; sums are per-day averages when a bar spans days.
+  At A Glance (live.js): the date menu is `PERIODS` (7d, 28d, 30d, 90d, ytd) with `PERIOD_NAMES`, the button shows
+  the period's name (`GLANCE[p].l`), every card's change is a percent change (trial to paid too), and live.js
+  replaces `drawToday` to draw `S.bars[curP]` instead of the mockup's 12 fixed weeks.
 
 ## Data model (schema version 2)
 - Tasks carry several `channels` (JSON list), `priority`, `owner`, `project`, `start_date`/`due_date`,
