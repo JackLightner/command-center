@@ -22,7 +22,7 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 5 and "</body>" in html
+assert html.count("<script src=") == 6 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
@@ -41,6 +41,15 @@ for name, marker in (("admin.js", "v-admin"), ("admin.css", "adm-foot")):
     assert r.status_code == 200 and marker in r.get_data(as_text=True), name
 assert 'class="rail"' in html and 'id="main"' in html, "admin.js puts its menu in the mockup's .rail and its page in #main"
 assert c.get("/api/changelog", headers=H).json["releases"], "the Changelog page needs releases from CHANGELOG.md"
+
+# collapsible panels: hooks the mockup's .rail / .brand and the notebook's .nb-side / .nb-bar
+assert html.index('src="collapse.js"') > html.index('src="admin.js"') and 'href="collapse.css"' in html
+for name, marker in (("collapse.js", "cc.pages.board"), ("collapse.css", "col-rail-off")):
+    r = c.get("/" + name, headers=H)
+    assert r.status_code == 200 and marker in r.get_data(as_text=True), name
+nbjs = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
+assert all(s in nbjs for s in ('class="nb-side"', 'class="nb-bar"', "nb-title")) and 'class="brand"' in html, \
+    "collapse.js needs .nb-side, .nb-bar and the rail's .brand"
 
 # the Notebook: an ES module importing the saved TipTap copy, so .js must be served as JavaScript
 assert html.index('<script type="module" src="notebook.js">') > html.index('src="campaigns.js"') and 'href="notebook.css"' in html

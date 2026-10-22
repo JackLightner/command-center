@@ -11,6 +11,17 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.29.0 — 2026-10-22 — Collapsible menus
+More room for boards and wide pages: both side menus can be tucked away.
+### Added
+- A button beside the Command Center name shrinks the sidebar to a slim strip of icons. Hover the strip and the full
+  sidebar slides over the page; move away and it tucks back.
+- In the Notebook, a button at the left of the page bar hides the Pages list. Move the mouse to the left edge of the
+  page and the list slides over, so you can still jump to another page.
+- Ctrl + \ hides or shows both menus at once.
+- Boards open with the Pages list hidden, so the whole screen is the canvas; regular pages keep it open. Each menu
+  remembers how you left it.
+
 ## 0.28.0 — 2026-10-22 — From board to production
 Code cards leave the board as real pages, Claude can build them from your sketches, and boards attach to tasks.
 ### Added
