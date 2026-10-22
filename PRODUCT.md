@@ -53,6 +53,9 @@ None yet: no real KPI values, targets, baselines, or example weekly email. All m
    "Edits save automatically", "the schedule keeps it as it is"). Labels, values and controls only; behavior
    that needs explaining gets fixed, or goes in the changelog or docs, not on screen. Errors and empty states
    still say what happened and what to do.
+7. Show, don't label: where a visual can carry the meaning (a dotted comparison line, a colour, a selected state
+   in a menu), don't add words for it too. A control doesn't spell out a setting it already shows, e.g. the date
+   button reads "Last 28 days", not "Last 28 days · vs last year".
 
 ## Accessibility & Inclusion
 

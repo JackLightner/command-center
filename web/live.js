@@ -512,7 +512,7 @@
   })(window.drawBars);
   window.ctlHTML = function () {
     var w = S.win, lab = function (p) { return w[p] ? rangeShort(w[p]) : ''; };
-    return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
+    return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
       '<div class="dpop dPop" role="listbox" aria-label="Date range and comparison" hidden>' +
       PERIODS.map(function (p) { return '<button role="option" data-p="' + p + '"><span>' + PERIOD_NAMES[p] + '</span><small>' + lab(p) + '</small></button>'; }).join('') +
       cmpHTML() + '</div></div>';

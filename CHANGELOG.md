@@ -11,6 +11,10 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.24.2 — 2026-10-21 — Date button shows just the dates
+### Changed
+- The date button on At A Glance and Channels reads only the date range again; the comparison shows in the menu and as the dotted line.
+
 ## 0.24.1 — 2026-10-21 — Comparison moves into the date menu
 ### Fixed
 - Choosing what to compare against works again: the separate "vs Last year" menu opened off the edge of the screen.
