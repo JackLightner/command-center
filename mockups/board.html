@@ -577,6 +577,30 @@ details.test summary{grid-template-columns:20px 46px minmax(0,1.5fr) 70px 108px 
 .dl .ic{width:13px;height:13px;stroke-width:2.2}
 .dl.up{color:var(--good)}.dl.down{color:var(--bad)}.dl.neu{color:var(--text-3)}
 .bar.empty b{opacity:.25}
+.gl-acts{display:flex;gap:10px;align-items:center}
+.tsw{display:inline-flex;align-items:center;gap:9px;height:36px;padding:0 10px 0 11px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line-2);color:var(--text-2);transition:background .15s,color .15s}
+.tsw:hover{color:var(--text)}
+.tsw .ic{width:17px;height:17px}
+.tsw-k{position:relative;width:30px;height:18px;border-radius:9px;background:var(--line-2);transition:background .2s var(--ease)}
+.tsw-k::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.4);transition:transform .2s var(--ease)}
+.tsw[aria-checked="true"]{color:var(--text)}
+.tsw[aria-checked="true"] .tsw-k{background:var(--good)}
+.tsw[aria-checked="true"] .tsw-k::after{transform:translateX(12px)}
+.yb.yl{display:flex;gap:0;align-items:stretch;color:var(--text-2)}
+.yl svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.yl .ln{fill:none;stroke:var(--text-2);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.yl .lp{fill:none;stroke:var(--text-3);stroke-width:1.5;stroke-dasharray:2 4;stroke-linecap:round;opacity:.8;vector-effect:non-scaling-stroke}
+.yl .la{fill:url(#ylFill);stroke:none}
+.lpt{position:relative;flex:1;min-width:0;padding:0;background:none}
+.lpt::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;margin-left:-.5px;background:var(--line-2);opacity:0}
+.lpt i{position:absolute;left:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--text);box-shadow:0 0 0 2px var(--surface);opacity:0}
+.lpt:last-of-type i,.lpt.solo i{opacity:1}
+.lpt:hover::before,.lpt:focus-visible::before,.lpt.on::before{opacity:1}
+.lpt:hover i,.lpt:focus-visible i{opacity:1}
+.lpt.on i{opacity:1;background:var(--accent)}
+.tip small{font-size:13px;color:var(--text-3)}
+.yb.fade{animation:ybFade .15s var(--ease)}
+@keyframes ybFade{from{opacity:0}}
 .sample.live{border-style:solid;color:var(--text-2);gap:7px}
 .sample.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--good)}
 .tg{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--text-3)}
@@ -1119,7 +1143,7 @@ details[open] .car{transform:rotate(90deg)}
   <div class="today">
     <div>
       <section class="score" aria-label="At A Glance">
-        <div class="score-h"><h2>At A Glance</h2><div class="ctl"></div></div>
+        <div class="score-h"><h2>At A Glance</h2><div class="gl-acts"><button class="tsw" id="glLine" role="switch" aria-checked="false" aria-label="Trend line" title="Trend line"><svg class="ic"><use href="#i-trend"/></svg><span class="tsw-k"></span></button><div class="ctl"></div></div></div>
         <div class="score-b">
           <div class="sc" data-m="trials"><a class="sc-link" href="#metric/trials"><div class="sc-l">Free trial starts<svg class="ic go"><use href="#i-chev"/></svg></div><div class="sc-v">8,940</div></a><div class="sc-d"><span class="dl up"><svg class="ic"><use href="#i-up"/></svg><b>11.2%</b></span></div><div class="yb"></div></div>
           <div class="sc" data-m="paid"><span class="flow"><svg class="ic"><use href="#i-chev"/></svg></span><a class="sc-link" href="#metric/paid"><div class="sc-l">Trial to paid<svg class="ic go"><use href="#i-chev"/></svg></div><div class="sc-v">29.4%</div></a><div class="sc-d"><span class="dl up"><svg class="ic"><use href="#i-up"/></svg><b>1.1 pt</b></span></div><div class="yb"></div></div>
@@ -2880,21 +2904,57 @@ function drawBars(el,vals,labels,fmt,H,rate,weekly){
   el.innerHTML=out+'<span class="tip" hidden></span>';
   el.classList.toggle('last-on',true);
 }
-function drawToday(){
-  $$('.sc').forEach(function(el){var n=el.dataset.m;drawBars($('.yb',el),WEEKLY[n],WEEKS,FMT[n],60,n==='paid',true)});
+/* Trend line: the same points as the bars, plus the comparison period dotted behind them. The scale fits both
+   lines (not zero-based) so the shape shows. A missing point is a gap, never zero. Drawn in a viewBox one unit
+   per point, so it stays sharp at any width with nothing to measure; each point gets a hover column. */
+function drawTrend(el,vals,prior,labels,fmt,H,weekly,pname){
+  var n=vals.length,all=vals.concat(prior||[]).filter(function(x){return x!=null});
+  el.classList.add('yl');el.style.height=H+'px';
+  if(!all.length){el.innerHTML='<span class="tip" hidden></span>';return}
+  var lo=Math.min.apply(null,all),mx=Math.max.apply(null,all),pad=(mx-lo)*0.12||Math.abs(mx)*0.1||1,T=6,B=4;
+  var mn=lo>=0?Math.max(0,lo-pad):lo-pad;mx+=pad;
+  function y(v){return T+(mx-v)/(mx-mn)*(H-T-B)}
+  function path(vs){var d='',on=false;vs.forEach(function(v,i){if(v==null){on=false;return}d+=(on?'L':'M')+(i+.5)+' '+y(v).toFixed(2);on=true});return d}
+  function area(vs){
+    var d='',run=[];
+    function flush(){if(run.length>1)d+='M'+(run[0]+.5)+' '+H+run.map(function(i){return 'L'+(i+.5)+' '+y(vs[i]).toFixed(2)}).join('')+'L'+(run[run.length-1]+.5)+' '+H+'Z';run=[]}
+    vs.forEach(function(v,i){if(v==null)flush();else run.push(i)});flush();return d;
+  }
+  var svg='<svg viewBox="0 0 '+n+' '+H+'" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ylFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".16"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>'+
+    (prior?'<path class="lp" d="'+path(prior)+'"/>':'')+'<path class="la" d="'+area(vals)+'"/><path class="ln" d="'+path(vals)+'"/></svg>';
+  var pts=vals.map(function(v,i){
+    var t=(weekly?'Week of ':'')+labels[i],p=prior&&prior[i]!=null?fmt(prior[i])+' '+pname:'',val=v==null?'No data':fmt(v);
+    var solo=v!=null&&(i===0||vals[i-1]==null)&&(i===n-1||vals[i+1]==null);
+    return '<button class="lpt'+(solo?' solo':'')+'" data-t="'+t+'" data-v="'+val+'" data-p="'+p+'" aria-label="'+t+': '+val+(p?', '+p:'')+'">'+(v==null?'':'<i style="top:'+y(v).toFixed(1)+'px"></i>')+'</button>';
+  }).join('');
+  el.innerHTML=svg+pts+'<span class="tip" hidden></span>';
 }
+var glLine=!!UI.glLine;
+function drawToday(){
+  $$('.sc').forEach(function(el){
+    var n=el.dataset.m,box=$('.yb',el);box.classList.remove('yl');
+    if(glLine)drawTrend(box,WEEKLY[n],WEEKLY[n].map(function(v,i){return v==null?null:v*(0.9+0.06*Math.sin(i*1.7))}),WEEKS,FMT[n],60,true,'last year');
+    else drawBars(box,WEEKLY[n],WEEKS,FMT[n],60,n==='paid',true);
+  });
+}
+function syncLine(){var b=$('#glLine');if(b)b.setAttribute('aria-checked',glLine)}
+document.addEventListener('click',function(e){
+  if(!e.target.closest('#glLine'))return;
+  glLine=!glLine;UI.glLine=glLine;uiSave();syncLine();drawToday();
+  $$('.sc .yb').forEach(function(b){b.classList.remove('fade');void b.offsetWidth;b.classList.add('fade')});
+});
 function showTip(b){
   var box=b.parentNode,tip=$('.tip',box);if(!tip)return;
-  tip.innerHTML='<span>'+b.dataset.t+'</span><b>'+b.dataset.v+'</b>';tip.hidden=false;
+  tip.innerHTML='<span>'+b.dataset.t+'</span><b>'+b.dataset.v+'</b>'+(b.dataset.p?'<small>'+b.dataset.p+'</small>':'');tip.hidden=false;
   var bx=b.offsetLeft+b.offsetWidth/2,w=tip.offsetWidth,max=box.clientWidth-w;
   tip.style.left=Math.max(0,Math.min(bx-w/2,max))+'px';
 }
-document.addEventListener('mouseover',function(e){var b=e.target.closest('.bar');if(b)showTip(b)});
-document.addEventListener('focusin',function(e){var b=e.target.closest('.bar');if(b)showTip(b)});
-document.addEventListener('mouseout',function(e){var b=e.target.closest('.bar');if(!b)return;var box=b.parentNode,sel=$('.bar.on',box),tip=$('.tip',box);if(sel)showTip(sel);else if(tip)tip.hidden=true});
+document.addEventListener('mouseover',function(e){var b=e.target.closest('.bar,.lpt');if(b)showTip(b)});
+document.addEventListener('focusin',function(e){var b=e.target.closest('.bar,.lpt');if(b)showTip(b)});
+document.addEventListener('mouseout',function(e){var b=e.target.closest('.bar,.lpt');if(!b)return;var box=b.parentNode,sel=$('.bar.on,.lpt.on',box),tip=$('.tip',box);if(sel)showTip(sel);else if(tip)tip.hidden=true});
 document.addEventListener('click',function(e){
-  var b=e.target.closest('.bar');if(!b)return;e.stopPropagation();
-  var box=b.parentNode,was=b.classList.contains('on');$$('.bar.on',box).forEach(function(x){x.classList.remove('on')});
+  var b=e.target.closest('.bar,.lpt');if(!b)return;e.stopPropagation();
+  var box=b.parentNode,was=b.classList.contains('on');$$('.bar.on,.lpt.on',box).forEach(function(x){x.classList.remove('on')});
   if(!was){b.classList.add('on');showTip(b)}
 });
 /* ----- controls (date range + comparison), injected wherever .ctl appears ----- */
@@ -3014,7 +3074,7 @@ document.addEventListener('click',function(e){
   $$('.chart-h h2').forEach(function(h){h.textContent=chartMode==='weekly'?'Weekly':'Daily'});drawBig();
 });
 $$('.ctl').forEach(function(x){x.innerHTML=ctlHTML()});
-drawToday();renderGlance();renderMetric('trials');
+syncLine();drawToday();renderGlance();renderMetric('trials');
 /* ---------- Live tests rollup (reads the same TESTS data as the Tests view) ---------- */
 function renderLive(){
   var live=TESTS.filter(function(x){return x.s==='run'}),out='';

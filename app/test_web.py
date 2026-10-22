@@ -92,7 +92,7 @@ for fn in ("renderTestsTable", "refreshTests", "renderProjects", "filtersActive"
 needed = ["TASKS", "TESTS", "GROUPS", "TG", "EVENTS", "SUBS", "GLANCE", "WEEKLY", "WEEKS", "PEOPLE", "STATUS_OF", "TST",
           "renderProjects", "renderTop3", "refreshTests", "commit", "renderGlance", "drawToday", "renderMetric",
           "renderReporting", "renderLoop", "renderLive", "buildTiles", "route", "tlParse", "tlFmt", "iso2md",
-          "md2iso", "taskById", "testById", "tAlias", "tLabel", "personName", "setStatus", "drawBars", "ctlHTML",
+          "md2iso", "taskById", "testById", "tAlias", "tLabel", "personName", "setStatus", "drawBars", "drawTrend", "glLine", "curC", "ctlHTML",
           "dailySeries", "parseNum", "deltaOf", "scaleF", "pctD", "ptD", "usd", "toast", "esc", "chip",
           "cellHTML", "addTask", "toggleDone", "STATUS_OF", "PEOPLE",
           "visibleTasks", "groupsFor", "visCols", "renderTable", "renderToolbar", "renderProjects", "renderGantt", "setPMode",

@@ -125,7 +125,8 @@ def get_kpi_trend(metric_key: str, grain: str = "weekly", buckets: int | None = 
 @mcp.tool()
 def get_kpi_bars(metric_key: str, period: str = "30d", end: str | None = None) -> dict:
     """The bars under a Today card: the same days as get_kpi_summary's window for this metric, one bar
-    a day up to 31 days, 7-day bars up to 120, months beyond. Sums are per-day averages (per_day)."""
+    a day up to 31 days, 7-day bars up to 120, months beyond. Sums are per-day averages (per_day).
+    Each bar's `prior` holds the same days last year (yoy), by semester week (sem) and the previous period (prev)."""
     return db.kpi_bars(metric_key, period, end)
 
 

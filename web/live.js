@@ -434,17 +434,25 @@
   }
   window.renderGlance = (function (orig) { return function () { var r = orig.apply(this, arguments); cardNotes(); drawToday(); return r; }; })(window.renderGlance);
   /* The bars under each card: the same days as the card's number (kpi_bars), so they change with the period.
-     A day per bar up to a month, then weeks, then months; counts are per day so a short bar isn't a partial one. */
+     A day per bar up to a month, then weeks, then months; counts are per day so a short bar isn't a partial one.
+     With the trend switch on (the mockup's glLine) the same points are a line, the comparison's days dotted behind. */
+  var PRIOR_NAMES = { yoy: 'last year', sem: 'last year', prev: 'previous period' };
   window.drawToday = function () {
     var per = S.bars[curP] || {};
     $$('.sc[data-m]').forEach(function (el) {
       var n = el.dataset.m, b = per[n], box = el.querySelector('.yb');
       if (!box) return;
-      if (!b) { drawBars(box, [], [], FMT[n], 60, n === 'paid', false); return; }
+      box.classList.remove('yl');
+      if (!b) { (glLine ? drawTrend(box, [], null, [], FMT[n], 60, false, '') : drawBars(box, [], [], FMT[n], 60, n === 'paid', false)); return; }
       var div = n === 'sales' ? 1000 : 1;
       var vals = b.bars.map(function (x) { return x.value == null ? null : x.value / div; });
       var labels = b.bars.map(function (x) { return b.grain === 'day' ? iso2md(x.start) : rangeShort([x.start, x.end]); });
       var fmt = b.per_day ? function (x) { return FMT[n](x) + ' a day'; } : FMT[n];
+      if (glLine) {
+        var prior = b.bars.map(function (x) { var v = x.prior && x.prior[curC]; return v == null ? null : v / div; });
+        drawTrend(box, vals, prior, labels, fmt, 60, false, PRIOR_NAMES[curC]);
+        return;
+      }
       drawBars(box, vals, labels, fmt, 60, n === 'paid', false);
       watchBars(box);
       snapBars(box);

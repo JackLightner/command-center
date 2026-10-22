@@ -11,6 +11,11 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.24.0 — 2026-10-21 — At A Glance as a trend line
+### Added
+- A switch beside the date range on At A Glance turns the bars under each card into a trend line, with the comparison period (last year or the previous period) as a dotted line behind it. It remembers your choice.
+- Hovering a point on the line shows that day's number and the comparison's number for the same days.
+
 ## 0.23.0 — 2026-10-21 — Sales, search and AI traffic arrive on their own
 The morning pull now fills in Sales, Search Console and AI traffic along with free trials, so Today's numbers are never quietly days old.
 ### Added

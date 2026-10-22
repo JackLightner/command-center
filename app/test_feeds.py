@@ -120,12 +120,18 @@ assert bp["window"] == s["trial_to_paid"]["window"] and all(x["value"] is not No
     "trial-to-paid bars are the matured trials, none left blank"
 b90 = db.kpi_bars("free_trial_starts", "90d")
 assert b90["grain"] == "week" and b90["per_day"] and len(b90["bars"]) == 13
-assert b90["bars"][-1] == {"start": "2026-10-14", "end": "2026-10-20", "value": 300.0, "days_with_data": 7}
+assert {k: v for k, v in b90["bars"][-1].items() if k != "prior"} == \
+    {"start": "2026-10-14", "end": "2026-10-20", "value": 300.0, "days_with_data": 7}
 assert b90["bars"][0]["start"] == "2026-07-23" and b90["bars"][0]["end"] == "2026-07-28", "the oldest bar may be short"
 assert b90["bars"][0]["value"] is None, "no data that far back in this test"
 by = db.kpi_bars("free_trial_starts", "ytd")
 assert by["grain"] == "month" and by["window"] == ["2026-01-01", "2026-10-20"] and len(by["bars"]) == 10
 assert by["bars"][-1]["start"] == "2026-10-01" and by["bars"][-1]["value"] == 625.0      # per day, Oct 1-20 (13 x 800, 7 x 300)
+# each bar carries its comparison days: the line view draws them as a second line
+assert [x["value"] for x in b7["bars"]] == [300.0] * 7 and [x["prior"]["prev"] for x in b7["bars"]] == [800.0] * 7
+assert all(x["prior"]["yoy"] is None for x in b7["bars"]), "nothing last year in this test: a gap, not zero"
+assert b7["prior_windows"]["prev"] == ["2026-10-07", "2026-10-13"] and b7["prior_windows"]["yoy"] == ["2025-10-15", "2025-10-21"]
+assert b90["bars"][-1]["prior"]["prev"] is None and b90["prior_windows"]["prev"][1] == "2026-07-22"
 assert db.kpi_bars("sales_usd", "7d")["bars"][-1]["start"] == "2026-10-13", "sales end on their own day"
 assert db.kpi_summary("90d")["window"] == ["2026-07-23", "2026-10-20"]
 assert db.kpi_summary("ytd")["window"] == ["2026-01-01", "2026-10-20"]

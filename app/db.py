@@ -2349,7 +2349,9 @@ def kpi_bars(metric_key, period=DEFAULT_PERIOD, end=None):
     (its own newest day; a ratio with mature_days reads that far back), split into bars. Up to 31 days:
     one bar a day. Up to 120: 7-day bars counted back from the last day (the oldest may be shorter).
     Longer: calendar months. A sum's bar is its average per day (`per_day`), so a short bar isn't a
-    partial one; rates are the rate over the bar's days."""
+    partial one; rates are the rate over the bar's days. Each bar also has `prior` {yoy, sem, prev}: the
+    same aggregate over its days shifted back the way kpi_summary shifts the window (the line view's
+    comparison line), and `prior_windows` gives each comparison's whole window."""
     _check(period, PERIODS, "period", nullable=False)
     with tx() as c:
         d = _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
@@ -2375,14 +2377,22 @@ def kpi_bars(metric_key, period=DEFAULT_PERIOD, end=None):
                 spans.append((lo, min(e, nxt - timedelta(days=1))))
                 lo = nxt
         per_day = d["agg"] == "sum" and grain != "day"
-        bars = []
-        for a, b in spans:
+        shifts = {k: s - _compare_window(k, s, e, settings)[0] for k in COMPARES}
+
+        def value(a, b):
             v, n = _metric_value(c, d, a.isoformat(), b.isoformat())
             if v is not None and per_day:
                 v = v / n if n else None
-            bars.append({"start": a.isoformat(), "end": b.isoformat(), "value": v, "days_with_data": n})
+            return v, n
+
+        bars = []
+        for a, b in spans:
+            v, n = value(a, b)
+            bars.append({"start": a.isoformat(), "end": b.isoformat(), "value": v, "days_with_data": n,
+                         "prior": {k: value(a - sh, b - sh)[0] for k, sh in shifts.items()}})
     return {"metric_key": metric_key, "period": period, "grain": grain, "per_day": per_day,
-            "window": [s.isoformat(), e.isoformat()], "bars": bars}
+            "window": [s.isoformat(), e.isoformat()], "bars": bars,
+            "prior_windows": {k: [(s - sh).isoformat(), (e - sh).isoformat()] for k, sh in shifts.items()}}
 
 
 def get_yoy(metric_key, end=None, days=7, offset_days=364):

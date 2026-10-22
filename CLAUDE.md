@@ -278,7 +278,9 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   back from the end up to 120, calendar months beyond; sums are per-day averages when a bar spans days.
   At A Glance (live.js): the date menu is `PERIODS` (7d, 28d, 30d, 90d, ytd) with `PERIOD_NAMES`, the button shows
   the period's name (`GLANCE[p].l`), every card's change is a percent change (trial to paid too), and live.js
-  replaces `drawToday` to draw `S.bars[curP]` instead of the mockup's 12 fixed weeks.
+  replaces `drawToday` to draw `S.bars[curP]` instead of the mockup's 12 fixed weeks. Trend switch (`#glLine`, mockup
+  `glLine`, saved in `UI.glLine`): `drawTrend` draws the same points as a line with the comparison dotted behind it,
+  from each bar's `prior[curC]` (kpi_bars returns `prior` {yoy, sem, prev} per bar and `prior_windows`). Missing = gap.
 
 ## Data model (schema version 2)
 - Tasks carry several `channels` (JSON list), `priority`, `owner`, `project`, `start_date`/`due_date`,
