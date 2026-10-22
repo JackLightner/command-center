@@ -38,7 +38,7 @@ Drop real HTML, CSS and JavaScript onto a board and see it running as it would o
 - Cards are locked away from the dashboard: their code can't read or change your data, and the server refuses any
   request that comes from a card or another website.
 
-## 0.26.0 — 2026-10-22 — Boards
+## 0.26.0 — 2026-10-22 — Boards — milestone
 A Notebook page can now be a whiteboard, for sketching flows and pinning up images.
 ### Added
 - "New board" in the Notebook (and "New board here" on a folder): shapes, arrows that stay attached, sticky text,
