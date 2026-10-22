@@ -446,9 +446,20 @@
       var labels = b.bars.map(function (x) { return b.grain === 'day' ? iso2md(x.start) : rangeShort([x.start, x.end]); });
       var fmt = b.per_day ? function (x) { return FMT[n](x) + ' a day'; } : FMT[n];
       drawBars(box, vals, labels, fmt, 60, n === 'paid', false);
+      watchBars(box);
       snapBars(box);
     });
   };
+  /* Size the bars whenever their chart changes size or is redrawn, not only when drawToday runs: on a fresh load
+     the cards are drawn before Today is on screen (0 wide), and sizing then did nothing until the period changed. */
+  var snapRO = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { snapBars(e.target); }); }) : null;
+  var snapMO = window.MutationObserver ? new MutationObserver(function (ms) { ms.forEach(function (m) { snapBars(m.target); }); }) : null;
+  function watchBars(box) {
+    if (box.__snapWatched) return;
+    box.__snapWatched = true;
+    if (snapRO) snapRO.observe(box);
+    if (snapMO) snapMO.observe(box, { childList: true });
+  }
   /* Flexible widths leave 30 bars at ~5.4px each, which the browser rounds to 5 or 6: uneven. Every bar gets the
      same width in whole screen pixels (devicePixelRatio, so Windows display scaling counts), and the pixels left
      over are spread one at a time across the gaps, so the bars still run edge to edge under the number.
@@ -456,11 +467,14 @@
      than one after another, so rounding can't add up along the row, and nothing is nudged with a transform: the
      browser snaps a bar to whole pixels before a transform moves it, so a fractional nudge blurs every edge. */
   function snapBars(box) {
-    var bars = box.querySelectorAll('.bar'), n = bars.length, w = box.getBoundingClientRect().width;
-    if (!n || !w) return;
-    var dpr = window.devicePixelRatio || 1, W = Math.floor(w * dpr + 0.01);
+    var bars = box.querySelectorAll('.bar'), n = bars.length, r = box.getBoundingClientRect();
+    if (!n || !r.width) { box.classList.remove('live-snap'); return; }      // not on screen yet: the observers call again
+    // the chart itself may start part-way into a screen pixel (often exactly half): start the bars at the next whole
+    // one, so every bar edge is a whole pixel and the browser's rounding can't go one way for some bars and not others
+    var dpr = window.devicePixelRatio || 1, f = r.left * dpr - Math.floor(r.left * dpr), off = f > 0.001 ? 1 - f : 0;
+    var W = Math.floor(r.width * dpr - off + 0.01);
     var gap = Math.round((n > 20 ? 2 : n > 10 ? 3 : 4) * dpr), bw = Math.max(1, Math.floor((W - gap * (n - 1)) / n));
-    var spare = Math.max(0, W - bw * n - gap * (n - 1)), x = 0;
+    var spare = Math.max(0, W - bw * n - gap * (n - 1)), x = off;
     box.classList.add('live-snap');
     box.classList.toggle('live-thin', bw / dpr < 8);
     Array.prototype.forEach.call(bars, function (b, i) {
@@ -470,11 +484,13 @@
       x += bw;
     });
   }
-  var snapT;
-  window.addEventListener('resize', function () {
-    clearTimeout(snapT);
-    snapT = setTimeout(function () { $$('.sc[data-m] .yb.live-snap').forEach(snapBars); }, 120);
-  });
+  // also after a page switch (Today goes from hidden to shown) and on resize / display scaling changes: these don't
+  // depend on the browser drawing a frame, which the size observer does
+  function snapAll() { $$('.sc[data-m] .yb').forEach(snapBars); }
+  window.addEventListener('resize', snapAll);
+  window.addEventListener('hashchange', function () { setTimeout(snapAll, 0); });
+  window.addEventListener('focus', snapAll);
+  document.addEventListener('visibilitychange', snapAll);
 
   window.dailySeries = function (k) { return S.daily[k] || { v: [], l: [] }; };
   window.deltaOf = (function (orig) { return function (c) { return c === 'x' ? { up: null, txt: 'No comparison' } : orig(c); }; })(window.deltaOf);

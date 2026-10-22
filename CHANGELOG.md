@@ -11,6 +11,11 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.21.2 — 2026-10-21 — Even bars from the first load
+### Fixed
+- The bars under each number are the same width as soon as the page opens, not only after you change the period;
+  this also covers opening the app on another page and then going to Today.
+
 ## 0.21.1 — 2026-10-21 — Crisp bars on At A Glance
 ### Fixed
 - The bars under each number are drawn the same width on screen; on scaled displays some looked thicker or
