@@ -446,8 +446,29 @@
       var labels = b.bars.map(function (x) { return b.grain === 'day' ? iso2md(x.start) : rangeShort([x.start, x.end]); });
       var fmt = b.per_day ? function (x) { return FMT[n](x) + ' a day'; } : FMT[n];
       drawBars(box, vals, labels, fmt, 60, n === 'paid', false);
+      snapBars(box);
     });
   };
+  /* Flexible widths leave 30 bars at ~5.4px each, which the browser rounds to 5 or 6: uneven. Give every bar the
+     same whole-pixel width and gap (tighter when there are many) and let the spare pixels sit on the left. */
+  function snapBars(box) {
+    var bars = box.querySelectorAll('.bar'), n = bars.length, w = box.clientWidth;
+    if (!n || !w) return;
+    var gap = n > 20 ? 2 : n > 10 ? 3 : 4, bw = Math.max(1, Math.floor((w - gap * (n - 1)) / n));
+    box.classList.add('live-snap');
+    box.style.setProperty('--bw', bw + 'px');
+    box.style.setProperty('--bgap', gap + 'px');
+    box.classList.toggle('live-thin', bw < 8);
+    // the card can sit on a fraction of a pixel, which blurs every bar edge: nudge the bars onto whole device pixels
+    box.style.setProperty('--bshift', '0px');
+    var dpr = window.devicePixelRatio || 1, x = bars[0].getBoundingClientRect().left * dpr;
+    box.style.setProperty('--bshift', -((x - Math.floor(x)) / dpr).toFixed(3) + 'px');
+  }
+  var snapT;
+  window.addEventListener('resize', function () {
+    clearTimeout(snapT);
+    snapT = setTimeout(function () { $$('.sc[data-m] .yb.live-snap').forEach(snapBars); }, 120);
+  });
 
   window.dailySeries = function (k) { return S.daily[k] || { v: [], l: [] }; };
   window.deltaOf = (function (orig) { return function (c) { return c === 'x' ? { up: null, txt: 'No comparison' } : orig(c); }; })(window.deltaOf);

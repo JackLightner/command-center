@@ -56,3 +56,8 @@ body.live-loading #live-splash { display: flex; }
 .wk-when .wk-err[hidden] { display: none; }
 .wk-covers span { font-variant-numeric: tabular-nums; }
 .wk-covers i { font-style: normal; color: var(--text-3, #a8a49c); }
+
+/* At A Glance bars: one whole-pixel width and gap for every bar (live.js snapBars), so 28-30 thin bars look even */
+.yb.live-snap { gap: var(--bgap); justify-content: flex-end; }
+.yb.live-snap .bar { flex: 0 0 var(--bw); width: var(--bw); transform: translateX(var(--bshift, 0px)); }
+.yb.live-thin .bar, .yb.live-thin .bar b { border-radius: 2px 2px 0 0; }
