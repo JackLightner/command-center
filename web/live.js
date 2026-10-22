@@ -973,7 +973,7 @@
       var bits = [], by = { schedule: 'Built by the schedule', ui: 'Rebuilt by you', claude: 'Built by Claude', system: 'Built by the schedule' };
       var span = whenOf(w.period_start || st.period_start) + ' to ' + (st.due ? whenOf(w.period_end || st.period_end) : 'now');
       if (w.generated_at) bits.push((by[w.generated_by] || 'Built') + ' ' + whenOf(w.generated_at));
-      if (w.edited_at) bits.push(st.due || w.drafted_at ? 'edited' : 'edited, so the schedule keeps it as it is (Regenerate rebuilds it)');
+      if (w.edited_at) bits.push('edited');
       if (w.drafted_at) bits.push('taken to Outlook ' + whenOf(w.drafted_at));
       if (!st.due && !w.edited_at) bits.push('builds itself ' + whenOf(st.period_end));
       cov.innerHTML = '<label>Covers</label><span>' + esc(span) + (bits.length ? ' <i>· ' + esc(bits.join(' · ')) + '</i>' : '') + '</span>';

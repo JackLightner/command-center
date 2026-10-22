@@ -11,6 +11,10 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.20.3 — 2026-10-21 — Shorter Covers line
+### Changed
+- On the Weekly update, the Covers line just says "edited" once you've changed the draft.
+
 ## 0.20.1 — 2026-10-21 — Even bars on At A Glance
 ### Fixed
 - The daily bars under each number (Last 28 and 30 days) are all the same width with even gaps, instead of a
