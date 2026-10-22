@@ -1,0 +1,32 @@
+// Free trials by trial-start day, for the dashboard's "trials" feed. Run as-is against the
+// "Free Trial Waterfall Chart" semantic model (workspace 404cc2fe-c6c8-4aac-9a52-6e469e88b2fb,
+// dataset d35a02b9-0b51-470d-a0ce-28bd62d0581f). Returns ONE row; save it unchanged.
+//   data_through  the last finished day: the day before the newest order in the model
+//   trials        distinct trial ids that started that day
+//   paid_30d      of those, the ones with a SALE within 30 days of the trial start (so far)
+//   csv           date,trials,paid_30d;... oldest first. days / trials / paid_30d are the
+//                 totals of the same rows, computed separately, so a copy that lost a row is caught.
+DEFINE
+    VAR _days_back = 65
+    VAR _newest = MAX ( Overall[order_date] )
+    VAR _through = DATE ( YEAR ( _newest ), MONTH ( _newest ), DAY ( _newest ) ) - 1
+    VAR _from = _through - _days_back + 1
+    VAR _rows =
+        SELECTCOLUMNS (
+            CALCULATETABLE ( Overall, Overall[startdate] >= _from, Overall[startdate] < _through + 1 ),
+            "id", Overall[id],
+            "sd", DATE ( YEAR ( Overall[startdate] ), MONTH ( Overall[startdate] ), DAY ( Overall[startdate] ) ),
+            "paid", IF ( Overall[type] = "SALE" && NOT ISBLANK ( Overall[amount] )
+                         && DATEDIFF ( Overall[startdate], Overall[order_date], DAY ) < 30, 1, 0 )
+        )
+    VAR _trials = GROUPBY ( _rows, [id], [sd], "p", MAXX ( CURRENTGROUP (), [paid] ) )
+    VAR _days = GROUPBY ( _trials, [sd], "trials", SUMX ( CURRENTGROUP (), 1 ), "paid_30d", SUMX ( CURRENTGROUP (), [p] ) )
+EVALUATE
+    ROW (
+        "data_through", FORMAT ( _through, "yyyy-mm-dd" ),
+        "newest_order", FORMAT ( _newest, "yyyy-mm-dd hh:nn" ),
+        "days", COUNTROWS ( _days ),
+        "trials", SUMX ( _days, [trials] ),
+        "paid_30d", SUMX ( _days, [paid_30d] ),
+        "csv", CONCATENATEX ( _days, FORMAT ( [sd], "yyyy-mm-dd" ) & "," & [trials] & "," & [paid_30d], ";", [sd], ASC )
+    )
