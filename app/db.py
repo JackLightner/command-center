@@ -2614,7 +2614,7 @@ def _replace_breakdown(c, panel, table_key, as_of, rows):
 # copies Search Console's raw clicks and impressions for a window and the same days last year; everything worked
 # out from them (CTR, share, change vs last year) is done here, so the copy is the only thing the pull can get wrong
 # and the checks below catch most of that.
-BRAND_REGEX = r"simple ?nursing|simplenursing"     # which searches count as brand (Search Console RE2 syntax)
+BRAND_REGEX = r"simple ?nursing|simplenursing|nurse ?mike"     # which searches count as brand (Search Console RE2 syntax)
 SEARCH_TABLE_ROWS = 25
 
 

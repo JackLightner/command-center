@@ -98,7 +98,7 @@ END = TODAY minus 2 days. START = END minus 29 days (30 days). LY_START = START 
 364 days (the same weekdays last year). Every call below is the Search Console tool `advanced_search_analytics` with
 site_url `https://simplenursing.com/`. Save each reply to the file named, as JSON, exactly as the tool returned it
 (the whole reply, every value unchanged). Never compute, sort or edit the numbers yourself: `feeds.py` does that.
-BRAND = `simple ?nursing|simplenursing` (keep in step with `BRAND_REGEX` in app/db.py).
+BRAND = `simple ?nursing|simplenursing|nurse ?mike` (keep in step with `BRAND_REGEX` in app/db.py).
 
 E0. Call the jack-dashboard tool `get_breakdown` with panel `organic`. If every table's `as_of` is END, it's
    already done today: skip part E.
