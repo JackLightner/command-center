@@ -22,6 +22,7 @@
     if (rail && !railOff) rail.classList.remove('col-peek');
     var side = document.querySelector('.nb-side');
     if (side && !pagesOff[kind]) side.classList.remove('col-peek');
+    ensure();
     document.querySelectorAll('.col-tog').forEach(label);
     edgeState();
   }
@@ -53,8 +54,12 @@
   function ensure() {
     var brand = document.querySelector('.rail .brand');
     if (brand && !brand.querySelector('.col-tog')) brand.appendChild(button('rail'));
-    var bar = document.querySelector('.nb-bar');
-    if (bar && !bar.querySelector('.col-tog')) bar.insertBefore(button('pages'), bar.firstChild);
+    var sd = document.querySelector('.nb-side');                         // hide button lives on the panel it closes
+    if (sd && !sd.querySelector('.col-tog')) sd.insertBefore(button('pages'), sd.firstChild);
+    var bar = document.querySelector('.nb-bar');                         // the bar's button only brings a hidden panel back
+    var bt = bar && bar.querySelector('.col-tog');
+    if (bar && pagesOff[kind] && !bt) bar.insertBefore(button('pages'), bar.firstChild);
+    else if (bt && !pagesOff[kind]) bt.remove();
     var k = document.querySelector('.nb-main .bd-title, .nb-main .bd-chip, .nb-main .bd-host') ? 'board' : 'page';
     if (k !== kind) { kind = k; apply(); }
     var side = document.querySelector('.nb-side');
