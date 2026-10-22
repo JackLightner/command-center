@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.29.2 — 2026-10-22 — Cleaner board toolbar
+### Changed
+- The board toolbar no longer shows a number beside each tool. The number keys still pick tools.
+
 ## 0.29.1 — 2026-10-22 — Board title shown once
 ### Fixed
 - A board's name no longer appears twice. The top bar shows the folder it's in, then the board's icon and name, which

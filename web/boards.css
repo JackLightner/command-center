@@ -86,6 +86,7 @@
   --ui-font: var(--ui);
 }
 .bd-host .excalidraw { font-family: var(--ui); }
+.bd-host .excalidraw .ToolIcon__keybinding { display: none; }   /* the toolbar's shortcut numbers (the keys still work) */
 
 @media (max-width: 820px) {
   .nb-main.bd-mode { height: 80vh; position: static; }
