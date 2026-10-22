@@ -122,9 +122,13 @@ export function mountBoard(host, note, hooks) {
   /* ---- font size as a number menu, in the panel slot of Excalidraw's S / M / L / XL (it has no option for this). The menu
      sets the exact size on the selected text (or text inside the selected shapes and on selected arrows) and lays it out
      the way Excalidraw's own buttons do: text in a shape is re-wrapped and centred and the shape grows to fit it, an
-     arrow's label stays on the arrow. With nothing selected it sets the size of the next text you type. */
+     arrow's label stays on the arrow. With nothing selected it sets the size of the next text you type.
+     The button lives in Excalidraw's panel, but its list opens beside the board (Excalidraw redraws its panel whenever
+     focus or the selection moves, which would close a list inside it), and nothing in it takes focus away from text
+     you're typing. */
   function fontTargets(st) {
-    const els = api.getSceneElements(), sel = st.selectedElementIds || {}, out = new Map();
+    const els = api.getSceneElements(), sel = Object.assign({}, st.selectedElementIds), out = new Map();
+    if (st.editingTextElement) sel[st.editingTextElement.id] = true;   // the text you're typing in right now
     els.forEach(e => {
       if (!sel[e.id] && !(e.containerId && sel[e.containerId])) return;
       if (e.type === 'text') out.set(e.id, e);
@@ -158,20 +162,47 @@ export function mountBoard(host, note, hooks) {
     api.updateScene({ elements: all.map(e => fresh.get(e.id) || grown.get(e.id) || e), appState: { currentItemFontSize: n },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   }
-  const sizeMenu = document.createElement('select');
-  sizeMenu.className = 'bd-fs'; sizeMenu.setAttribute('aria-label', 'Font size');
-  sizeMenu.addEventListener('change', () => { const n = +sizeMenu.value; if (n) setFontSize(n); });
-  sizeMenu.addEventListener('keydown', e => e.stopPropagation());       // arrow keys pick a size, they don't move shapes
+  const sizeBtn = document.createElement('button'), sizeList = document.createElement('div');
+  sizeBtn.type = 'button'; sizeBtn.className = 'bd-fs'; sizeBtn.setAttribute('aria-haspopup', 'listbox'); sizeBtn.setAttribute('aria-expanded', 'false');
+  sizeList.className = 'bd-fs-list'; sizeList.setAttribute('role', 'listbox'); sizeList.setAttribute('aria-label', 'Font size'); sizeList.hidden = true;
+  let curSize = '';
+  function currentSize() {
+    const st = api.getAppState(), t = fontTargets(st), sizes = [...new Set(t.map(e => Math.round(e.fontSize)))];
+    return t.length ? (sizes.length === 1 ? sizes[0] : '') : Math.round(st.currentItemFontSize);
+  }
+  function openSizes() {
+    const opts = [...new Set(FONT_SIZES.concat(curSize ? [curSize] : []))].sort((a, b) => a - b);
+    sizeList.innerHTML = opts.map(s => '<button type="button" role="option" tabindex="-1" data-size="' + s + '" aria-selected="' + (s === curSize) + '">' + s + '</button>').join('');
+    const b = sizeBtn.getBoundingClientRect(), r = host.getBoundingClientRect();
+    sizeList.style.left = (b.left - r.left) + 'px'; sizeList.style.width = b.width + 'px';
+    sizeList.style.top = (b.bottom - r.top + 4) + 'px'; sizeList.style.maxHeight = Math.max(160, r.bottom - b.bottom - 16) + 'px';
+    sizeList.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true');
+    const on = sizeList.querySelector('[aria-selected="true"]'); if (on) on.scrollIntoView({ block: 'center' });
+  }
+  function closeSizes() { sizeList.hidden = true; sizeBtn.setAttribute('aria-expanded', 'false'); }
+  const keepFocus = e => e.preventDefault();                             // a click here doesn't end the text you're typing
+  sizeBtn.addEventListener('pointerdown', e => { keepFocus(e); e.stopPropagation(); sizeList.hidden ? openSizes() : closeSizes(); });
+  sizeBtn.addEventListener('keydown', e => {
+    e.stopPropagation();                                                 // keys here never reach the board's shortcuts
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); openSizes(); const f = sizeList.querySelector('[aria-selected="true"]') || sizeList.firstChild; if (f) f.focus(); }
+    if (e.key === 'Escape') closeSizes();
+  });
+  sizeList.addEventListener('pointerdown', keepFocus);
+  sizeList.addEventListener('click', e => { const b = e.target.closest('[data-size]'); if (b) { closeSizes(); setFontSize(+b.dataset.size); } });
+  sizeList.addEventListener('keydown', e => {
+    e.stopPropagation();
+    const items = [...sizeList.children], i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n) n.focus(); }
+    if (e.key === 'Escape') { e.preventDefault(); closeSizes(); sizeBtn.focus(); }
+  });
+  const outside = e => { if (!sizeList.hidden && !sizeList.contains(e.target) && e.target !== sizeBtn) closeSizes(); };
+  document.addEventListener('pointerdown', outside, true);
   function syncSizeMenu() {
     const slot = box.querySelector('[data-testid^="fontSize-"]'), fs = slot && slot.closest('fieldset');
-    if (!fs || !api) return;
-    if (sizeMenu.parentNode !== fs) { fs.classList.add('bd-fs-slot'); fs.appendChild(sizeMenu); }
-    const st = api.getAppState(), t = fontTargets(st), sizes = [...new Set(t.map(e => Math.round(e.fontSize)))];
-    const cur = t.length ? (sizes.length === 1 ? sizes[0] : '') : Math.round(st.currentItemFontSize);
-    const opts = [...new Set(FONT_SIZES.concat(cur ? [cur] : []))].sort((a, b) => a - b);
-    const html = (cur ? '' : '<option value="">Mixed</option>') + opts.map(s => '<option value="' + s + '">' + s + '</option>').join('');
-    if (sizeMenu.dataset.html !== html) { sizeMenu.innerHTML = html; sizeMenu.dataset.html = html; }
-    sizeMenu.value = String(cur);
+    if (!fs || !api) { if (!sizeList.hidden && !sizeBtn.isConnected) closeSizes(); return; }
+    if (sizeBtn.parentNode !== fs) { fs.classList.add('bd-fs-slot'); fs.appendChild(sizeBtn); }
+    const cur = currentSize();
+    if (cur !== curSize || !sizeBtn.textContent) { curSize = cur; sizeBtn.textContent = cur || 'Mixed'; sizeBtn.setAttribute('aria-label', 'Font size ' + (cur || 'mixed')); }
   }
   const panelWatch = new MutationObserver(syncSizeMenu);                 // the panel is redrawn as the selection changes
 
@@ -242,7 +273,7 @@ export function mountBoard(host, note, hooks) {
 
   const box = document.createElement('div');
   box.className = 'bd-host';
-  host.append(box, chip, editor.el);                                   // the chip and editor sit beside Excalidraw, not in it
+  host.append(box, chip, editor.el, sizeList);                         // the chip, editor and size list sit beside Excalidraw, not in it
   panelWatch.observe(box, { childList: true, subtree: true });
   box.addEventListener('wheel', onWheel, { capture: true, passive: false });
   box.addEventListener('keydown', onKey, true);
@@ -277,7 +308,7 @@ export function mountBoard(host, note, hooks) {
     api: () => api,                                                     // Excalidraw's own API (console, tests)
     destroy() {
       clearTimeout(viewTimer);
-      editor.destroy(); chip.remove(); host.classList.remove('bd-editing'); panelWatch.disconnect();
+      editor.destroy(); chip.remove(); sizeList.remove(); document.removeEventListener('pointerdown', outside, true); host.classList.remove('bd-editing'); panelWatch.disconnect();
       box.removeEventListener('wheel', onWheel, { capture: true });
       box.removeEventListener('keydown', onKey, true);
       if (root) root.unmount();
