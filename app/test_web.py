@@ -121,7 +121,7 @@ for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(
     assert marker in live, "live.js lost part of the links feature: " + marker
 assert "def mail_links(" in open(os.path.join(HERE, "weekly.py"), encoding="utf-8").read(), "links reach the weekly email"
 # the weekly update: the server builds the email; live.js shows it in the mockup's Weekly view and wrapup.js nudges
-for marker in ('id="v-weekly"', 'class="mail-b"', 'class="mail-h"', 'class="src"', 'class="seg-ctl"', 'class="note"', 'class="acts"'):
+for marker in ('id="v-weekly"', 'class="mail-b"', 'class="mail-h"', 'class="src"', 'class="seg-ctl"', 'class="acts"'):
     assert marker in mock, "live.js shows the weekly update in the mockup's " + marker
 wk = re.search(r'id="v-weekly".*?</section>', mock, re.S).group(0)
 assert wk.count('class="btn') >= 3, "Weekly update needs its Regenerate, Copy and Create Outlook draft buttons, in that order"

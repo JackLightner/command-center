@@ -1101,8 +1101,6 @@
       var inp = e.target.closest('.src input'); if (!inp) return;
       weeklyOptsChanged(function () { inp.checked = !inp.checked; });
     });
-    var note = reqEl('#v-weekly .note');
-    if (note) note.insertAdjacentHTML('afterend', '<p class="live-note">Edits save automatically. Once you edit the draft, the schedule leaves it alone.</p>');
     // the schedule built (or refreshed) the update while this page was open: show it, unless you're in it
     document.addEventListener('live:render', function () {
       var st = S.weekly;

@@ -11,6 +11,10 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.20.5 — 2026-10-21 — No notes on the Weekly update
+### Removed
+- The two notes on the Weekly update page ("This only makes a draft…" and "Edits save automatically…").
+
 ## 0.20.4 — 2026-10-21 — One "nothing is sent" note
 ### Removed
 - The schedule line under Weekly update no longer repeats "Nothing is sent until you send it"; the note beside
