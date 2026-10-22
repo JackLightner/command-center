@@ -235,7 +235,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   settled day may not halve) and writes nothing on a bad pull; every attempt lands in `data_feeds`
   (data_through, last success / attempt, last_error) and `feed_status()` says ok / error / stale / never
   (stale = more than `stale_after_days` behind). `FEEDS` in db.py defines feeds. The fetcher is a Claude routine
-  in the cloud that pushes `trials.json` / `trials.error.json` to a private GitHub repo (template:
+  in the cloud that pushes `trials.json` / `trials.error.json` to the `feeds` branch on GitHub (template:
   `tools/feeds-repo/`, saved query `queries/trials.dax`, checker `build_payload.py`, prompt `ROUTINE.md`);
   `app/feeds.py` (no SQL) git-pulls the clone at `data/feeds` (or `DASHBOARD_FEEDS_DIR`) on start and every 15 min
   from api.py, checks the totals and calls `db.ingest_feed`. The newer of the two files wins. Setup and the
@@ -277,7 +277,9 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - Never print to stdout in `mcp_server.py` (it is the protocol channel).
 - Credentials are never stored in this repo. Source data arrives via Claude's MCPs
   (see docs/daily-sync.md), CSV import, or manual entry.
-- Git (local only, branch `main`, no remote). `data/`, `logs/` and the generated `web/index.html` are
+- Git: branch `main`, remote `origin` = github.com/JackLightner/command-center (private; push after committing,
+  it doubles as the code backup). Branch `feeds` there is separate (orphan): the routine's feed files only, cloned
+  at `data/feeds`; never merge it into `main`. `data/`, `logs/` and the generated `web/index.html` are
   ignored: the database is never committed. `core.autocrlf=false` because files mix LF and CRLF; leave
   line endings as they are. Commit after each finished change (run `test.bat` first) so any edit can be
   rolled back.

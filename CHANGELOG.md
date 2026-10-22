@@ -23,6 +23,11 @@ The date menu has the periods you use, and the bars under each number follow it.
 - The bars under each number cover the same days as the number: a bar a day up to a month, weeks for 90 days,
   months for this year. Before, they always showed the last 12 weeks.
 
+## 0.18.1 — 2026-10-21 — Backed up to GitHub
+### Changed
+- The whole app (code and history, not your data) is now backed up to a private GitHub repository, which is also
+  where the morning trials pull drops its numbers.
+
 ## 0.18.0 — 2026-10-21 — Free trials arrive on their own
 Free trial starts and trial-to-paid now fill in every morning from Power BI, and Today shows the last 30 days.
 ### Added

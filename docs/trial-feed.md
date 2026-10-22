@@ -6,14 +6,14 @@ How the Today page gets free trial starts and trial-to-paid without anyone runni
 7:00 am  Claude routine (cloud) ── Power BI connector ──> "Free Trial Waterfall Chart" model
             │ runs queries/trials.dax, checks the copy (build_payload.py)
             ▼
-         private GitHub repo  jack-dashboard-feeds   trials.json  /  trials.error.json
+         GitHub  JackLightner/command-center (private), branch feeds:  trials.json / trials.error.json
             ▲
             │ git pull every 15 min while the dashboard runs (app/feeds.py)
          Jack's PC: data/feeds  ──> db.ingest_feed  ──> kpi_snapshots + data_feeds  ──> Today
 ```
 
 The cloud can't reach the PC, and the PC needn't be on at 7 am: whatever the routine published is picked
-up the next time the dashboard runs. The repository only holds daily totals.
+up the next time the dashboard runs. The `feeds` branch only holds daily totals; the app's code is on `main`.
 
 ## What is pulled
 - **free_trial_starts**: distinct trial ids by trial-start day (`Overall[startdate]`).
@@ -36,14 +36,14 @@ Every attempt is recorded in `data_feeds`. Today shows "Last pull failed; showin
 days old" (more than 3 days behind) under the trial cards; hover for the reason.
 
 ## Set up the routine (once)
-1. On github.com create a **private** repository `jack-dashboard-feeds`. Copy in everything from
-   `tools/feeds-repo/` (README, ROUTINE.md, build_payload.py, queries/, .gitignore) and push.
-2. Clone it on the PC into the dashboard's data folder:
-   `git clone https://github.com/<you>/jack-dashboard-feeds.git data/feeds` (Git Credential Manager keeps the
-   sign-in; nothing goes in this repo).
-3. At claude.ai/code/routines → New routine: repository `jack-dashboard-feeds`, connector **Power BI** only
-   (remove the rest), prompt = the text in `ROUTINE.md` below the line, schedule daily at 7:00 am. Allow it to
-   push to `main` (the prompt says so; no branch protection on this repo).
+1. The `feeds` branch of `JackLightner/command-center` (private) holds a copy of `tools/feeds-repo/` with no
+   history of its own (an orphan branch). After changing the template, copy it onto that branch and push.
+2. It is cloned on the PC into the dashboard's data folder (done 2026-10-21):
+   `git clone -b feeds --single-branch https://github.com/JackLightner/command-center.git data/feeds`
+   (Git Credential Manager keeps the sign-in; nothing goes in the repo).
+3. At claude.ai/code/routines → New routine: repository `JackLightner/command-center`, connector **Power BI** only
+   (remove the rest), prompt = the text in `ROUTINE.md` below the line, schedule daily at 7:00 am. The prompt
+   switches to `feeds` and pushes only there (never `main`).
 4. Click **Run now** once and check: the repository gets a `trials.json` commit, and within 15 minutes Today's
    trial cards say "Through <date>" with no warning (`python app/feeds.py sync` pulls it right away).
 
