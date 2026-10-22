@@ -278,6 +278,13 @@ assert call("get", f"/api/notes/{nid}?markdown=1").json["markdown"].startswith("
 assert call("get", "/api/notes/search?q=rewrit").json[0]["id"] == nid
 p = call("post", "/api/notes", json={"title": "Plan", "markdown": "see [[ideas]]"}).json
 assert call("get", f"/api/notes/{nid}/backlinks").json[0]["id"] == p["id"]
+bd = call("post", "/api/notes", json={"title": "Flow", "kind": "board"}).json
+assert bd["kind"] == "board" and bd["doc"]["type"] == "board"
+el = {"id": "a", "type": "text", "x": 0, "y": 0, "text": "Hello board"}
+assert call("patch", f"/api/notes/{bd['id']}", json={"base_version": 1, "doc": {"type": "board", "elements": [el]}}).json["version"] == 2
+assert call("patch", f"/api/notes/{bd['id']}", json={"markdown": "x"}).status_code == 400
+assert call("get", f"/api/notes/{bd['id']}?markdown=1").json["markdown"] == "- Hello board\n"
+call("post", f"/api/notes/{bd['id']}/trash"), call("delete", f"/api/notes/{bd['id']}")
 assert call("post", f"/api/notes/{p['id']}/move", json={"folder_id": sub_f["id"]}).json["folder_id"] == sub_f["id"]
 assert [x["id"] for x in call("put", "/api/notes/order", json={"folder_id": sub_f["id"], "ids": [nid, p["id"]]}).json] == [nid, p["id"]]
 assert call("put", "/api/note-folders/order", json={"parent_id": None, "ids": [sub_f["id"]]}).json[0]["id"] == sub_f["id"]

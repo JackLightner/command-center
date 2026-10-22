@@ -16,6 +16,7 @@ import sys
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
+import boarddoc
 import changelog
 import notedoc
 import weekly
@@ -23,7 +24,7 @@ import weekly
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -153,6 +154,7 @@ def init_db():
         _migrate_v11_to_v12(conn)
         _migrate_v12_to_v13(conn)
         _migrate_v13_to_v14(conn)
+        _migrate_v14_to_v15(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -328,6 +330,12 @@ def _migrate_v13_to_v14(conn):
     conn.execute("UPDATE weekly_updates SET edited_at=updated_at WHERE edited_at IS NULL AND generated_at IS NULL "
                  "AND week_start<?", (monday_of(_today()),))
     conn.execute("INSERT OR IGNORE INTO settings (key,value) VALUES ('weekly_since', ?)", (_now(),))
+
+
+def _migrate_v14_to_v15(conn):
+    """v15: Boards. A note can be a whiteboard: adds notes.kind ('page' for every existing note)."""
+    if "kind" not in {r[1] for r in conn.execute("PRAGMA table_info(notes)")}:
+        conn.execute("ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'page'")
 
 
 def _split_person(raw):
@@ -3710,12 +3718,14 @@ def get_bootstrap():
 # Folders nest; a note lives in a folder (or at the top level) and can be a sub-page of another note,
 # sharing its folder. The body is the editor's JSON document (notedoc.py checks and reads it). Every
 # save bumps `version`; a save that names an older base_version is refused (ConflictError -> 409) so
-# Claude's edit and the page's edit never silently overwrite each other.
+# Claude's edit and the page's edit never silently overwrite each other. A note of kind 'board' is a whiteboard:
+# its doc is the board's scene, checked and read by boarddoc.py (same function names as notedoc.py).
 
 NOTE_FONTS = ("default", "serif", "mono")
+NOTE_KINDS = ("page", "board")
 NOTE_FIELDS = ("title", "icon", "cover", "font", "small_text", "full_width", "favorite", "doc", "markdown")
 NOTE_FLAGS = ("small_text", "full_width", "favorite")
-NOTE_META = ("SELECT id, folder_id, parent_id, title, icon, cover, font, small_text, full_width, favorite, "
+NOTE_META = ("SELECT id, folder_id, parent_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
              "version, position, created_at, updated_at, trashed_at, substr(body_text, 1, 160) AS preview "
              "FROM notes")
 NOTE_EDIT_GAP = timedelta(minutes=30)     # 'note_edited' is logged at most once per note per actor in this gap
@@ -3727,6 +3737,11 @@ class ConflictError(DashboardError):
     def __init__(self, msg, current):
         super().__init__(msg)
         self.current = current
+
+
+def _docmod(kind):
+    """The module that checks and reads this kind of note's doc."""
+    return boarddoc if kind == "board" else notedoc
 
 
 def _note_meta(d):
@@ -3786,20 +3801,20 @@ def _note_backlinks(c, note_id):
     """Pages that link here, with `context`: the linking sentence, the link itself marked « »."""
     out = []
     me = c.execute("SELECT title FROM notes WHERE id=?", (note_id,)).fetchone()
-    for r in c.execute("SELECT n.id, n.title, n.icon, n.folder_id, n.parent_id, n.doc FROM note_links l "
+    for r in c.execute("SELECT n.id, n.kind, n.title, n.icon, n.folder_id, n.parent_id, n.doc FROM note_links l "
                        "JOIN notes n ON n.id=l.from_id WHERE l.to_id=? AND n.trashed_at IS NULL "
                        "ORDER BY n.updated_at DESC, n.id", (note_id,)):
         d = dict(r)
-        doc = json.loads(d.pop("doc"))
+        doc, mod = json.loads(d.pop("doc")), _docmod(d["kind"])
         if me:
-            doc = notedoc.retitle(doc, {note_id: me[0]})          # quote the link with this page's current title
-        d["context"] = notedoc.link_context(doc, note_id)
+            doc = mod.retitle(doc, {note_id: me[0]})              # quote the link with this page's current title
+        d["context"] = mod.link_context(doc, note_id)
         out.append(d)
     return out
 
 
-def _current_titles(c, doc):
-    ids = notedoc.note_ids(doc)
+def _current_titles(c, doc, kind="page"):
+    ids = _docmod(kind).note_ids(doc)
     if not ids:
         return {}
     return {r[0]: r[1] for r in c.execute(f"SELECT id, title FROM notes WHERE id IN ({','.join('?' * len(ids))})", ids)}
@@ -3815,7 +3830,8 @@ def _note_full(c, row, markdown=False):
     d["subpages"] = _rows(c.execute("SELECT id, title, icon FROM notes WHERE parent_id=? AND trashed_at IS NULL "
                                     "ORDER BY position, id", (d["id"],)))
     if markdown:
-        d["markdown"] = notedoc.doc_to_markdown(notedoc.retitle(d["doc"], _current_titles(c, d["doc"])))   # links read with today's titles
+        mod = _docmod(d["kind"])                                  # links read with today's titles
+        d["markdown"] = mod.doc_to_markdown(mod.retitle(d["doc"], _current_titles(c, d["doc"], d["kind"])))
     return d
 
 
@@ -3842,22 +3858,27 @@ def _resolve_note_links(c, doc):
     return doc
 
 
-def _save_note_body(c, note_id, title, doc):
+def _save_note_body(c, note_id, title, doc, kind="page"):
     """Store the document, its plain text, its outgoing links and the search index entry."""
-    text = notedoc.doc_to_text(doc)
+    mod = _docmod(kind)
+    text = mod.doc_to_text(doc)
     c.execute("UPDATE notes SET doc=?, body_text=? WHERE id=?", (json.dumps(doc, ensure_ascii=False), text, note_id))
     c.execute("DELETE FROM note_links WHERE from_id=?", (note_id,))
-    for to in notedoc.note_ids(doc):
+    for to in mod.note_ids(doc):
         if to != note_id and c.execute("SELECT 1 FROM notes WHERE id=?", (to,)).fetchone():
             c.execute("INSERT OR IGNORE INTO note_links (from_id, to_id) VALUES (?,?)", (note_id, to))
     c.execute("DELETE FROM notes_fts WHERE rowid=?", (note_id,))
     c.execute("INSERT INTO notes_fts (rowid, title, body) VALUES (?,?,?)", (note_id, title or "", text))
 
 
-def _parse_body(c, doc=None, markdown=None):
+def _parse_body(c, doc=None, markdown=None, kind="page"):
     if doc is not None and markdown is not None:
         raise DashboardError("send doc or markdown, not both")
+    if kind == "board" and markdown is not None:
+        raise DashboardError("a board can't be written as markdown; send its doc")
     try:
+        if kind == "board":
+            return boarddoc.clean_doc(doc)
         if markdown is not None:
             return _resolve_note_links(c, notedoc.clean_doc(notedoc.markdown_to_doc(markdown)))
         return notedoc.clean_doc(doc)
@@ -4021,11 +4042,14 @@ def get_note(note_id, markdown=False, include_doc=True):
         return d
 
 
-def add_note(title=None, folder_id=None, parent_id=None, doc=None, markdown=None, position=None, **fields):
+def add_note(title=None, folder_id=None, parent_id=None, doc=None, markdown=None, position=None, kind="page",
+             **fields):
     """Create a note in a folder (None = top level), or as a sub-page of parent_id (it takes the parent's
-    folder). The body is `doc` (editor JSON) or `markdown`."""
+    folder). The body is `doc` (editor JSON) or `markdown`. kind='board' makes a whiteboard instead of a
+    text page (its doc is a board scene, empty if not given)."""
     f = _prep_note_fields({**fields, "title": title})
     f.pop("doc", None), f.pop("markdown", None)
+    kind = _check(kind or "page", NOTE_KINDS, "kind", nullable=False)
     with tx() as c:
         if parent_id is not None:
             parent = _note_or_fail(c, parent_id)
@@ -4034,23 +4058,25 @@ def add_note(title=None, folder_id=None, parent_id=None, doc=None, markdown=None
             folder_id = parent["folder_id"]
         elif folder_id is not None:
             _folder_or_fail(c, folder_id)
-        body = _parse_body(c, doc, markdown)
+        body = _parse_body(c, doc, markdown, kind)
         now = _now()
         cur = c.execute(
-            "INSERT INTO notes (folder_id, parent_id, title, icon, cover, font, small_text, full_width, favorite, "
-            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (folder_id, parent_id, f["title"], f.get("icon"), f.get("cover"), f.get("font", "default"),
+            "INSERT INTO notes (folder_id, parent_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
+            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (folder_id, parent_id, kind, f["title"], f.get("icon"), f.get("cover"), f.get("font", "default"),
              f.get("small_text", 0), f.get("full_width", 0), f.get("favorite", 0), 1 << 30, now, now))
         nid = cur.lastrowid
         _place(c, "notes", *_sibling_notes(folder_id, parent_id), nid, position)
-        _save_note_body(c, nid, f["title"], body)
-        _log(c, "note_created", "note", nid, f["title"] or None, folder_id=folder_id, parent_id=parent_id)
+        _save_note_body(c, nid, f["title"], body, kind)
+        _log(c, "note_created", "note", nid, f["title"] or None, folder_id=folder_id, parent_id=parent_id,
+             **({"note_kind": kind} if kind != "page" else {}))
         return _note_full(c, _note_or_fail(c, nid))
 
 
 def update_note(note_id, base_version=None, **fields):
     """Change a note: title, icon, cover, font (default|serif|mono), small_text, full_width, favorite, and
-    the body as `doc` (editor JSON) or `markdown` (replaces the whole body). base_version = the version
+    the body as `doc` (editor JSON, or a board's scene) or `markdown` (pages only; replaces the whole body).
+    base_version = the version
     you loaded; if the note has moved on since, nothing is saved and ConflictError carries the current note."""
     f = _prep_note_fields(fields)
     if not f:
@@ -4064,12 +4090,12 @@ def update_note(note_id, base_version=None, **fields):
                                 _note_full(c, row))
         body = None
         if "doc" in f or "markdown" in f:
-            body = _parse_body(c, f.pop("doc", None), f.pop("markdown", None))
+            body = _parse_body(c, f.pop("doc", None), f.pop("markdown", None), row["kind"])
         sets = [f"{k}=?" for k in f] + ["version=version+1", "updated_at=?"]
         c.execute(f"UPDATE notes SET {', '.join(sets)} WHERE id=?", (*f.values(), _now(), note_id))
         title = f.get("title", row["title"])
         if body is not None or "title" in f:
-            _save_note_body(c, note_id, title, body if body is not None else json.loads(row["doc"]))
+            _save_note_body(c, note_id, title, body if body is not None else json.loads(row["doc"]), row["kind"])
             _log_note_edit(c, note_id, title or None)
         return _note_full(c, _note_or_fail(c, note_id))
 
@@ -4080,6 +4106,8 @@ def append_to_note(note_id, markdown, base_version=None):
         raise DashboardError("nothing to append")
     with tx() as c:
         row = _note_or_fail(c, note_id)
+        if row["kind"] == "board":
+            raise DashboardError("that note is a board; text can only be appended to a page")
         doc = json.loads(row["doc"])
         extra = _parse_body(c, markdown=markdown)
     doc["content"] = (doc.get("content") or []) + extra["content"]
@@ -4158,13 +4186,13 @@ def duplicate_note(note_id):
         now = _now()
         title = ((row["title"] or "Untitled") + " (copy)")[:500]
         cur = c.execute(
-            "INSERT INTO notes (folder_id, parent_id, title, icon, cover, font, small_text, full_width, favorite, "
-            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,?)",
-            (row["folder_id"], row["parent_id"], title, row["icon"], row["cover"], row["font"], row["small_text"],
-             row["full_width"], 1 << 30, now, now))
+            "INSERT INTO notes (folder_id, parent_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
+            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?)",
+            (row["folder_id"], row["parent_id"], row["kind"], title, row["icon"], row["cover"], row["font"],
+             row["small_text"], row["full_width"], 1 << 30, now, now))
         nid = cur.lastrowid
         _place(c, "notes", *_sibling_notes(row["folder_id"], row["parent_id"]), nid, row["position"] + 1)
-        _save_note_body(c, nid, title, json.loads(row["doc"]))
+        _save_note_body(c, nid, title, json.loads(row["doc"]), row["kind"])
         _log(c, "note_created", "note", nid, title, copied_from=note_id)
         return _note_full(c, _note_or_fail(c, nid))
 

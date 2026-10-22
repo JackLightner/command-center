@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Windows can map .js to text/plain in the registry; browsers refuse to run ES modules served that way.
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("font/woff2", ".woff2")
 
 from flask import Flask, jsonify, request, send_file, send_from_directory  # noqa: E402
 

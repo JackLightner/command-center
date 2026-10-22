@@ -7,7 +7,9 @@
    nothing is overwritten silently. Notes stay outside live.js's 500 ms diff loop and 20 s refresh: a refresh
    can never swap text under the cursor.
 
-   Node and mark names must match app/notedoc.py (callout, embed, noteLink, preformatted, image caption...). */
+   Node and mark names must match app/notedoc.py (callout, embed, noteLink, preformatted, image caption...).
+   A note of kind 'board' is a whiteboard: drawBoard() hands the page to boards.js (imported the first time one
+   opens) and the same saving, conflicts, tree and Trash apply; NB.board stands in for NB.editor. */
 import {
   Editor, Extension, Node, mergeAttributes, StarterKit, Underline, Subscript, Superscript, Highlight, TextStyle,
   Color, FontFamily, TextAlign, Link, TaskList, TaskItem, Placeholder, Table, TableRow, TableCell, TableHeader, Image,
@@ -33,7 +35,7 @@ const SAFE_HREF = /^(https?:\/\/[^\s/]|mailto:[^\s]|#notebook\/\d+$)/i;
 
 /* ================================================================ state */
 const T = { folders: [], notes: [], loaded: false };               // the tree (no bodies)
-const NB = { cur: null, editor: null, view: null, side: null, main: null, opening: 0, stale: false, newFolder: null, renaming: null };
+const NB = { cur: null, editor: null, board: null, view: null, side: null, main: null, opening: 0, stale: false, newFolder: null, renaming: null };
 const SV = { pending: {}, first: 0, timer: null, inflight: null, conflict: null, offline: false, error: null, retry: 3000 };
 
 /* ================================================================ helpers */
@@ -44,7 +46,8 @@ const use = (name, cls) => '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-h
 const I = {
   chev: 'M6 9l6 6 6-6', plus: 'M12 5v14M5 12h14', page: 'M7 3h7l5 5v13H7zM14 3v5h5', folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z', link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
-  smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01', unlink: 'M10 14a4 4 0 0 0 5.7 0l1.3-1.3M14 10a4 4 0 0 0-5.7 0L7 11.3M4 4l16 16'
+  smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01', unlink: 'M10 14a4 4 0 0 0 5.7 0l1.3-1.3M14 10a4 4 0 0 0-5.7 0L7 11.3M4 4l16 16',
+  board: 'M3 4.5h18v12H3zM12 16.5V20M8 20h8M7 8.5h4v4H7zM14 10.5h3'
 };
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 function remember(key, val) { try { if (val === undefined) return localStorage.getItem(key); localStorage.setItem(key, val); } catch (e) { } return null; }
@@ -52,6 +55,7 @@ function say(msg) { if (typeof toast === 'function') toast(esc(msg)); }
 function noteOf(id) { return T.notes.find(n => n.id === id) || null; }
 function folderOf(id) { return T.folders.find(f => f.id === id) || null; }
 function titleOf(n) { return (n && n.title) || 'Untitled'; }
+function iconOf(n) { return n.icon ? esc(n.icon) : svg(n.kind === 'board' ? I.board : I.page); }
 function active() { return NB.view && NB.view.classList.contains('is-active'); }
 
 /* the page's own fetch: like live.js's api() but keeps the response body on errors (409 carries `current`) */
@@ -413,10 +417,10 @@ function mount() {
   const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].indexOf('Files') >= 0;
   NB.view.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
   NB.view.addEventListener('drop', e => {
-    if (!hasFiles(e) || e.target.closest('.ProseMirror')) return;
+    if (!hasFiles(e) || e.target.closest('.ProseMirror, .bd-host')) return;
     e.preventDefault();
     if (NB.editor) uploadImages(NB.editor, e.dataTransfer.files, NB.editor.state.doc.content.size);
-    else say('Open a page first, then drop the image on it.');
+    else if (!NB.board) say('Open a page first, then drop the image on it.');
   });
   document.body.appendChild(tb.el);
   document.body.appendChild(slash.el);
@@ -480,7 +484,7 @@ const moreBtn = (kind, id, label) => '<button class="nb-ra" data-more="' + kind 
 
 function noteRow(n, d, open, fav) {
   const kids = kidsOfNote(n.id), key = 'n' + n.id, isOpen = open.has(key);
-  const on = NB.cur && NB.cur.id === n.id, icon = '<span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span>';
+  const on = NB.cur && NB.cur.id === n.id, icon = '<span class="nb-ri">' + iconOf(n) + '</span>';
   let h = '<div class="nb-row' + (on ? ' nb-on' : '') + '" role="treeitem" style="--d:' + d + '" data-note="' + n.id + '"' +
     (kids.length && !fav ? ' aria-expanded="' + isOpen + '"' : '') + (on ? ' aria-current="page"' : '') + '>' +
     '<button class="nb-tw' + (kids.length && !fav ? '' : ' nb-leaf') + '" data-toggle="' + key + '" tabindex="-1" aria-label="Show sub-pages">' + svg(I.chev) + '</button>' +
@@ -535,6 +539,7 @@ function drawSide() {
   notesIn(null).forEach(n => { h += noteRow(n, 0, open); });
   if (NB.newFolder === 0) h += newFolderRow(0);
   h += '</div><div class="nb-side-foot"><button data-new-page>' + svg(I.plus) + 'New page</button>' +
+    '<button data-new-board>' + svg(I.board) + 'New board</button>' +
     '<button data-new-folder>' + svg(I.folder) + 'New folder</button>' +
     '<button data-trash aria-haspopup="dialog">' + use('trash') + 'Trash</button></div>';
   NB.side.innerHTML = h;
@@ -555,6 +560,7 @@ function onSideClick(e) {
   const sub = t.closest('[data-new-sub]'); if (sub) { newPage({ parent_id: +sub.dataset.newSub }); return; }
   const inF = t.closest('[data-new-in]'); if (inF) { setOpen('f' + inF.dataset.newIn, true); newPage({ folder_id: +inF.dataset.newIn }); return; }
   if (t.closest('[data-new-page]')) { newPage({}); return; }
+  if (t.closest('[data-new-board]')) { newPage({ kind: 'board' }); return; }
   if (t.closest('[data-new-folder]')) { NB.newFolder = 0; drawSide(); return; }
   const tr = t.closest('[data-trash]'); if (tr) trash.toggle(tr);
 }
@@ -619,7 +625,7 @@ async function finishRename(save) {
   if (!n || val === (n.title || '')) { drawSide(); return; }
   if (NB.cur && NB.cur.id === r.id) {                                       // the open page: same path as typing in its title
     NB.cur.title = val; n.title = val;
-    const t = $('.nb-title', NB.main); if (t) t.value = val;
+    const t = $('.nb-title, .bd-title', NB.main); if (t) t.value = val;
     queue({ title: true }); redrawLabels(); drawSide();
     return;
   }
@@ -644,7 +650,7 @@ async function newPage(where) {
   } catch (e) { say(e.network ? 'Can’t reach the server. Try again in a moment.' : e.message); }
 }
 function metaOf(n) {
-  const keys = ['id', 'folder_id', 'parent_id', 'title', 'icon', 'cover', 'font', 'small_text', 'full_width', 'favorite', 'version', 'position', 'created_at', 'updated_at', 'trashed_at'];
+  const keys = ['id', 'folder_id', 'parent_id', 'kind', 'title', 'icon', 'cover', 'font', 'small_text', 'full_width', 'favorite', 'version', 'position', 'created_at', 'updated_at', 'trashed_at'];
   const m = {}; keys.forEach(k => { m[k] = n[k]; }); return m;
 }
 function syncMeta(n) {                                                    // keep the tree's copy in step after a save
@@ -656,6 +662,8 @@ function syncMeta(n) {                                                    // kee
 function closeNote() {
   bh.hide(); tt.hide(); media.close(false);
   if (NB.editor) { NB.editor.destroy(); NB.editor = null; }
+  if (NB.board) { NB.board.destroy(); NB.board = null; }
+  if (NB.main) NB.main.classList.remove('bd-mode');
   NB.cur = null; tb.hide();
 }
 
@@ -698,6 +706,7 @@ function pageClasses(n) {
 
 function drawPage() {
   const n = NB.cur;
+  if (n.kind === 'board') { drawBoard(); return; }
   NB.main.innerHTML =
     '<div class="nb-bar"><div class="nb-crumbs">' + crumbs(n) + '</div><span class="nb-status" aria-live="polite"></span>' +
     '<button class="nb-ib" data-fav aria-pressed="' + !!n.favorite + '" title="Add to Favorites" aria-label="Favorite">' + svg(I.star) + '</button>' +
@@ -748,8 +757,46 @@ function drawPage() {
   if (NB.focusTitle) { NB.focusTitle = false; focusTitle(false); }
 }
 
+/* a board: the same bar, a one-line title, and the whiteboard filling the rest of the window */
+let boardsMod = null;
+function loadBoards() {
+  if (!boardsMod) {
+    window.EXCALIDRAW_ASSET_PATH = '/vendor/excalidraw/';                 // its fonts, from the local copy
+    if (!document.querySelector('link[href="vendor/excalidraw/index.css"]')) document.head.appendChild(el('<link rel="stylesheet" href="vendor/excalidraw/index.css">'));
+    boardsMod = import('./boards.js').catch(e => { boardsMod = null; throw e; });
+  }
+  return boardsMod;
+}
+function drawBoard() {
+  const n = NB.cur;
+  if (NB.board) { NB.board.destroy(); NB.board = null; }
+  NB.main.classList.add('bd-mode');
+  NB.main.innerHTML =
+    '<div class="nb-bar"><div class="nb-crumbs">' + crumbs(n) + '</div><span class="nb-status" aria-live="polite"></span>' +
+    '<button class="nb-ib" data-fav aria-pressed="' + !!n.favorite + '" title="Add to Favorites" aria-label="Favorite">' + svg(I.star) + '</button>' +
+    '<div class="nb-tbm"><button class="nb-ib" data-pmenu aria-haspopup="menu" aria-expanded="false" title="Board settings" aria-label="Board settings">' + use('dots') + '</button>' +
+    '<div class="nb-menu nb-pmenu" role="menu" hidden></div></div></div>' +
+    '<div class="nb-conflict-slot bd-conflict"></div>' +
+    '<div class="bd-head"><div class="nb-icon-wrap">' + '<button class="bd-icon" data-icon-pick aria-label="' + (n.icon ? 'Change icon' : 'Add icon') + '">' + iconOf(n) + '</button>' +
+    '<div class="nb-menu nb-imenu" role="dialog" aria-label="Choose an icon" hidden></div></div>' +
+    '<input class="bd-title" placeholder="New board" aria-label="Board title" spellcheck="true" value="' + esc(n.title) + '"></div>' +
+    '<div class="bd-canvas"><div class="bd-loading">Opening the board…</div></div>';
+  status(); drawConflict();
+  const host = $('.bd-canvas', NB.main), ticket = NB.opening;
+  loadBoards().then(m => {
+    if (NB.cur !== n || ticket !== NB.opening || !host.isConnected) return;
+    host.innerHTML = '';
+    NB.board = m.mountBoard(host, n, {
+      onChange: () => queue({ doc: true }),
+      say,
+      uploading: d => { UP.count = Math.max(0, UP.count + d); status(); }
+    });
+  }, () => { host.innerHTML = '<div class="bd-loading">Couldn’t load the whiteboard. Reload the page to try again.</div>'; });
+  if (NB.focusTitle) { NB.focusTitle = false; focusTitle(false); }
+}
+
 function focusTitle(atEnd) {
-  const t = $('.nb-title', NB.main); if (!t) return;
+  const t = $('.nb-title, .bd-title', NB.main); if (!t) return;
   t.focus();
   const p = atEnd ? t.value.length : t.value.length;
   t.setSelectionRange(p, p);
@@ -764,7 +811,7 @@ function linkedHere() {
 function drawRefs() {
   const box = NB.main && $('.nb-refs', NB.main); if (!box || !NB.cur) return;
   const here = linkedHere(), subs = kidsOfNote(NB.cur.id).filter(n => !here.has(n.id)), back = NB.cur.backlinks || [];
-  const open = remember('nb.backOpen') !== '0', ic = n => '<span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span>';
+  const open = remember('nb.backOpen') !== '0', ic = n => '<span class="nb-ri">' + iconOf(n) + '</span>';
   let h = '';
   if (subs.length) {
     h += '<section class="nb-ref" aria-label="Sub-pages"><h2>Sub-pages <span>' + subs.length + '</span></h2>' +
@@ -804,7 +851,7 @@ function onEditorClick(e) {
 }
 
 function onMainInput(e) {
-  if (e.target.matches('.nb-title')) {
+  if (e.target.matches('.nb-title, .bd-title')) {
     NB.cur.title = e.target.value.replace(/\n/g, ' ');
     KNOWN_TITLES[NB.cur.id] = titleOf(NB.cur);
     queue({ title: true });
@@ -824,6 +871,10 @@ function onMainKey(e) {
     if (e.key === 'Enter' || (e.key === 'ArrowDown' && t.selectionStart === t.value.length)) {
       e.preventDefault(); if (NB.editor) NB.editor.commands.focus('start');
     }
+    return;
+  }
+  if (t.matches('.bd-title')) {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); if (NB.board) NB.board.focus(); }
     return;
   }
   if (e.key === 'Escape') {
@@ -869,6 +920,12 @@ function onMainClick(e) {
 
 function pageMenuHTML() {
   const n = NB.cur;
+  if (n.kind === 'board') {
+    return '<button class="nb-opt" role="menuitem" data-act="copy-md">' + use('copy') + 'Copy outline</button>' +
+      '<button class="nb-opt" role="menuitem" data-act="duplicate">' + svg(I.board) + 'Duplicate</button>' +
+      '<button class="nb-opt" role="menuitem" data-act="move">' + svg('M5 12h14M13 6l6 6-6 6') + 'Move to…</button>' +
+      '<button class="nb-opt" role="menuitem" data-act="trash">' + use('trash') + 'Move to Trash</button>';
+  }
   const fonts = Object.keys(FONTS).map(k => '<button role="menuitemradio" aria-checked="' + ((n.font || 'default') === k) + '" data-font="' + k + '">' +
     '<b style="font-family:' + (k === 'serif' ? 'var(--serif)' : k === 'mono' ? 'Consolas,monospace' : 'var(--ui)') + '">Ag</b>' + FONTS[k] + '</button>').join('');
   const tg = (flag, label) => '<button class="nb-opt nb-tog" role="menuitemcheckbox" aria-checked="' + !!n[flag] + '" data-flag="' + flag + '">' + label +
@@ -889,6 +946,7 @@ function setIcon(icon) {
   const m = noteOf(NB.cur.id); if (m) m.icon = icon;
   saveNow({ icon: icon || '' });
   const wrap = $('.nb-icon-wrap', NB.main), tools = $('.nb-headtools', NB.main);
+  if (NB.cur.kind === 'board') { const b = $('.bd-icon', wrap); b.innerHTML = iconOf(NB.cur); b.setAttribute('aria-label', icon ? 'Change icon' : 'Add icon'); redrawLabels(); drawSide(); return; }
   const old = $('.nb-icon', wrap); if (old) old.remove();
   if (icon) wrap.insertBefore(el('<button class="nb-icon" data-icon-pick aria-label="Change icon">' + esc(icon) + '</button>'), wrap.firstChild);
   tools.innerHTML = icon ? '' : '<button data-icon-pick>' + svg(I.smile) + 'Add icon</button>';
@@ -944,7 +1002,7 @@ function schedule(ms) {
 function bodyFor(pending) {
   const b = { base_version: NB.cur.version };
   Object.keys(pending).forEach(k => {
-    if (k === 'doc') b.doc = freshLinkTitles(NB.editor ? NB.editor.getJSON() : NB.cur.doc);
+    if (k === 'doc') b.doc = NB.board ? NB.board.getDoc() : freshLinkTitles(NB.editor ? NB.editor.getJSON() : NB.cur.doc);
     else if (k === 'title') b.title = NB.cur.title;
     else b[k] = pending[k];
   });
@@ -991,7 +1049,7 @@ function status(mode) {
 
 function drawConflict() {
   const slot = NB.main && $('.nb-conflict-slot', NB.main); if (!slot) return;
-  slot.innerHTML = SV.conflict ? '<div class="nb-conflict" role="alert"><span>This page was changed somewhere else (probably by Claude) after you opened it. ' +
+  slot.innerHTML = SV.conflict ? '<div class="nb-conflict" role="alert"><span>This ' + (NB.cur.kind === 'board' ? 'board' : 'page') + ' was changed somewhere else (probably by Claude) after you opened it. ' +
     'Your latest edits aren’t saved yet.</span><button data-conflict="load">Show the other version</button>' +
     '<button class="nb-pri" data-conflict="keep">Keep mine</button></div>' : '';
   status();
@@ -1007,6 +1065,7 @@ function resolveConflict(how) {
     SV.pending = {};
     NB.cur = c; syncMeta(c);
     if (NB.editor) { NB.editor.destroy(); NB.editor = null; }
+    if (NB.board) { NB.board.replace(c.doc); drawConflict(); drawSide(); return; }
     drawPage(); drawSide();
   }
 }
@@ -1039,11 +1098,17 @@ async function refresh() {
   }
 }
 async function refreshCurrent() {
-  if (!NB.cur || hasPending() || (NB.editor && NB.editor.isFocused) || document.activeElement === $('.nb-title', NB.main)) return;
+  if (!NB.cur || hasPending() || (NB.editor && NB.editor.isFocused) || (NB.board && NB.board.busy()) ||
+    document.activeElement === $('.nb-title, .bd-title', NB.main)) return;
   NB.stale = false;
   try {
     const n = await call('GET', '/notes/' + NB.cur.id);
     if (!NB.cur || n.id !== NB.cur.id || hasPending() || n.version <= NB.cur.version) return;
+    if (NB.board) {                                                     // swap the drawing in where you are looking
+      NB.cur = n; syncMeta(n); NB.board.replace(n.doc);
+      const t = $('.bd-title', NB.main); if (t) t.value = n.title || '';
+      redrawLabels(); drawSide(); status(); return;
+    }
     const y = window.scrollY;
     NB.cur = n; syncMeta(n); drawPage(); drawSide(); window.scrollTo(0, y);
   } catch (e) { /* the next refresh tries again */ }
@@ -1382,7 +1447,7 @@ const links = suggestPopup({
   row: it => it.kind === 'new'
     ? '<span class="nb-sl-ic">' + svg(I.plus) + '</span><span class="nb-sl-t"><b>' + (it.title ? 'New sub-page “' + esc(it.title) + '”' : 'New sub-page') +
       '</b><small>Inside ' + esc(titleOf(NB.cur)) + '</small></span>'
-    : '<span class="nb-sl-ic">' + (it.n.icon ? esc(it.n.icon) : svg(I.page)) + '</span><span class="nb-sl-t"><b>' + esc(titleOf(it.n)) + '</b>' +
+    : '<span class="nb-sl-ic">' + iconOf(it.n) + '</span><span class="nb-sl-t"><b>' + esc(titleOf(it.n)) + '</b>' +
       '<small>' + esc(notePath(it.n) || 'Top level') + '</small></span>',
   onUpdate: p => {                                                          // "[[Title]]" typed out in full links straight away
     if (!/\]\]$/.test(p.query || '')) return false;
@@ -1722,6 +1787,7 @@ const rm = (() => {
           '<div class="nb-confirm-b"><button class="nb-danger" data-r="delete-yes">Delete folder</button><button data-r="cancel">Cancel</button></div></div>';
       }
       return item('rename', 'Rename', svg('M4 20h4L19 9l-4-4L4 16zM14 6l4 4'), '') + item('newpage', 'New page here', svg(I.plus)) +
+        item('newboard', 'New board here', svg(I.board)) +
         item('newfolder', 'New folder inside', svg(I.folder)) + item('move', 'Move to…', svg('M5 12h14M13 6l6 6-6 6')) + '<hr>' +
         item('delete', 'Delete folder', use('trash'), 'nb-danger');
     }
@@ -1756,6 +1822,7 @@ const rm = (() => {
     if (a === 'move') return mv.open(target, anchor);
     if (target.kind === 'folder') {
       if (a === 'newpage') { setOpen('f' + target.id, true); return newPage({ folder_id: target.id }); }
+      if (a === 'newboard') { setOpen('f' + target.id, true); return newPage({ folder_id: target.id, kind: 'board' }); }
       if (a === 'newfolder') { setOpen('f' + target.id, true); NB.newFolder = target.id; return drawSide(); }
       if (a === 'delete-yes') {
         const f = folderOf(target.id), ids = new Set(folderTreeIds(target.id));
@@ -1838,7 +1905,7 @@ const mv = (() => {
     });
     walk(null, 0);
     if (src.kind === 'note') {
-      T.notes.forEach(n => { if (!badN.has(n.id)) out.push({ kind: 'note', id: n.id, label: titleOf(n), sub: notePath(n) || 'Top level', icon: n.icon ? esc(n.icon) : svg(I.page), page: true }); });
+      T.notes.forEach(n => { if (!badN.has(n.id)) out.push({ kind: 'note', id: n.id, label: titleOf(n), sub: notePath(n) || 'Top level', icon: iconOf(n), page: true }); });
     }
     return out;
   }
@@ -2009,7 +2076,7 @@ const trash = (() => {
             ' forever? This can’t be undone.</span><div class="nb-confirm-b"><button class="nb-danger" data-kill-yes="' + n.id + '">Delete forever</button>' +
             '<button data-kill-no>Cancel</button></div></div>';
         }
-        return '<div class="nb-tr-row"><span class="nb-ri">' + (n.icon ? esc(n.icon) : svg(I.page)) + '</span><span class="nb-mv-t"><b>' + esc(titleOf(n)) + '</b>' +
+        return '<div class="nb-tr-row"><span class="nb-ri">' + iconOf(n) + '</span><span class="nb-mv-t"><b>' + esc(titleOf(n)) + '</b>' +
           '<small>' + esc([where || 'Top level', 'deleted ' + ago(n.trashed_at), subs ? '+' + subs + (subs === 1 ? ' sub-page' : ' sub-pages') : ''].filter(Boolean).join(' · ')) + '</small></span>' +
           '<button class="nb-ib" data-restore="' + n.id + '" title="Restore" aria-label="Restore ' + esc(titleOf(n)) + '">' + svg('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5') + '</button>' +
           '<button class="nb-ib" data-kill="' + n.id + '" title="Delete forever" aria-label="Delete ' + esc(titleOf(n)) + ' forever">' + use('trash') + '</button></div>';

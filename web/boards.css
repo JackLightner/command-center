@@ -1,0 +1,51 @@
+/* Boards: a Notebook page of kind 'board' (web/boards.js). Every class starts with bd-. The whiteboard is Excalidraw;
+   the overrides at the bottom tint its dark theme with the app's own tokens. */
+
+/* the page: bar, one-line title, then the board to the bottom of the window */
+.nb-main.bd-mode { height: calc(100vh - 60px); position: sticky; top: 60px; }
+.nb-main.bd-mode .nb-bar { position: static; flex: none; }
+.bd-conflict:empty { display: none; }
+.bd-conflict .nb-conflict { margin: 0 20px 8px 28px; }
+.bd-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 20px 10px 22px; }
+.bd-head .nb-icon-wrap { position: relative; }
+.bd-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; font-size: 22px; line-height: 1; color: var(--text-3); }
+.bd-icon:hover { background: rgba(250, 246, 236, .06); color: var(--text-2); }
+.bd-icon .ic { width: 20px; height: 20px; }
+.bd-title { flex: 1; min-width: 0; height: 36px; background: transparent; border: 0; outline: none; color: var(--text);
+  font: 700 22px/1.2 var(--ui); letter-spacing: -.01em; padding: 0 6px; border-radius: 7px; }
+.bd-title::placeholder { color: var(--text-3); opacity: .55; }
+.bd-title:hover { background: rgba(250, 246, 236, .04); }
+.bd-title:focus { background: rgba(250, 246, 236, .05); }
+.bd-head .nb-imenu { top: 40px; left: 0; }
+.bd-canvas { flex: 1; min-height: 0; position: relative; border-top: 1px solid var(--line); }
+.bd-host { position: absolute; inset: 0; }
+.bd-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); font-size: 14px; }
+
+/* Excalidraw's dark theme in the app's warm charcoal and terracotta */
+.bd-host .excalidraw.theme--dark {
+  --island-bg-color: var(--surface);
+  --default-bg-color: var(--bg);
+  --input-bg-color: var(--surface-2);
+  --popup-bg-color: var(--surface);
+  --sidebar-bg-color: var(--surface);
+  --color-primary: var(--accent);
+  --color-primary-darker: #c4664a;
+  --color-primary-darkest: #b05a40;
+  --color-primary-light: var(--accent-soft);
+  --color-primary-hover: #c4664a;
+  --button-hover-bg: var(--surface-2);
+  --text-primary-color: var(--text);
+  --color-gray-100: var(--surface-2);
+  --color-surface-primary-container: var(--accent-soft);
+  --color-on-primary-container: #f0a487;
+  --color-brand-hover: #c4664a;
+  --color-brand-active: #b05a40;
+  --color-selection: var(--accent);
+  --ui-font: var(--ui);
+}
+.bd-host .excalidraw { font-family: var(--ui); }
+
+@media (max-width: 820px) {
+  .nb-main.bd-mode { height: 80vh; position: static; }
+  .bd-head { padding: 0 12px 8px; }
+}

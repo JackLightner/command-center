@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 14
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 15
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -357,5 +357,22 @@ assert db.get_settings().get("weekly_since"), "the schedule starts at the upgrad
 assert db.get_weekly_schedule() == {"day": "Fri", "time": "08:00"}
 db.init_db()   # second run is a no-op
 print("v13 -> latest migration passed")
+
+# ---- a version-14 database (before Boards): every existing note becomes a page and keeps its text
+path14 = os.path.join(tempfile.mkdtemp(), "v14.db")
+db.DB_PATH = path14
+db.init_db()
+old = db.add_note("Old note", markdown="Kept as it was")
+conn = sqlite3.connect(path14)
+conn.executescript("ALTER TABLE notes DROP COLUMN kind; PRAGMA user_version = 14;")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+got = db.get_note(old["id"], markdown=True)
+assert got["kind"] == "page" and got["markdown"].strip() == "Kept as it was"
+assert db.add_note("Flow", kind="board")["kind"] == "board"
+db.init_db()   # second run is a no-op
+print("v14 -> latest migration passed")
 
 print("migration test passed")

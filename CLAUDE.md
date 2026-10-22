@@ -249,6 +249,25 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Bootstrap has `notebook` (tree only, no bodies); export includes the three tables. API `/api/notebook`,
   `/api/note-folders` (+ `/move`, `PUT /order`), `/api/notes` (+ `/search`, `/<id>/append|move|duplicate|trash|restore|
   backlinks`, `PUT /order`, `POST /empty-trash`); MCP tools of the same names (`get_note` returns markdown).
+- Boards (schema v15): `notes.kind` is `page` | `board`. A board's `doc` is a whiteboard scene
+  `{type:'board', elements, files, background}` (Excalidraw's element list) checked and read by `app/boarddoc.py` (pure,
+  same function names as notedoc: `clean_doc` drops deleted elements and images whose fileId isn't an upload name, clears
+  links that aren't http(s)/mailto/#notebook (embeds: http(s) only), rebuilds `files` from the images; 8 MB / 20k elements;
+  `doc_to_text` for search, `note_ids` + `link_context` for backlinks, `doc_to_markdown` = the outline Claude reads: frames,
+  their items, "A" → "B" arrows). db.py picks the module with `_docmod(kind)`; boards refuse markdown and append. Everything
+  else (tree, versions/409, trash, duplicate, search, `files.used` / `prune_files`, which find an image by its name in
+  `doc`) works unchanged. `add_note(kind='board')` (API body `kind`, MCP `add_note kind`).
+  Front end: `web/boards.js` + `boards.css` (classes `bd-`), imported by notebook.js `loadBoards()` the first time a board
+  opens (sets `window.EXCALIDRAW_ASSET_PATH` and adds `vendor/excalidraw/index.css`). It mounts Excalidraw 0.18 (React 19)
+  from `web/vendor/excalidraw/` (made by `tools/vendor_excalidraw.py` like the TipTap copy: +esm builds, one version per
+  package, react and react-dom pinned to the same version, English only, Mermaid stubbed, no Xiaolai CJK font; never edit
+  it). `mountBoard(host, note, hooks)` returns `{getDoc, busy, replace, focus, api, destroy}`; notebook.js keeps it in
+  `NB.board` (in place of `NB.editor`): `drawBoard()` draws the bar + one-line `.bd-title`, `bodyFor` saves
+  `NB.board.getDoc()`, a newer server version is swapped in with `replace` (keeps the view) when `busy()` is false.
+  Images upload on arrival (`generateIdForFile` -> `/api/files`, the upload name IS the fileId, loaded from
+  `/api/files/<name>`). The mouse wheel zooms toward the pointer (capture listener; a trackpad's fractional scroll still
+  pans), the wheel button pans (Excalidraw's own), Ctrl K goes to the app search. The view (scroll + zoom) is kept per
+  board in localStorage `bd.view.<id>`, never saved to the server. Dark theme tinted with the app tokens in boards.css.
 - Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
   Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.

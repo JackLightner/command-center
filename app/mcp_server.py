@@ -527,7 +527,9 @@ def list_notes(folder_id: int | None = None, trashed: bool = False, favorites: b
 @mcp.tool()
 def get_note(note_id: int, include_doc: bool = False) -> dict | None:
     """One note as markdown, with its details, version, outgoing links, backlinks and sub-pages.
-    include_doc=True also returns the editor's JSON document (needed only to edit formatting precisely)."""
+    include_doc=True also returns the editor's JSON document (needed only to edit formatting precisely).
+    A note with kind 'board' is a whiteboard: its markdown is an outline (frames, text, images, embeds,
+    and arrows as "A" → "B")."""
     return db.get_note(note_id, markdown=True, include_doc=include_doc)
 
 
@@ -540,14 +542,15 @@ def search_notes(q: str, limit: int = 20, folder_id: int | None = None) -> list[
 
 @mcp.tool()
 def add_note(title: str, markdown: str | None = None, folder_id: int | None = None,
-             parent_id: int | None = None, icon: str | None = None, favorite: bool = False) -> dict:
+             parent_id: int | None = None, icon: str | None = None, favorite: bool = False,
+             kind: str = "page") -> dict:
     """Create a note. markdown supports # headings (1-6), - / 1. lists (nested by indent), - [ ] checklists,
     > quotes, > [!NOTE] / [!TIP] / [!WARNING] callouts, ``` code, ---, | tables |, ![alt](url) images, links,
     **bold** *italic* ~~strike~~ `code` ==highlight== <u>underline</u> <sup>/<sub>, and [[Note title]] to
     link another note (matched by title). folder_id null = top level; parent_id makes it a sub-page.
-    icon: one emoji."""
+    icon: one emoji. kind='board' makes an empty whiteboard instead (no markdown); Jack draws on it."""
     return db.add_note(title, folder_id=folder_id, parent_id=parent_id, markdown=markdown, icon=icon,
-                       favorite=favorite)
+                       favorite=favorite, kind=kind)
 
 
 @mcp.tool()

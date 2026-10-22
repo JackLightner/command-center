@@ -67,6 +67,28 @@ assert 'class="search"' in html and "spop" in html, "notebook.js adds notes to t
 for node in ("callout", "preformatted", "embed", "noteLink", "caption"):
     assert node in nbjs, "notebook.js must define the '" + node + "' node that app/notedoc.py writes"
 
+# Boards: notebook.js imports boards.js on demand, which imports the saved Excalidraw copy (and its fonts)
+assert 'href="boards.css"' in html and "import('./boards.js')" in nbjs and "EXCALIDRAW_ASSET_PATH" in nbjs
+bdjs = open(os.path.join(ROOT, "web", "boards.js"), encoding="utf-8").read()
+xv = os.path.join(ROOT, "web", "vendor", "excalidraw")
+xidx = open(os.path.join(xv, "index.js"), encoding="utf-8").read()
+xmain = open(os.path.join(xv, "excalidraw-excalidraw.js"), encoding="utf-8").read()
+for name in re.search(r"import \{([^}]*)\} from './vendor/excalidraw/index.js'", bdjs).group(1).split(","):
+    n = name.strip()
+    assert re.search(r"\b" + n + r"\b", xidx) or re.search(r"\bas " + n + r"\b", xmain), "vendor/excalidraw doesn't export " + n
+for f in os.listdir(xv):
+    if f.endswith(".js"):
+        src = open(os.path.join(xv, f), encoding="utf-8").read()
+        for spec in re.findall(r"""(?:from|import)\s*\(?\s*["']([^"'\s]+)["']""", src):
+            assert spec.startswith("./") and os.path.exists(os.path.join(xv, spec[2:])), f + " imports " + spec + " (not saved locally)"
+for path, kind in (("/boards.js", "javascript"), ("/boards.css", "css"), ("/vendor/excalidraw/index.js", "javascript"),
+                   ("/vendor/excalidraw/index.css", "css"), ("/vendor/excalidraw/fonts/Nunito/" +
+                    sorted(os.listdir(os.path.join(xv, "fonts", "Nunito")))[0], "woff2")):
+    r = c.get(path, headers=H)
+    assert r.status_code == 200 and kind in r.mimetype, (path, r.mimetype)
+for fn in ("drawBoard", "loadBoards"):
+    assert ("function " + fn + "(") in nbjs, fn
+
 # the new screen's class names must not collide with the mockup's own (the Test write-up page owns "wu-")
 import re
 mock = open(os.path.join(ROOT, "mockups", "board.html"), encoding="utf-8").read()

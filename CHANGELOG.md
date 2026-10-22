@@ -11,6 +11,20 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.26.0 — 2026-10-22 — Boards
+A Notebook page can now be a whiteboard, for sketching flows and pinning up images.
+### Added
+- "New board" in the Notebook (and "New board here" on a folder): shapes, arrows that stay attached, sticky text,
+  frames, freehand drawing, and images you paste or drop. Boards live in the page tree like any page: favorites,
+  Move to…, Duplicate, Trash, and Ctrl K finds them and the words on them.
+- Miro-style controls: the mouse wheel zooms toward the pointer, holding the wheel button (or Space) and dragging moves
+  around, and a trackpad scrolls and pinches as usual. Each board remembers where you were looking.
+- Boards save as you go, like pages. If Claude changes a board while you have it open, the new version slides in
+  without moving your view; if you both changed it, you choose which to keep.
+- Claude can make boards and read them as an outline: what's in each frame, the text, the images, and the arrows
+  between things ("Landing page" → "Start trial").
+- A shape can link to a Notebook page; that page then lists the board under "Linked from".
+
 ## 0.25.3 — 2026-10-22 — Data source on metric pages
 ### Changed
 - Free trials, trial to paid and sales each show their data source (Power BI report) instead of a paragraph.

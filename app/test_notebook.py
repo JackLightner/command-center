@@ -306,4 +306,73 @@ db.trash_note(pic["id"])
 assert db.prune_files()["deleted"] == [], "a page in the Trash still holds its images"
 assert "files" in db.export_all()
 
+# ---- boards: a note of kind 'board' holds a whiteboard scene (boarddoc.py), with the same tree, versions and trash
+import boarddoc  # noqa: E402
+target = db.add_note("Pricing page")
+f2 = db.save_upload(png + b"on a board", "board.png")
+b = db.add_note("Signup flow", kind="board")
+assert b["kind"] == "board" and b["doc"] == boarddoc.EMPTY_DOC and b["version"] == 1
+assert [n["kind"] for n in db.list_notes() if n["id"] == b["id"]] == ["board"], "the tree knows which notes are boards"
+assert raises(db.add_note, "x", kind="slides")
+
+
+def box(i, label=None, **k):
+    e = {"id": i, "type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 40}
+    if label:
+        e["boundElements"] = [{"id": i + "t", "type": "text"}]
+    e.update(k)
+    return e
+
+
+def words(i, s, container=None, **k):
+    return dict({"id": i, "type": "text", "x": 0, "y": 0, "text": s, "originalText": s, "containerId": container}, **k)
+
+
+scene = {"type": "board", "background": "#fffce8", "elements": [
+    box("a", "Landing", link="#notebook/%d" % target["id"], frameId="f"), words("at", "Landing", "a"),
+    box("b", "Start trial", x=300, link="javascript:alert(1)", frameId="f"), words("bt", "Start trial", "b"),
+    {"id": "r", "type": "arrow", "x": 100, "y": 20, "width": 200, "height": 0, "startBinding": {"elementId": "a"},
+     "endBinding": {"elementId": "b"}, "boundElements": [{"id": "rt", "type": "text"}]}, words("rt", "free", "r"),
+    {"id": "img", "type": "image", "x": 0, "y": 100, "width": 10, "height": 10, "fileId": f2["name"], "status": "pending"},
+    {"id": "evil", "type": "image", "x": 0, "y": 100, "width": 10, "height": 10, "fileId": "../../notebook.db"},
+    {"id": "web", "type": "embeddable", "x": 0, "y": 300, "width": 200, "height": 100, "link": "#notebook/1"},
+    {"id": "gone", "type": "rectangle", "x": 0, "y": 0, "isDeleted": True},
+    {"id": "f", "type": "frame", "x": -20, "y": -20, "width": 500, "height": 200, "name": "Trial signup"},
+    words("loose", "Ideas parking lot", y=600)]}
+v = db.update_note(b["id"], base_version=1, doc=scene)
+ids = [e["id"] for e in v["doc"]["elements"]]
+assert "gone" not in ids and "evil" not in ids, "deleted elements and pictures that aren't this app's uploads are dropped"
+els = {e["id"]: e for e in v["doc"]["elements"]}
+assert els["a"]["link"] == "#notebook/%d" % target["id"] and els["b"]["link"] is None, "unsafe links are cleared"
+assert els["web"]["link"] is None, "an embed shows a web page, nothing else"
+assert els["img"]["status"] == "saved" and v["doc"]["files"] == {f2["name"]: {"mimeType": "image/png"}}
+assert v["doc"]["background"] == "#fffce8" and v["version"] == 2
+assert db.update_note(b["id"], doc=dict(scene, background="url(x)"))["doc"]["background"] == "#ffffff"
+for bad in ({"type": "doc", "content": []}, {"type": "board", "elements": [{"id": "x", "type": "script"}]},
+            {"type": "board", "elements": [{"type": "rectangle"}]}, {"type": "board", "elements": "nope"},
+            {"type": "board", "elements": [box("n", x=float("nan"))]}):
+    assert raises(db.update_note, b["id"], doc=bad), bad
+assert raises(db.update_note, b["id"], markdown="# no"), "boards aren't written in markdown"
+assert raises(db.append_to_note, b["id"], "more"), "or appended to"
+assert raises(db.add_note, "x", kind="board", markdown="# no")
+md = db.get_note(b["id"], markdown=True)["markdown"]
+assert "## Trial signup" in md and '- Box "Landing" (link: #notebook/%d)' % target["id"] in md
+assert '- "Landing" → "Start trial" (label "free")' in md and "/api/files/" + f2["name"] in md
+assert "## Outside frames" in md and "- Ideas parking lot" in md
+assert [x["id"] for x in db.search_notes("parking")] == [b["id"]], "the words on a board are searchable"
+back = db.get_backlinks(target["id"])
+assert back[0]["id"] == b["id"] and back[0]["context"] == "«Landing»", "a link on a board is a backlink"
+assert {f["name"]: f["used"] for f in db.list_files()}[f2["name"]] == 1, "a picture on a board counts as used"
+stale = b["version"]
+try:
+    db.update_note(b["id"], base_version=stale, doc=scene)
+    assert False, "an old version must not overwrite the board"
+except db.ConflictError as e:
+    assert e.current["kind"] == "board" and e.current["version"] > stale
+dup = db.duplicate_note(b["id"])
+assert dup["kind"] == "board" and len(dup["doc"]["elements"]) == len(ids)
+db.trash_note(b["id"]), db.trash_note(dup["id"])
+assert f2["name"] not in db.prune_files(min_age_days=0)["deleted"] and db.file_path(f2["name"]), "a trashed board still holds its pictures"
+assert db.restore_note(b["id"])["kind"] == "board"
+
 print("notebook test passed")

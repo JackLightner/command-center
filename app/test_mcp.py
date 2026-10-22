@@ -173,6 +173,10 @@ async def main():
             assert items(await s.call_tool("get_backlinks", {"note_id": nt["id"]}))[0]["id"] == lk["id"]
             assert items(await s.call_tool("search_notes", {"q": "ship"}))[0]["id"] == nt["id"]
             assert len(data(await s.call_tool("get_notebook", {}))["notes"]) == 2
+            bd = data(await s.call_tool("add_note", {"title": "Flow", "kind": "board"}))
+            assert bd["kind"] == "board" and data(await s.call_tool("get_note", {"note_id": bd["id"]}))["markdown"] == "(empty board)\n"
+            assert (await s.call_tool("append_to_note", {"note_id": bd["id"], "markdown": "x"})).isError
+            assert data(await s.call_tool("trash_note", {"note_id": bd["id"]}))["trashed"] == [bd["id"]]
             assert data(await s.call_tool("move_note", {"note_id": lk["id"], "parent_id": nt["id"]}))["folder_id"] == fo["id"]
             assert len(items(await s.call_tool("list_notes", {"folder_id": fo["id"]}))) == 2
             assert (await s.call_tool("delete_note", {"note_id": nt["id"]})).isError

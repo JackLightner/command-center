@@ -351,6 +351,7 @@ CREATE INDEX IF NOT EXISTS idx_task_owners_person ON task_owners(person_id);
 -- `doc` is the editor's document as JSON (the source of truth); `body_text` is its plain text for search
 -- and for Claude. `version` goes up on every save so two editors can't silently overwrite each other.
 -- Trash is soft (trashed_at); only delete_note / empty_note_trash remove a note for good.
+-- A note of kind 'board' is a whiteboard: `doc` holds its scene (app/boarddoc.py) instead of text.
 CREATE TABLE IF NOT EXISTS note_folders (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     parent_id   INTEGER,
@@ -373,6 +374,7 @@ CREATE TABLE IF NOT EXISTS notes (
     small_text  INTEGER NOT NULL DEFAULT 0,
     full_width  INTEGER NOT NULL DEFAULT 0,
     favorite    INTEGER NOT NULL DEFAULT 0,
+    kind        TEXT NOT NULL DEFAULT 'page',      -- page | board (schema v15; the app checks)
     doc         TEXT NOT NULL DEFAULT '{"type":"doc","content":[]}',
     body_text   TEXT NOT NULL DEFAULT '',
     version     INTEGER NOT NULL DEFAULT 1,
