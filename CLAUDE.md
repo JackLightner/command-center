@@ -12,7 +12,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   in `db.init_db()`; the DB at `data/dashboard.db` holds real data once Jack starts using it.
 - Front end: `mockups/board.html` is where Jack designs (still in flux). `build_web.py` copies it
   to `web/index.html` (generated, gitignored) and adds `web/live.js` + `web/live.css`. Re-run it
-  (start.bat does) after any mockup change. Never edit `web/index.html` by hand.
+  (the server does on start) after any mockup change. Never edit `web/index.html` by hand.
 - `web/live.js` loads real data into the mockup's own globals (TASKS, TESTS, GROUPS, EVENTS,
   GLANCE, WEEKLY...) and watches them: every 500 ms it diffs tracked fields against what the server
   last confirmed and POST/PATCH/DELETEs only the differences (removals wait out the mockup's 7 s
@@ -309,9 +309,16 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   the last. Write it for Jack in plain words (what he can now do or see), not file or function names.
 
 ## Commands (Windows, Python 3.13 per-user)
-- Run app: `start.bat` (seeds, rebuilds web/index.html, serves http://127.0.0.1:5000).
-  `start-hidden.bat` runs the same server with no window (opens the browser; `stop.bat` stops it). Its
-  log is `logs/server.log` (previous run: `server.old.log`), startup + errors only (`DASHBOARD_QUIET=1`).
+- Run app: the "Command Center" shortcut (Start menu, desktop) = `pythonw launch.pyw`: if nothing answers on the port
+  it starts `pythonw app/api.py` detached with no window, waits for it, then opens the browser (`--no-browser` or
+  `NOBROWSER` skips that; `PORT` picks the port). The Startup-folder shortcut runs it with `--no-browser` at sign-in.
+  Dependencies are installed only if the server fails to start and `import flask, mcp` fails; a failure shows a message box.
+  `tools/install_shortcuts.ps1` (re)creates the three shortcuts; `tools/make_icon.py` draws `web/favicon.ico` from the
+  favicon's shapes. `python app/api.py` itself runs `seed.main()` and `build_web.main()` before serving (one Python start;
+  a broken mockup keeps the last good index.html). `start-hidden.bat` just calls launch.pyw; `start.bat` runs the
+  server in a console. `stop.bat` stops it. Log: `logs/server.log` (previous run: `server.old.log`), startup + errors
+  only (`DASHBOARD_QUIET=1`). Most startup time is the antivirus scanning each file Python opens: keep the launcher
+  free of extra Python/PowerShell starts and heavy imports.
   Run all tests: `test.bat` (db, migration, feeds, wrapup, api, mcp, web; all use throwaway DBs).
 - To try the UI without touching real data: set `DASHBOARD_DB` to a scratch file and `PORT` to
   another port before `python app/api.py`. Never test edits against `data/dashboard.db`.

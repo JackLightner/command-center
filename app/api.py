@@ -824,7 +824,16 @@ if __name__ == "__main__":
     if os.environ.get("DASHBOARD_QUIET"):  # start-hidden.bat: keep the log to startup + errors
         import logging
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
-    feeds.start_poller()      # picks up the morning routine's files now and every 15 minutes
+    # seed and build here rather than as separate steps in the launcher: one Python start instead of three
+    sys.path.insert(0, os.path.dirname(WEB_DIR))
+    import build_web  # noqa: E402
+    import seed       # noqa: E402
+    seed.main()
+    try:
+        build_web.main()
+    except SystemExit as e:   # a broken mockup: keep serving the last good web/index.html
+        print(e, file=sys.stderr)
+    feeds.start_poller()     # picks up the morning routine's files now and every 15 minutes
 
     def weekly_timer():       # builds the weekly update at its scheduled time (db decides; it never raises)
         while True:

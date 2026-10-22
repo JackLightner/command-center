@@ -4,7 +4,7 @@
 
 The mockup (mockups/board.html) stays the single place you design in. This script copies it,
 adds a loading screen, and loads web/live.js after the mockup's own script, so every design
-change you make carries over when you re-run it. start.bat runs this for you.
+change you make carries over when you re-run it. The server runs this each time it starts.
 """
 import os
 import re
@@ -20,7 +20,7 @@ HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="stylesheet" href="notebook.css">\n<link rel="stylesheet" href="admin.css">\n')
 BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>\n'
             '<div id="live-fatal" role="alert"><b>Can’t reach the dashboard server</b>'
-            '<p id="live-fatal-msg">Start it with start.bat, then try again.</p>'
+            '<p id="live-fatal-msg">Start it from the Command Center shortcut, then try again.</p>'
             '<button id="live-retry">Try again</button></div>\n'
             '<div id="live-offline" role="status">Can’t reach the server. Your latest changes are '
             'not saved yet. Retrying…</div>\n')

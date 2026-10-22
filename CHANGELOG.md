@@ -11,6 +11,16 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.22.0 — 2026-10-21 — One click to open, ready at sign-in
+Command Center has its own icon in the Start menu and on the desktop, and the server is already running when you sign in.
+### Added
+- A Command Center shortcut in the Start menu and on the desktop (with the app's icon) that opens the dashboard; you can pin it to the taskbar.
+- The server starts by itself, with no window, when you sign in to Windows, so the page opens straight away.
+### Changed
+- Starting the dashboard from scratch takes a few seconds instead of 10 or more: it skips the slow checks it used to run every time
+  and only installs missing pieces if the server can't start.
+- If the server can't start, a message box says so and points to the log, instead of a window that stays open.
+
 ## 0.21.2 — 2026-10-21 — Even bars from the first load
 ### Fixed
 - The bars under each number are the same width as soon as the page opens, not only after you change the period;
