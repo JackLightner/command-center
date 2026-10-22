@@ -70,6 +70,7 @@ d = db.list_kpi_defs()[0]
 assert d["agg"] == "sum" and d["fmt"] == "int" and d["headline"] == 0
 assert db.get_kpi_series("organic_clicks", "2026-10-07", "2026-10-07")[0]["value"] == 50
 assert db.get_weekly("2026-10-05")["summary"] == "s"
+assert db.get_weekly("2026-10-05")["edited_at"], "a draft from before the schedule counts as yours: never replaced"
 db.add_task("new one", channels=["SEO"])         # new schema is fully usable after upgrade
 db.add_calendar_item("x", "2026-10-12")
 assert tasks["A"]["revenue_linked"] is False and tasks["A"]["end_date"] is None
@@ -221,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 13
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 14
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -273,7 +274,7 @@ PRAGMA user_version = 10;
 conn.close()
 db.init_db()
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     have = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}
 assert {"note_folders", "notes", "note_links", "notes_fts", "idx_notes_folder"} <= have
 assert db.get_task(1)["title"] == "keep me"
@@ -293,7 +294,7 @@ conn.executescript("DROP TABLE files; PRAGMA user_version = 11;")
 conn.close()
 db.init_db()
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='files'").fetchone()
 assert db.get_note(keep["id"])["title"] == "Keep me" and db.list_files() == []
 db.init_db()   # second run is a no-op
@@ -313,7 +314,7 @@ conn.executescript("DROP TABLE data_feeds; ALTER TABLE kpi_defs DROP COLUMN matu
 conn.close()
 db.init_db()
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='data_feeds'").fetchone()
 defs = {d["metric_key"]: d for d in db.list_kpi_defs()}
 assert defs["trial_to_paid"]["mature_days"] == 30 and defs["free_trial_starts"]["mature_days"] == 0
@@ -322,5 +323,39 @@ assert db.feed_status("trials")["status"] == "never"
 assert os.listdir(os.path.join(os.path.dirname(path12), "backups")), "the database is copied before it is upgraded"
 db.init_db()   # second run is a no-op
 print("v12 -> latest migration passed")
+
+# ---- a version-13 database (before the weekly schedule): saved drafts are kept and count as edited, the
+# schedule starts at the upgrade (no report is built for a cutoff that passed before it).
+path13 = os.path.join(tempfile.mkdtemp(), "v13.db")
+db.DB_PATH = path13
+db.init_db()
+conn = sqlite3.connect(path13)
+conn.executescript("""
+CREATE TABLE wu_old AS SELECT week_start, summary, priorities, options, status, updated_at FROM weekly_updates;
+DROP TABLE weekly_updates;
+CREATE TABLE weekly_updates (week_start TEXT PRIMARY KEY, summary TEXT, priorities TEXT, options TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','reviewed','sent')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+DROP TABLE wu_old;
+INSERT INTO weekly_updates (week_start,summary,priorities,options,updated_at)
+  VALUES ('2026-10-12','mine','p','{"length":"Detailed","html":"<h2>Mine</h2>"}','2026-10-16 09:00:00'),
+         ('2099-01-05','auto','p','{"length":"Short","html":"<h2>Auto</h2>"}','2026-10-16 09:00:00');
+DELETE FROM settings WHERE key='weekly_since';
+PRAGMA user_version = 13;
+""")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    cols = {r[1] for r in c.execute("PRAGMA table_info(weekly_updates)")}
+assert set(db.WEEKLY_COLS) <= cols
+w = db.get_weekly("2026-10-12")
+assert w["summary"] == "mine" and w["options"]["html"] == "<h2>Mine</h2>" and w["edited_at"] == "2026-10-16 09:00:00"
+assert w["generated_at"] is None and w["drafted_at"] is None
+assert db.get_weekly("2099-01-05")["edited_at"] is None, "this week's or a later draft is the old page's auto-save: rebuilt"
+assert db.get_settings().get("weekly_since"), "the schedule starts at the upgrade"
+assert db.get_weekly_schedule() == {"day": "Fri", "time": "08:00"}
+db.init_db()   # second run is a no-op
+print("v13 -> latest migration passed")
 
 print("migration test passed")

@@ -36,8 +36,19 @@ async def main():
             need = {"get_today", "add_task", "set_top3", "upsert_kpis", "get_kpi_summary",
                     "get_kpi_trend", "close_test", "replace_breakdown", "get_calendar",
                     "add_calendar_item", "set_setting", "get_loop", "get_ai_predictiveness", "get_ai_revenue_link",
-                    "ingest_feed", "record_feed_error", "get_feed_status"}
+                    "ingest_feed", "record_feed_error", "get_feed_status", "get_weekly_status", "get_weekly_schedule",
+                    "set_weekly_schedule", "generate_weekly"}
             assert need <= tools, need - tools
+
+            # the weekly update: schedule, status, build (Claude never drafts or sends it)
+            assert data(await s.call_tool("get_weekly_schedule", {})) == {"day": "Fri", "time": "08:00"}
+            assert (await s.call_tool("set_weekly_schedule", {"day": "Friday", "time": "08:00"})).isError
+            ws_ = data(await s.call_tool("set_weekly_schedule", {"day": "Mon", "time": "07:30"}))
+            assert ws_["schedule"] == {"day": "Mon", "time": "07:30"} and "ready" in ws_
+            gw = data(await s.call_tool("generate_weekly", {"options": {"length": "Standard"}}))
+            assert gw["generated_by"] == "claude" and "<h2>Headline</h2>" in gw["options"]["html"]
+            assert data(await s.call_tool("get_weekly_status", {}))["week"] == gw["week_start"]
+            assert data(await s.call_tool("get_weekly_update", {"week_start": gw["week_start"]}))["summary"].startswith("Headline")
 
             a = data(await s.call_tool("add_task", {"title": "A", "loop": "GL1",
                                                     "channels": ["SEO", "AI search"], "est": "Design"}))

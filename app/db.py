@@ -18,11 +18,12 @@ from datetime import date, datetime, timedelta
 
 import changelog
 import notedoc
+import weekly
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -70,8 +71,14 @@ DEFAULT_PERIOD = "30d"
 COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
-SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover")
+SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover",
+                "weekly_day", "weekly_time", "weekly_since")
+TIME_SETTINGS = ("wrapup_time", "weekly_time")
 DEFAULT_WRAPUP_TIME = "17:00"
+WEEKLY_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+DEFAULT_WEEKLY_DAY, DEFAULT_WEEKLY_TIME = "Fri", "08:00"
+WEEKLY_COLS = ("period_start", "period_end", "generated_at", "generated_by", "edited_at", "drafted_at")
+WEEKLY_REFRESH = timedelta(minutes=5)   # an untouched built draft re-reads its facts at most this often
 TOP3_MAX = 3
 AUTO_RANK = "auto"   # internal marker: "put this task in the first free Top 3 slot"
 
@@ -145,6 +152,7 @@ def init_db():
         _migrate_v10_to_v11(conn)
         _migrate_v11_to_v12(conn)
         _migrate_v12_to_v13(conn)
+        _migrate_v13_to_v14(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -306,6 +314,20 @@ def _migrate_v12_to_v13(conn):
     if "mature_days" not in {r[1] for r in conn.execute("PRAGMA table_info(kpi_defs)")}:
         conn.execute("ALTER TABLE kpi_defs ADD COLUMN mature_days INTEGER NOT NULL DEFAULT 0")
     conn.execute("UPDATE kpi_defs SET mature_days=30 WHERE metric_key='trial_to_paid'")
+
+
+def _migrate_v13_to_v14(conn):
+    """v14: the weekly update builds itself on a schedule. Adds the period / generated / edited / drafted
+    columns. Drafts of past weeks count as edited (kept as they are); a draft for this week or later is treated
+    as an untouched build, because the old page saved its automatic draft on almost any click, so the schedule
+    rebuilds it. The schedule starts now: no report is built for a cutoff that passed before the upgrade."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(weekly_updates)")}
+    for col in WEEKLY_COLS:
+        if col not in have:
+            conn.execute(f"ALTER TABLE weekly_updates ADD COLUMN {col} TEXT")
+    conn.execute("UPDATE weekly_updates SET edited_at=updated_at WHERE edited_at IS NULL AND generated_at IS NULL "
+                 "AND week_start<?", (monday_of(_today()),))
+    conn.execute("INSERT OR IGNORE INTO settings (key,value) VALUES ('weekly_since', ?)", (_now(),))
 
 
 def _split_person(raw):
@@ -1774,12 +1796,20 @@ def wrapup_time(c=None):
 
 def set_setting(key, value):
     _check(key, SETTING_KEYS, "setting key", nullable=False)
-    if key == "wrapup_time":
+    if key in TIME_SETTINGS:
         if value not in (None, ""):
             try:
                 datetime.strptime(value, "%H:%M")
             except (ValueError, TypeError):
-                raise DashboardError(f"wrapup_time must be HH:MM (24 hour), got '{value}'")
+                raise DashboardError(f"{key} must be HH:MM (24 hour), got '{value}'")
+    elif key == "weekly_day":
+        value = _check(value, WEEKLY_DAYS, "weekly_day")
+    elif key == "weekly_since":
+        if value not in (None, ""):
+            try:
+                datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+            except (ValueError, TypeError):
+                raise DashboardError(f"weekly_since must be YYYY-MM-DD HH:MM:SS, got '{value}'")
     else:
         value = _check_date(value, key)
     with tx() as c:
@@ -2731,17 +2761,23 @@ def monday_of(d):
     return (d - timedelta(days=d.weekday())).isoformat()
 
 
-def week_facts(week_start=None):
-    """Raw material for the weekly update: what finished, which tests closed, KPI deltas."""
-    ws = monday_of(week_start or _today())
+def week_facts(week_start=None, start=None, end=None):
+    """Raw material for the weekly update: what finished, which tests closed, KPI deltas.
+    `start` / `end` ('YYYY-MM-DD HH:MM:SS', end excluded) pick an exact report period, e.g. Friday 08:00 to
+    Friday 08:00; without them it is the Monday-Sunday week containing `week_start` (default today)."""
+    ws = monday_of(week_start or (start[:10] if start else _today()))
     we = (_d(ws) + timedelta(days=6)).isoformat()
+    start = start or ws + " 00:00:00"
+    end = end or (_d(ws) + timedelta(days=7)).isoformat() + " 00:00:00"
+    first, last = start[:10], (_dt(end) - timedelta(seconds=1)).date().isoformat()
+    span = (start, end)
     with tx() as c:
         done = _rows(c.execute(
             TASK_STAR + """ WHERE status='Completed'
-               AND date(completed_at) BETWEEN ? AND ? ORDER BY completed_at""", (ws, we)), _task_out)
+               AND datetime(completed_at) >= ? AND datetime(completed_at) < ? ORDER BY completed_at""", span), _task_out)
         closed = _rows(c.execute(
             TEST_STAR + """ WHERE closed_at IS NOT NULL
-               AND date(closed_at) BETWEEN ? AND ?""", (ws, we)), _test_out)
+               AND datetime(closed_at) >= ? AND datetime(closed_at) < ?""", span), _test_out)
         for etype, rows in (("task", done), ("test", closed)):          # attached links ride along for the update
             for r in rows:
                 r["attachments"] = [{"title": a["title"], "url": a["url"]} for a in c.execute(
@@ -2753,26 +2789,29 @@ def week_facts(week_start=None):
                ORDER BY top3_rank IS NULL, top3_rank, due_date IS NULL, due_date LIMIT 15"""), _task_out)
         subs_done = _rows(c.execute(
             "SELECT s.*, t.title AS parent_title FROM subtasks s JOIN tasks t ON t.id=s.task_id "
-            "WHERE s.status='Completed' AND date(s.completed_at) BETWEEN ? AND ? ORDER BY s.completed_at",
-            (ws, we)))
+            "WHERE s.status='Completed' AND datetime(s.completed_at) >= ? AND datetime(s.completed_at) < ? "
+            "ORDER BY s.completed_at", span))
         started = [t for t in (_one(c.execute(TEST_STAR + " WHERE id=?", (r[0],)), _test_out)
                                for r in c.execute("SELECT DISTINCT entity_id FROM activity_log "
-                                                  "WHERE kind='test_started' AND day BETWEEN ? AND ?", (ws, we))) if t]
-        created = _rows(c.execute(TEST_STAR + " WHERE date(opened_at) BETWEEN ? AND ?", (ws, we)),
+                                                  "WHERE kind='test_started' AND at >= ? AND at < ?", span)) if t]
+        created = _rows(c.execute(TEST_STAR + " WHERE datetime(opened_at) >= ? AND datetime(opened_at) < ?", span),
                         _test_out)
+        # a day's note belongs to the report whose period holds the moment you wrapped up
         notes = [{"day": r["day"], "note": r["note"], "finished_at": r["finished_at"]} for r in c.execute(
-            "SELECT day, note, finished_at FROM wrapups WHERE day BETWEEN ? AND ? AND note IS NOT NULL "
-            "AND TRIM(note)!='' ORDER BY day", (ws, we))]
-    usage = usage_stats(ws, we)
+            "SELECT day, note, finished_at FROM wrapups WHERE note IS NOT NULL AND TRIM(note)!='' "
+            "AND COALESCE(finished_at, day || ' 23:59:59') >= ? AND COALESCE(finished_at, day || ' 23:59:59') < ? "
+            "ORDER BY day", span)]
+    usage = usage_stats(first, last)
     camps = list_campaigns()
     campaigns = {"active": [_campaign_brief(x) for x in camps if x["status"] != "Closed"],
                  "closed_this_week": [_campaign_brief(x) for x in camps
-                                      if x["closed_at"] and ws <= x["closed_at"][:10] <= we]}
-    return {"week_start": ws, "week_end": we, "campaigns": campaigns, "completed_tasks": done, "completed_subtasks": subs_done,
+                                      if x["closed_at"] and start <= x["closed_at"] < end]}
+    return {"week_start": ws, "week_end": we, "period_start": start, "period_end": end,
+            "campaigns": campaigns, "completed_tasks": done, "completed_subtasks": subs_done,
             "closed_tests": closed, "running_tests": running, "started_tests": started,
             "new_tests": created, "wrapup_notes": notes, "open_tasks": upcoming,
             "usage": usage["totals"],
-            "kpis": kpi_summary(period="7d", compare="yoy", end=_kpi_end(we))}
+            "kpis": kpi_summary(period="7d", compare="yoy", end=_kpi_end(last))}
 
 
 def _kpi_end(week_end):
@@ -2784,17 +2823,21 @@ def _kpi_end(week_end):
 
 
 def save_weekly_draft(week_start, summary, priorities, status="draft", options=None):
+    """Save the draft as you (or Claude) wrote it. Marks it edited: the schedule never replaces it after this,
+    only Regenerate (generate_weekly with force) does."""
     _check(status, ("draft", "reviewed", "sent"), "status", nullable=False)
     ws = monday_of(_check_date(week_start))
     opts = None if options is None else json.dumps(options)
+    now = _now()
     with tx() as c:
         c.execute(
-            """INSERT INTO weekly_updates (week_start,summary,priorities,options,status,updated_at)
-               VALUES (?,?,?,?,?,?) ON CONFLICT(week_start) DO UPDATE SET
+            """INSERT INTO weekly_updates (week_start,summary,priorities,options,status,updated_at,edited_at)
+               VALUES (?,?,?,?,?,?,?) ON CONFLICT(week_start) DO UPDATE SET
                summary=excluded.summary, priorities=excluded.priorities,
                options=COALESCE(excluded.options, weekly_updates.options),
-               status=excluded.status, updated_at=excluded.updated_at""",
-            (ws, summary, priorities, opts, status, _now()))
+               status=excluded.status, updated_at=excluded.updated_at,
+               edited_at=COALESCE(weekly_updates.edited_at, excluded.edited_at)""",
+            (ws, summary, priorities, opts, status, now, now))
         _log(c, "weekly_saved", None, None, ws, status=status)
         return _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,))))
 
@@ -2809,6 +2852,221 @@ def get_weekly(week_start=None):
     with tx() as c:
         return _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?",
                                           (monday_of(week_start or _today()),))))
+
+
+# -------------------------------------------------- the weekly update on a schedule
+# You pick a day and time (default Friday 08:00). At that moment the week's report is built from the facts
+# since the last report's cutoff, so changing the day never skips or double counts anything. A built draft
+# keeps refreshing its numbers until you edit it or press Create Outlook draft; nothing is ever sent.
+# One report per calendar week, keyed by its Monday. run_weekly_if_due() is called every minute by the
+# server, and on every weekly_status() / bootstrap, so a laptop that was off catches up on first open.
+
+_WEEKLY_KEPT = set()   # weeks whose edited draft we already logged as kept (once per process)
+
+
+def get_weekly_schedule(c=None):
+    """{"day": "Fri", "time": "08:00"}."""
+    if c is None:
+        with tx() as c2:
+            return get_weekly_schedule(c2)
+    s = _settings(c)
+    return {"day": s.get("weekly_day") or DEFAULT_WEEKLY_DAY, "time": s.get("weekly_time") or DEFAULT_WEEKLY_TIME}
+
+
+def set_weekly_schedule(day, time):
+    """Choose when the weekly update builds itself: day Mon..Sun, time HH:MM (24 hour). If this week's report
+    is already built, the new day applies from next week."""
+    _check(day, WEEKLY_DAYS, "day", nullable=False)
+    try:
+        datetime.strptime(time or "", "%H:%M")
+    except (ValueError, TypeError):
+        raise DashboardError(f"time must be HH:MM (24 hour), got '{time}'")
+    with tx() as c:
+        old = get_weekly_schedule(c)
+        for k, v in (("weekly_day", day), ("weekly_time", time)):
+            c.execute("""INSERT INTO settings (key,value) VALUES (?,?)
+                         ON CONFLICT(key) DO UPDATE SET value=excluded.value""", (k, v))
+        if old != {"day": day, "time": time}:
+            _log(c, "weekly_schedule_changed", None, None, None, day=day, time=time,
+                 was_day=old["day"], was_time=old["time"])
+    return weekly_status()
+
+
+def _cutoff(ws, sched):
+    """The moment week `ws` (a Monday) is reported: its chosen day at the chosen time."""
+    h, m = (int(x) for x in sched["time"].split(":"))
+    return datetime.combine(_d(ws) + timedelta(days=WEEKLY_DAYS.index(sched["day"])), datetime.min.time()).replace(hour=h, minute=m)
+
+
+def _fmt_dt(d):
+    return d.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _weekly_since(c):
+    """The schedule only builds reports for cutoffs after this moment (set when the feature arrived)."""
+    since = _settings(c).get("weekly_since")
+    if not since:
+        since = _now()
+        c.execute("INSERT OR IGNORE INTO settings (key,value) VALUES ('weekly_since', ?)", (since,))
+    return since
+
+
+def _weekly_week(c, ws, sched):
+    """Week ws's report window: from the previous report's cutoff (or ws's Monday) to ws's cutoff. Once the
+    schedule has built a week's report its window is fixed, so a later change of day applies from next week."""
+    row = c.execute("SELECT period_start, period_end FROM weekly_updates WHERE week_start=? "
+                    "AND generated_by='schedule' AND period_end IS NOT NULL", (ws,)).fetchone()
+    if row:
+        return row[0], row[1]
+    end = _fmt_dt(_cutoff(ws, sched))
+    row = c.execute("SELECT period_end FROM weekly_updates WHERE week_start<? AND period_end IS NOT NULL "
+                    "ORDER BY week_start DESC LIMIT 1", (ws,)).fetchone()
+    start = row[0] if row and row[0] < end else ws + " 00:00:00"
+    return start, end
+
+
+def _weekly_options(c, ws, options=None):
+    """Length and sections: as given, else this week's saved choice, else the last week's, else Short with all."""
+    if options:
+        return {"length": options.get("length") or "Short", "included": options.get("included") or {}}
+    for r in c.execute("SELECT options FROM weekly_updates WHERE week_start<=? AND options IS NOT NULL "
+                       "ORDER BY week_start DESC LIMIT 1", (ws,)):
+        o = json.loads(r[0])
+        return {"length": o.get("length") or "Short", "included": o.get("included") or {}}
+    return {"length": "Short", "included": {}}
+
+
+def _build_weekly(ws, options=None):
+    """Read week ws's facts (up to now if the cutoff hasn't come yet) and build the email. No writes."""
+    with tx() as c:
+        sched = get_weekly_schedule(c)
+        start, end = _weekly_week(c, ws, sched)
+        opt = _weekly_options(c, ws, options)
+    upto = min(end, _now())
+    f = week_facts(ws, start, upto if upto > start else end)
+    html, counts = weekly.build(f, opt), weekly.counts(f)
+    return {"start": start, "end": end, "options": {**opt, "html": html, "subject": weekly.subject(ws), "counts": counts},
+            "summary": weekly.to_text(html), "priorities": weekly.priorities(f, opt), "counts": counts}
+
+
+def _save_built(c, ws, b, by):
+    now = _now()
+    c.execute(
+        """INSERT INTO weekly_updates (week_start,summary,priorities,options,status,updated_at,
+               period_start,period_end,generated_at,generated_by,edited_at)
+           VALUES (?,?,?,?,'draft',?,?,?,?,?,NULL) ON CONFLICT(week_start) DO UPDATE SET
+           summary=excluded.summary, priorities=excluded.priorities, options=excluded.options,
+           updated_at=excluded.updated_at, period_start=excluded.period_start, period_end=excluded.period_end,
+           generated_at=excluded.generated_at, generated_by=excluded.generated_by, edited_at=NULL""",
+        (ws, b["summary"], b["priorities"], json.dumps(b["options"]), now, b["start"], b["end"], now, by))
+
+
+def generate_weekly(week_start=None, options=None, force=False):
+    """Build week_start's update from its facts now (default: the week the Weekly update page shows) and save it.
+    options: {"length", "included"} (default: the last choice). A draft you have edited is only replaced with
+    force=True (the page's Regenerate)."""
+    ws = monday_of(_check_date(week_start) or weekly_status(run=False)["week"])
+    if options is not None and options.get("length") not in (None, *weekly.LENGTHS):
+        raise DashboardError(f"invalid length '{options.get('length')}'; allowed: {', '.join(weekly.LENGTHS)}")
+    b = _build_weekly(ws, options)
+    by = _ACTOR.get() or DEFAULT_ACTOR
+    with tx() as c:
+        row = _one(c.execute("SELECT edited_at FROM weekly_updates WHERE week_start=?", (ws,)))
+        if row and row["edited_at"] and not force:
+            raise DashboardError("this week's update has edits; regenerate with force to replace them")
+        _save_built(c, ws, b, by)
+        _log(c, "weekly_generated", None, None, ws, by=by, period_start=b["start"], period_end=b["end"])
+        out = _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,))))
+    out["counts"] = b["counts"]
+    return out
+
+
+def run_weekly_if_due():
+    """Build the latest due report if it isn't built yet, or refresh its numbers while it is untouched.
+    Never raises (problems go to stderr / logs/server.log). Returns {"status": not_due | generated | refreshed |
+    current | kept | failed, "week"}."""
+    tok = _ACTOR.set("system")
+    try:
+        now = _nowdt()
+        with tx() as c:
+            sched, since = get_weekly_schedule(c), _weekly_since(c)
+            ws = monday_of(now.date())
+            if now < _cutoff(ws, sched):
+                ws = monday_of(now.date() - timedelta(days=7))
+            if _fmt_dt(_cutoff(ws, sched)) <= since:
+                return {"status": "not_due", "week": ws}
+            row = _one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,)))
+        if row and row["edited_at"]:
+            if not row["generated_at"] and ws not in _WEEKLY_KEPT:      # you wrote this week's draft yourself
+                _WEEKLY_KEPT.add(ws)
+                with tx() as c:
+                    _log(c, "weekly_skipped", None, None, ws, reason="edited")
+            return {"status": "kept", "week": ws}
+        if row and row["generated_at"]:
+            fresh = row["generated_by"] == "schedule"
+            if row["drafted_at"] or (fresh and now - _dt(row["updated_at"]) < WEEKLY_REFRESH):
+                return {"status": "current", "week": ws}
+        b = _build_weekly(ws)
+        with tx() as c:
+            cur = _one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,)))
+            if cur and (cur["edited_at"] or cur["drafted_at"]):           # you got there first
+                return {"status": "kept", "week": ws}
+            if cur and cur["generated_by"] == "schedule" and cur["period_end"] == b["end"]:
+                if json.loads(cur["options"] or "{}").get("html") == b["options"]["html"]:
+                    c.execute("UPDATE weekly_updates SET updated_at=? WHERE week_start=?", (_now(), ws))
+                    return {"status": "current", "week": ws}
+                _save_built(c, ws, b, "schedule")
+                _log(c, "weekly_refreshed", None, None, ws)
+                return {"status": "refreshed", "week": ws}
+            _save_built(c, ws, b, "schedule")          # first build at the cutoff (replaces an untouched preview)
+            _log(c, "weekly_generated", None, None, ws, by="schedule", period_start=b["start"], period_end=b["end"])
+            return {"status": "generated", "week": ws}
+    except Exception as e:      # the schedule must never stop the dashboard
+        print(f"[{_now()}] weekly update build failed: {e}", file=sys.stderr)
+        return {"status": "failed", "error": str(e)}
+    finally:
+        _ACTOR.reset(tok)
+
+
+def weekly_status(run=True):
+    """Where the weekly update stands. `week` is the one the Weekly update page shows: the latest due report
+    until you've drafted it, then next week's (a preview built from what has happened so far).
+    `ready` = due, built and not yet drafted: Today and the wrap-up nudge you while it is true."""
+    if run:
+        run_weekly_if_due()
+    now = _nowdt()
+    with tx() as c:
+        sched, since = get_weekly_schedule(c), _weekly_since(c)
+        due = monday_of(now.date())
+        if now < _cutoff(due, sched):
+            due = monday_of(now.date() - timedelta(days=7))
+        row = _one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (due,)))
+        # a report you drafted today stays on the page until tomorrow, then next week's preview takes over
+        live = _fmt_dt(_cutoff(due, sched)) > since and row and (not row["drafted_at"] or row["drafted_at"][:10] == now.date().isoformat())
+        ws = due if live else (_d(due) + timedelta(days=7)).isoformat()
+        row = row if live else _one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,)))
+        start, end = _weekly_week(c, ws, sched)
+        nxt = _cutoff(due, sched) + timedelta(days=7)
+    is_due = _fmt_dt(now) >= end
+    return {"schedule": sched, "week": ws, "period_start": (row or {}).get("period_start") or start,
+            "period_end": end, "due": is_due, "next_cutoff": _fmt_dt(nxt),
+            "built": bool(row and row["generated_at"]), "ready": bool(is_due and row and not row["drafted_at"]),
+            **{k: (row or {}).get(k) for k in ("generated_at", "generated_by", "edited_at", "drafted_at")}}
+
+
+def mark_weekly_drafted(week_start, how="outlook"):
+    """You pressed Create Outlook draft (how='outlook') or Copy ('copy'): the reminders stop. Only the first
+    time counts."""
+    ws = monday_of(_check_date(week_start, "week_start") or _today())
+    _check(how, ("outlook", "copy"), "how", nullable=False)
+    with tx() as c:
+        row = _one(c.execute("SELECT drafted_at FROM weekly_updates WHERE week_start=?", (ws,)))
+        if not row:
+            raise DashboardError(f"no weekly update for the week of {ws} yet")
+        if not row["drafted_at"]:
+            c.execute("UPDATE weekly_updates SET drafted_at=? WHERE week_start=?", (_now(), ws))
+            _log(c, "weekly_drafted", None, None, ws, how=how)
+        return _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,))))
 
 
 # =========================================================== sessions and activity
@@ -3290,6 +3548,7 @@ def get_bootstrap():
             "groups": {"task": list_groups("task"), "test": list_groups("test")},
             "notebook": get_notebook(),     # the folder / note tree only; bodies load one note at a time
             "feeds": feed_status(),
+            "weekly": weekly_status(),      # builds the update if it is due (the page's catch-up)
             "settings": get_settings()}
 
 

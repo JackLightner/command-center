@@ -3,6 +3,8 @@ Also serves the front end from ../web if it exists (no build step)."""
 import mimetypes
 import os
 import sys
+import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Windows can map .js to text/plain in the registry; browsers refuse to run ES modules served that way.
@@ -740,6 +742,33 @@ def weekly_put():
                                         b.get("status", "draft"), b.get("options")))
 
 
+@app.get("/api/weekly/status")
+def weekly_status():
+    return jsonify(db.weekly_status())
+
+
+@app.get("/api/weekly/schedule")
+def weekly_schedule_get():
+    return jsonify(db.get_weekly_schedule())
+
+
+@app.put("/api/weekly/schedule")
+def weekly_schedule_put():
+    b = body()
+    return jsonify(db.set_weekly_schedule(b.get("day"), b.get("time")))
+
+
+@app.post("/api/weekly/generate")
+def weekly_generate():
+    b = body()
+    return jsonify(db.generate_weekly(b.get("week_start"), b.get("options"), bool(b.get("force"))))
+
+
+@app.post("/api/weekly/<week_start>/drafted")
+def weekly_drafted(week_start):
+    return jsonify(db.mark_weekly_drafted(week_start, body().get("how", "outlook")))
+
+
 @app.get("/api/loops/<loop>")
 def loop_get(loop):
     a = request.args
@@ -796,4 +825,10 @@ if __name__ == "__main__":
         import logging
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
     feeds.start_poller()      # picks up the morning routine's files now and every 15 minutes
+
+    def weekly_timer():       # builds the weekly update at its scheduled time (db decides; it never raises)
+        while True:
+            db.run_weekly_if_due()
+            time.sleep(60)
+    threading.Thread(target=weekly_timer, name="weekly", daemon=True).start()
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)

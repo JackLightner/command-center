@@ -149,7 +149,14 @@ CREATE TABLE IF NOT EXISTS weekly_updates (
     priorities  TEXT,
     options     TEXT,                 -- JSON: included sections, length
     status      TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','reviewed','sent')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    -- schedule (v14): the report covers [period_start, period_end); period_end is the scheduled cutoff
+    period_start TEXT,
+    period_end   TEXT,
+    generated_at TEXT,                -- last built from the week's facts
+    generated_by TEXT,                -- schedule | ui | claude
+    edited_at    TEXT,                -- first edit since the last build: the schedule leaves it alone from then on
+    drafted_at   TEXT                 -- Create Outlook draft (or Copy) pressed: the nudges stop
 );
 
 -- Ordered project / test groups. tasks.project and tests.project hold the group name;

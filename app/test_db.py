@@ -294,7 +294,7 @@ db.add_test("Grouped test", project="Trial to paid")
 assert [g["name"] for g in db.list_groups("test")] == ["Trial to paid"]
 assert raises(db.list_groups, "widget")
 bs = db.get_bootstrap()
-assert set(bs) == {"today", "wrapup", "tasks", "subtasks", "tests", "campaigns", "comments", "attachments", "people", "groups", "notebook", "feeds", "settings"}
+assert set(bs) == {"today", "wrapup", "tasks", "subtasks", "tests", "campaigns", "comments", "attachments", "people", "groups", "notebook", "feeds", "weekly", "settings"}
 assert any(t["status"] == "Completed" for t in bs["tasks"]), "bootstrap includes finished tasks"
 
 # ---- comments

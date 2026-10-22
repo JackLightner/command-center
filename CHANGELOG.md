@@ -11,6 +11,22 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.20.0 — 2026-10-21 — Weekly update on a schedule
+Chad's update builds itself on the day and time you pick, and Today tells you when it's ready to send.
+### Added
+- Pick when the weekly update builds itself (Change, under the Weekly update title). It starts on Friday at 8:00 am.
+- At that time the draft is built from everything since the last update, so changing the day never skips or repeats work.
+  If the app was closed, it's built the next time you open it.
+- Today shows "Your update for Chad is ready" until you press Create Outlook draft or Copy. The Wrap up screen
+  mentions it too. Nothing is ever sent for you.
+- Under the subject, a Covers line says which days the draft covers, who built it, and whether you've edited it or taken
+  it to Outlook.
+### Changed
+- The draft is now built by the app itself (same layout as before), so it's ready even when the page isn't open.
+- Until you edit it, the draft keeps its numbers up to date as data arrives. Once you edit it, the schedule leaves it alone.
+  Regenerate still rebuilds it on purpose.
+- Changing the length or a section now rebuilds the draft right away (it asks first if you've edited it).
+
 ## 0.19.0 — 2026-10-21 — At A Glance periods
 The date menu has the periods you use, and the bars under each number follow it.
 ### Added

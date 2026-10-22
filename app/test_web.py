@@ -80,7 +80,7 @@ ours = set(re.findall(r"\.(rd-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "reor
 clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
 assert not clash, "reorder.css reuses class names the mockup already styles: " + ", ".join(clash)
 ours = set(re.findall(r"\.(cmp-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "campaigns.css"), encoding="utf-8").read()))
-clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"", mock))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
 assert not clash, "campaigns.css reuses class names the mockup already styles: " + ", ".join(clash)
 for el_id in ("ptb", "ptable", "pboard", "pgantt", "newPop", "groupPop", "hidePop", "viewPop", "tbNew", "tbGroup", "tbSearch", "tbSearchBtn", "v-projects"):
     assert 'id="' + el_id + '"' in mock, "campaigns.js moves the Projects board into its Tasks tab and needs #" + el_id
@@ -117,8 +117,20 @@ for fn in ("renderThread", "openThread", "postLink", "safeHref", "hostOf"):
 for marker in ("data-adel", "#lkPost", "target=\"_blank\" rel=\"noopener noreferrer\""):
     assert marker in mock, "mockup lost part of the links feature: " + marker
 live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
-for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(", "/attachments", "function mailLinks("):
+for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(", "/attachments"):
     assert marker in live, "live.js lost part of the links feature: " + marker
+assert "def mail_links(" in open(os.path.join(HERE, "weekly.py"), encoding="utf-8").read(), "links reach the weekly email"
+# the weekly update: the server builds the email; live.js shows it in the mockup's Weekly view and wrapup.js nudges
+for marker in ('id="v-weekly"', 'class="mail-b"', 'class="mail-h"', 'class="src"', 'class="seg-ctl"', 'class="note"', 'class="acts"'):
+    assert marker in mock, "live.js shows the weekly update in the mockup's " + marker
+wk = re.search(r'id="v-weekly".*?</section>', mock, re.S).group(0)
+assert wk.count('class="btn') >= 3, "Weekly update needs its Regenerate, Copy and Create Outlook draft buttons, in that order"
+for marker in ("/weekly/status", "/weekly/generate", "/drafted", "/weekly/schedule", "wkWhen", "wkCovers", "S.weekly = boot.weekly"):
+    assert marker in live, "live.js lost part of the weekly schedule: " + marker
+assert "dismiss-weekly" in open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read(), "Today nudges when the update is ready"
+ours = set(re.findall(r"\.(wk-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "live.css"), encoding="utf-8").read()))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
+assert ours and not clash, "live.css reuses weekly class names the mockup already styles: " + ", ".join(clash)
 # owners: live.js tracks the list ('owns') and loads people from the bootstrap, and the mockup's pickers use them
 live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
 assert "'owns'" in live and "setPeople(boot.people)" in live and "window.livePeople" in live,     "live.js must track owners as a list, load people from the server and expose livePeople"

@@ -39,8 +39,28 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - `web/wrapup.js` + `wrapup.css` (injected by build_web.py after live.js): the Wrap up screen, the
   shared Top 3 picker (inline, no modal), the gentle prompt, last night's note and "Choose your top 3"
   on Today. live.js pings sessions and dispatches `live:ready` / `live:render` events it listens to.
-- The Friday update (live.js buildMail) lists every task finished that week grouped by loop, tests
-  running / started / closed, the wrap-up notes, KPI movement and priorities.
+- The weekly update to Chad (schema v14) lists every task finished in the period grouped by loop, tests
+  running / started / closed, the wrap-up notes, KPI movement and priorities. The email is built on the server by
+  `app/weekly.py` (pure: `build(facts, options)` -> the editable HTML, `counts`, `priorities`, `to_text`, `subject`),
+  a byte-for-byte port of the old in-browser buildMail; `test_weekly.py` holds it to `app/fixtures/weekly_golden.json`
+  (captured from the browser version), so change the email on purpose and regenerate that file.
+  Schedule: settings `weekly_day` (Mon..Sun) / `weekly_time` (HH:MM), default Fri 08:00 (`set_weekly_schedule`).
+  A week (keyed by its Monday) is reported at its cutoff = that week's day + time; its period runs from the previous
+  report's `period_end` (else Monday 00:00) to the cutoff, so a change of day never skips or double counts. Once the
+  schedule has built a week its window is fixed (a later change of day applies next week). `week_facts(ws, start, end)`
+  takes exact timestamps (end excluded); without them it is Mon-Sun. `run_weekly_if_due()` (never raises) builds the
+  latest due week, refreshes an untouched schedule build at most every 5 min (`WEEKLY_REFRESH`), and leaves an edited
+  (`edited_at`) or drafted (`drafted_at`) row alone; it runs every 60 s in api.py's thread and inside `weekly_status()`
+  (also in the bootstrap as `weekly`), so a laptop that was off catches up on first open. `weekly_since` (set by the v14
+  upgrade) stops it building cutoffs from before the feature. `save_weekly_draft` (the page's autosave and Claude) marks the
+  row edited; `generate_weekly(ws, options, force)` rebuilds (force needed once edited) and clears it;
+  `mark_weekly_drafted(ws, how)` = Create Outlook draft / Copy, stops the nudges. `weekly_status()` picks the week the
+  page shows: the latest due report until it's drafted (and for the rest of that day), then next week's preview.
+  Nothing is ever sent. API `/api/weekly/status|schedule|generate`, `POST /api/weekly/<ws>/drafted`; MCP
+  `get_weekly_status`, `get_weekly_schedule`, `set_weekly_schedule`, `generate_weekly`. Logged: `weekly_generated`,
+  `weekly_refreshed`, `weekly_skipped`, `weekly_drafted`, `weekly_schedule_changed`. live.js (weekly section) shows the
+  saved draft or asks the server to build it, adds the schedule line (`#wkWhen`, inline editor) and the Covers line
+  (`#wkCovers`); wrapup.js shows the "ready" nudge on Today (dismissable per day) and a line on the Wrap up screen.
 - Schema v7: `tasks.position` / `tests.position` hold the manual order (drag to reorder); lists come back
   in that order. `db.reorder_items(kind, project, ids)` orders one group (and moves any listed item in
   from another group), `db.reorder_subtasks`, and `set_groups` orders the groups. The loop rule is no
@@ -91,7 +111,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   needs a look, workstreams, and a timeline of the window, key dates and every dated task) and a campaign tag on task rows / Today's Top 3 / a Today strip.
   Tasks live in the board's TASKS global with `cid` / `ws` (tracked in live.js `FT`, so edits save like any
   task field); campaign details, key dates and notes go straight to the API, then `settle()` + `pull(true)`.
-  The Friday update has a Campaigns section (`buildMail`).
+  The weekly update has a Campaigns section (`weekly.build`).
 
 - Attached links (schema v9): `attachments` (entity_type task/subtask/test/campaign, `kind` = 'link', title, url, note,
   created_at; no CHECKs so file uploads can be added later without a rebuild). `db.add_attachment` accepts http(s) only
@@ -102,7 +122,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `delete_attachment`. UI: a Links section at the top of the comment drawer (mockup `renderThread` / `postLink`, items in
   `x.at`) and a link count on the row's comment cell. live.js `mkAt` / `withAts` / `syncAttachments`: new links save
   at once, removals wait out the 7 s Undo like row deletes. The Friday update lists a finished task's / closed test's links after its line
-  (`week_facts` adds `attachments` to `completed_tasks` and `closed_tests`; live.js `mailLinks`). Not built yet: file uploads.
+  (`week_facts` adds `attachments` to `completed_tasks` and `closed_tests`; weekly.py `mail_links`). Not built yet: file uploads.
 - Completion moment (mockup, all project boards): `P.hideDone` (default true, Filter popover "Hide completed", saved per
   campaign board in campaigns.js `pstate`) drops Completed tasks from `visibleTasks()`. Marking a task Completed in `setStatus`
   puts it in `LINGER` for `FW_HOLD`+`FW_LEAVE` ms (warm tint, `FW` canvas sparks anchored on the status pill / card, then

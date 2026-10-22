@@ -178,8 +178,38 @@ def get_week_facts(week_start: str | None = None) -> dict:
 
 @mcp.tool()
 def get_weekly_update(week_start: str | None = None) -> dict | None:
-    """The saved weekly update draft for the week containing the given date."""
+    """The saved weekly update draft for the week containing the given date. options.html is the email
+    as the Weekly update page shows it; summary is the same as plain text."""
     return db.get_weekly(week_start)
+
+
+@mcp.tool()
+def get_weekly_status() -> dict:
+    """Where Chad's weekly update stands: schedule (day, time), the week the page shows, its period
+    (period_start to period_end, the cutoff), due, built, ready (built and waiting for Jack to draft it in
+    Outlook), next_cutoff, and generated / edited / drafted times. Builds the update first if it is due."""
+    return db.weekly_status()
+
+
+@mcp.tool()
+def get_weekly_schedule() -> dict:
+    """When the weekly update builds itself: {"day": "Fri", "time": "08:00"}."""
+    return db.get_weekly_schedule()
+
+
+@mcp.tool()
+def set_weekly_schedule(day: str, time: str) -> dict:
+    """Choose when the weekly update builds itself: day Mon..Sun, time HH:MM (24 hour). It is only ever
+    a draft: nothing is sent. If this week's update is already built, the new day applies from next week."""
+    return db.set_weekly_schedule(day, time)
+
+
+@mcp.tool()
+def generate_weekly(week_start: str | None = None, options: dict | None = None, force: bool = False) -> dict:
+    """Build the weekly update from the week's facts now and save it (default: the week the page shows).
+    options: {"length": "Short" | "Standard" | "Detailed", "included": {"Tests": false, ...}}; default is the
+    last choice. A draft Jack edited is only replaced with force=true: ask him first."""
+    return db.generate_weekly(week_start, options, force)
 
 
 @mcp.tool()

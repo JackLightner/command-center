@@ -43,3 +43,16 @@ body.live-loading #live-splash { display: flex; }
 .live-feed::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .live-feed.warn { color: var(--warn, #d97757); }
 .live-feed.bad { color: var(--bad, #e98d8d); }
+
+/* Weekly update: when it builds itself (with an inline editor) and what the draft covers */
+.wk-when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -6px 0 16px; min-height: 30px; font-size: 14px; color: var(--text-3, #a8a49c); }
+.wk-when label { color: var(--text-2, #cfccc4); }
+.wk-when select, .wk-when input {
+  height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-2, #4a4943);
+  background: var(--surface, #272623); color: var(--text, #e8e6e1); font: inherit; color-scheme: dark;
+}
+.wk-when select:focus-visible, .wk-when input:focus-visible { outline: 2px solid var(--accent, #d97757); outline-offset: 1px; }
+.wk-when .wk-err { color: var(--bad, #e98d8d); }
+.wk-when .wk-err[hidden] { display: none; }
+.wk-covers span { font-variant-numeric: tabular-nums; }
+.wk-covers i { font-style: normal; color: var(--text-3, #a8a49c); }

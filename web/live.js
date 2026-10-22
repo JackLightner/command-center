@@ -248,6 +248,7 @@
     S.campaigns = boot.campaigns || [];
     S.campComments = (boot.comments && boot.comments.campaign) || {};
     S.wrapup = boot.wrapup || null;                  // prompt time, last night's note, tomorrow's plan
+    S.weekly = boot.weekly || null;                  // Chad's weekly update: schedule, period, ready to send
     var needT = boot.tasks.some(function (t) { return !t.project; }), needS = boot.tests.some(function (t) { return !t.project; });
     setGroups(GROUPS, 'g', boot.groups.task, needT);
     setGroups(TG, 'tg', boot.groups.test, needS);
@@ -882,22 +883,17 @@
   }
 
   /* ================================================================ weekly */
-  var WK = { week: null, saveT: null, length: 'Short', dirty: false };
-  /* Monday and Tuesday you are reporting the week that just ended, not the one that just began. */
-  function weekBase() { var d = realNow, back = (d.getDay() + 6) % 7 <= 1 ? 7 : 0; return addD(mondayOf(d), -back); }
-  function weekIso() { return isoOf(weekBase()); }
-  function fmtVal(m, v) {
-    if (v == null) return '—';
-    if (m.fmt === 'pct') return v.toFixed(1) + '%';
-    if (m.fmt === 'usd') return v >= 1000 ? '$' + (v / 1000).toFixed(1) + 'k' : '$' + Math.round(v).toLocaleString('en-US');
-    if (m.fmt === 'k') return v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v).toLocaleString('en-US');
-    if (m.fmt === 'score') return String(Math.round(v));
-    return Math.round(v).toLocaleString('en-US');
-  }
-  function fmtDelta(m) {
-    if (m.delta == null) return '—';
-    var s = m.delta >= 0 ? '+' : '−', a = Math.abs(m.delta);
-    return s + (m.delta_kind === 'pt' ? a.toFixed(1) + ' pt' : a.toFixed(1) + '%');
+  /* The email is built by the server (app/weekly.py): on its scheduled day and time, or when you press
+     Regenerate or change what's included. This page shows it, saves your edits (once you edit it, the schedule
+     leaves it alone) and tells the server when you take it to Outlook, which stops the reminders. */
+  var WK = { week: null, st: null, saveT: null, dirty: false, edited: false, genAt: null };
+  var WDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  var WDAY_LONG = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+  function hm12(t) { var p = String(t).split(':'), h = +p[0]; return (h % 12 || 12) + ':' + p[1] + ' ' + (h < 12 ? 'am' : 'pm'); }
+  function whenOf(s) {        // 'YYYY-MM-DD HH:MM:SS' -> 'Fri Oct 16, 8:00 am'
+    if (!s) return '';
+    var d = new Date(s.slice(0, 10) + 'T12:00:00');
+    return WDAYS[(d.getDay() + 6) % 7] + ' ' + iso2md(s.slice(0, 10)) + ', ' + hm12(s.slice(11, 16));
   }
   function weeklyOpts() {
     var inc = {}, labels = $$('#v-weekly .src label');
@@ -905,145 +901,114 @@
     var seg = $$('#v-weekly .seg-ctl button').filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
     return { length: seg ? seg.textContent.trim() : 'Short', included: inc };
   }
-  /* links attached to a finished task or closed test: " Links: <a>Final deck</a>, <a>Readout</a>" (http(s) only) */
-  function mailLinks(x) {
-    var ls = (x.attachments || []).filter(function (a) { return /^https?:\/\//i.test(a.url); });
-    if (!ls.length) return '';
-    return ' Links: ' + ls.map(function (a) { return '<a href="' + esc(a.url) + '">' + esc(a.title) + '</a>'; }).join(', ');
-  }
-  function buildMail(f, opt) {
-    var n = { Short: 3, Standard: 5, Detailed: 10 }[opt.length] || 3, inc = opt.included || {};
-    var on = function (k) { return inc[k] !== false; };
-    var ms = f.kpis.metrics.filter(function (m) { return m.current != null; });
-    var by = function (k) { return ms.filter(function (m) { return m.metric_key === k; })[0]; };
-    var t = by('free_trial_starts'), p = by('trial_to_paid'), parts = [];
-    var win = f.kpis.window, span = win[0] + ' to ' + win[1];
-    if (t) parts.push('Free trial starts were <b>' + fmtVal(t, t.current) + ' (' + fmtDelta(t) + ' vs last year)</b>.');
-    if (p) parts.push('Trial to paid is <b>' + fmtVal(p, p.current) + ' (' + fmtDelta(p) + ')</b>.');
-    if (parts.length) parts.push('That is the 7 days from ' + iso2md(win[0]) + ' to ' + iso2md(win[1]) + ', compared with the same weekdays last year.');
-    var html = '<h2>Headline</h2><p contenteditable="true" spellcheck="false">' + (parts.join(' ') || 'No KPI data has synced for this week yet.') + '</p>';
-    var E = ' contenteditable="true" spellcheck="false"';
-
-    // every task finished this week, grouped by growth loop (an accounting, never trimmed)
-    if (on('Finished tasks')) {
-      var u = f.usage || {}, tasks = f.completed_tasks, groups = {}, order = [], loopOrder = ['GL1', 'GL2', 'GL3', 'GL4', 'DL1', 'OL1'];
-      tasks.forEach(function (x) { var k = x.loop || 'No loop'; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
-      order.sort(function (a, b) { var ia = loopOrder.indexOf(a), ib = loopOrder.indexOf(b); return (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib); });
-      var nums = [];
-      if (tasks.length) nums.push('<b>' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + '</b> finished');
-      if (f.completed_subtasks.length) nums.push(f.completed_subtasks.length + (f.completed_subtasks.length === 1 ? ' step' : ' steps'));
-      if (u.top3_total) nums.push('Top 3: <b>' + u.top3_done + ' of ' + u.top3_total + '</b> done');
-      if (u.wrapups) nums.push('wrapped up ' + u.wrapups + (u.wrapups === 1 ? ' day' : ' days'));
-      html += '<h2>What got done</h2><p' + E + '>' + (nums.length ? nums.join(', ') + '.' : 'Nothing finished yet this week.') + '</p>';
-      order.forEach(function (k) {
-        var label = k === 'No loop' ? 'No loop' : k + (LOOPS[k] ? ' ' + LOOPS[k].n : '');
-        html += '<p style="margin-top:14px"><b>' + esc(label) + '</b></p><ul' + E + '>' + groups[k].map(function (x) {
-          var steps = (opt.length !== 'Short' && x.subtask_count) ? ' (' + x.subtasks_done + ' of ' + x.subtask_count + ' steps)' : '';
-          return '<li>' + esc(x.title) + steps + mailLinks(x) + '</li>';
-        }).join('') + '</ul>';
-      });
-    }
-
-    // tests running now, started or planned this week, and closed this week
-    if (on('Tests')) {
-      var lines = [], startedIds = {}, seen = {};
-      f.started_tests.forEach(function (t) { startedIds[t.id] = true; });
-      // sentences joined with single full stops, even when a note already ends in one
-      var sent = function (parts) { return parts.filter(Boolean).map(function (s) { return String(s).replace(/[.\s]+$/, ''); }).join('. ') + '.'; };
-      f.running_tests.forEach(function (t) {
-        seen[t.id] = true;
-        lines.push(sent([(startedIds[t.id] ? 'Started this week: ' : 'Still running: ') + '<b>' + esc(t.title) + '</b>' + (t.progress ? ', ' + esc(t.progress.toLowerCase()) : ''),
-          t.result ? 'So far: ' + esc(t.result) : '', t.result_note ? esc(t.result_note) : '']));
-      });
-      f.new_tests.forEach(function (t) { if (!seen[t.id] && t.status === 'Planned') { seen[t.id] = true; lines.push(sent(['New, planned: <b>' + esc(t.title) + '</b>' + (t.start_date ? ', starts ' + iso2md(t.start_date) : '')])); } });
-      f.closed_tests.forEach(function (t) {
-        lines.push(sent(['Closed: <b>' + esc(t.title) + '</b>: ' + t.status + (t.result ? ', ' + esc(t.result) : ''), t.next_step ? 'Next: ' + esc(t.next_step) : '']) + mailLinks(t));
-      });
-      html += '<h2>Tests</h2><ul' + E + '>' + (lines.map(function (l) { return '<li>' + l + '</li>'; }).join('') || '<li>No tests running or closed this week.</li>') + '</ul>';
-    }
-
-    // campaigns: progress on the ones still running, and the close-out note of any closed this week
-    if (on('Campaigns') && f.campaigns && (f.campaigns.active.length || f.campaigns.closed_this_week.length)) {
-      var cl = function (c) {
-        var nx = c.next_milestone ? ', next: ' + esc(c.next_milestone.title) + ' (' + iso2md(c.next_milestone.date) + ')' : '';
-        return '<li><b>' + esc(c.name) + '</b>: ' + c.done + ' of ' + c.total + ' tasks done' + (c.overdue ? ', ' + c.overdue + ' overdue' : '') + nx + '</li>';
-      };
-      html += '<h2>Campaigns</h2>';
-      if (f.campaigns.active.length) html += '<ul' + E + '>' + f.campaigns.active.map(cl).join('') + '</ul>';
-      f.campaigns.closed_this_week.forEach(function (c) {
-        html += '<p' + E + '><b>Closed this week: ' + esc(c.name) + '.</b> ' + c.done + ' of ' + c.total + ' tasks done.' +
-          (c.close_note ? ' ' + esc(c.close_note).replace(/\n/g, '<br>') : '') + '</p>';
-      });
-    }
-
-    // the notes left in each wrap-up, as context
-    if (on('Wrap-up notes') && f.wrapup_notes.length) {
-      html += '<h2>Notes from the week</h2>' + f.wrapup_notes.map(function (w) {
-        return '<p' + E + '><b>' + new Date(w.day + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' }) + ':</b> ' + esc(w.note).replace(/\n/g, '<br>') + '</p>';
-      }).join('');
-    }
-    if (on('KPI snapshot') && ms.length) {
-      html += '<h2>KPI movement</h2><table class="mt"><thead><tr><th>Metric</th><th class="n">Last 7 days</th><th class="n">vs last year</th></tr></thead><tbody>' +
-        ms.slice(0, n + 3).map(function (m) { return '<tr><td>' + esc(m.label) + '</td><td class="n">' + fmtVal(m, m.current) + '</td><td class="n">' + fmtDelta(m) + '</td></tr>'; }).join('') + '</tbody></table>';
-    }
-    if (on("Next week's priorities")) {
-      html += '<h2>Priorities for next week</h2><ul contenteditable="true" spellcheck="false">' +
-        (f.open_tasks.slice(0, n).map(function (x) { return '<li>' + (x.loop ? '<b>' + x.loop + ':</b> ' : '') + esc(x.title) + '</li>'; }).join('') || '<li>No open tasks.</li>') + '</ul>';
-    }
-    html += '<h2>Risks and asks</h2><p contenteditable="true" spellcheck="false">Add anything you need Chad to know.</p>';
-    return html;
-  }
-  function weeklySubject() {
-    var m = weekBase();
-    return 'Growth update: week of ' + iso2md(isoOf(m)) + ', and priorities for ' + iso2md(isoOf(addD(m, 7)));
-  }
   function mailParts() {
     var b = reqEl('#v-weekly .mail-b'), subj = reqEl('#v-weekly .mail-h div:nth-child(2) span');
     return { body: b, subject: subj };
   }
   function weeklySave() {
-    var mp = mailParts(); if (!mp.body) return;
+    var mp = mailParts(); if (!mp.body || !WK.week) return Promise.resolve();
+    clearTimeout(WK.saveT);
     var pri = '';
     $$('#v-weekly .mail-b h2').forEach(function (h) { if (/^Priorities/.test(h.textContent) && h.nextElementSibling) pri = h.nextElementSibling.innerText.trim(); });
-    var o = weeklyOpts(); o.html = mp.body.innerHTML; o.subject = mp.subject.textContent.trim();
-    api('PUT', '/weekly', { week_start: weekIso(), summary: mp.body.innerText.trim(), priorities: pri, options: o })
-      .then(function () { WK.dirty = false; setOffline(false); }, function (e) { if (e.network) setOffline(true); else toast(e.message); });
+    var o = weeklyOpts(); o.html = mp.body.innerHTML; o.subject = mp.subject.textContent.trim(); o.counts = WK.counts;
+    return api('PUT', '/weekly', { week_start: WK.week, summary: mp.body.innerText.trim(), priorities: pri, options: o })
+      .then(function (w) { WK.dirty = false; WK.edited = true; WK.row = w; weeklyMeta(); setOffline(false); },
+            function (e) { if (e.network) setOffline(true); else toast(e.message); });
   }
   function weeklyQueueSave() { WK.dirty = true; clearTimeout(WK.saveT); WK.saveT = setTimeout(weeklySave, 900); }
-  function weeklyPaint(html, subject) {
-    var mp = mailParts(); if (!mp.body) return;
-    mp.body.innerHTML = html; mp.subject.textContent = subject || weeklySubject();
-  }
-  function weeklyCounts(f) {
-    var tids = {};
-    f.running_tests.concat(f.closed_tests, f.started_tests, f.new_tests).forEach(function (t) { tids[t.id] = 1; });
-    var c = { 'Finished tasks': f.completed_tasks.length, 'KPI snapshot': f.kpis.metrics.filter(function (m) { return m.current != null; }).length,
-      'Tests': Object.keys(tids).length, "Next week's priorities": Math.min(f.open_tasks.length, 3), 'Wrap-up notes': f.wrapup_notes.length,
-      'Campaigns': f.campaigns ? f.campaigns.active.length + f.campaigns.closed_this_week.length : 0 };
+  function weeklyCounts(c) {
+    if (!c) return;
+    WK.counts = c;
     $$('#v-weekly .src label').forEach(function (l) {
       var k = l.textContent.replace(/\d+$|Balto$/, '').trim(), sm = l.querySelector('small');
       if (sm && c[k] != null) sm.textContent = c[k];
     });
   }
-  function loadWeekly(force) {
-    var ws = weekIso();
-    return Promise.all([api('GET', '/weekly?week_start=' + ws), api('GET', '/weekly/facts?week_start=' + ws)]).then(function (res) {
-      var saved = res[0], f = res[1], o = saved && saved.options;
-      weeklyCounts(f);
-      if (o && o.length) $$('#v-weekly .seg-ctl button').forEach(function (b) { b.setAttribute('aria-pressed', b.textContent.trim() === o.length); });
-      if (!force && o && o.html) { weeklyPaint(o.html, o.subject); return; }
-      if (!force && saved && (saved.summary || saved.priorities)) {          // a draft written by Claude, as plain text
-        var h = '<h2>Update</h2><p contenteditable="true" spellcheck="false">' + esc(saved.summary || '').replace(/\n/g, '<br>') + '</p>';
-        if (saved.priorities) h += '<h2>Priorities for next week</h2><ul contenteditable="true" spellcheck="false">' +
-          saved.priorities.split('\n').filter(Boolean).map(function (l) { return '<li>' + esc(l.replace(/^[-*]\s*/, '')) + '</li>'; }).join('') + '</ul>';
-        weeklyPaint(h, o && o.subject); return;
-      }
-      weeklyPaint(buildMail(f, weeklyOpts()), null);
-      if (force) weeklySave();
+  function weeklyPaint(w) {
+    var mp = mailParts(); if (!mp.body || !w) return;
+    var o = w.options || {};
+    if (o.html) mp.body.innerHTML = o.html;
+    else {                                                  // a draft Claude wrote as plain text
+      var h = '<h2>Update</h2><p contenteditable="true" spellcheck="false">' + esc(w.summary || '').replace(/\n/g, '<br>') + '</p>';
+      if (w.priorities) h += '<h2>Priorities for next week</h2><ul contenteditable="true" spellcheck="false">' +
+        w.priorities.split('\n').filter(Boolean).map(function (l) { return '<li>' + esc(l.replace(/^[-*]\s*/, '')) + '</li>'; }).join('') + '</ul>';
+      mp.body.innerHTML = h;
+    }
+    if (o.subject) mp.subject.textContent = o.subject;
+    if (o.length) $$('#v-weekly .seg-ctl button').forEach(function (b) { b.setAttribute('aria-pressed', b.textContent.trim() === o.length); });
+    if (o.included) $$('#v-weekly .src label').forEach(function (l) {
+      var k = l.textContent.replace(/\d+$|Balto$/, '').trim(), inp = l.querySelector('input');
+      if (inp && k in o.included) inp.checked = o.included[k] !== false;
     });
+    weeklyCounts(w.counts || o.counts);
+    WK.row = w; WK.edited = !!w.edited_at; WK.genAt = w.generated_at || null; WK.dirty = false;
+    weeklyMeta();
+  }
+  /* "Covers Fri Oct 16, 8:00 am to Mon Oct 19, 8:00 am · Built by the schedule Mon 8:00 am" and the schedule line */
+  function weeklyMeta() {
+    var st = WK.st, w = WK.row || {}; if (!st) return;
+    var cov = reqEl('#wkCovers');
+    if (cov) {
+      var bits = [], by = { schedule: 'Built by the schedule', ui: 'Rebuilt by you', claude: 'Built by Claude', system: 'Built by the schedule' };
+      var span = whenOf(w.period_start || st.period_start) + ' to ' + (st.due ? whenOf(w.period_end || st.period_end) : 'now');
+      if (w.generated_at) bits.push((by[w.generated_by] || 'Built') + ' ' + whenOf(w.generated_at));
+      if (w.edited_at) bits.push(st.due || w.drafted_at ? 'edited' : 'edited, so the schedule keeps it as it is (Regenerate rebuilds it)');
+      if (w.drafted_at) bits.push('taken to Outlook ' + whenOf(w.drafted_at));
+      if (!st.due && !w.edited_at) bits.push('builds itself ' + whenOf(st.period_end));
+      cov.innerHTML = '<label>Covers</label><span>' + esc(span) + (bits.length ? ' <i>· ' + esc(bits.join(' · ')) + '</i>' : '') + '</span>';
+    }
+    var line = reqEl('#wkWhen');
+    if (line && !line.classList.contains('editing')) {
+      line.innerHTML = '<span>Builds every ' + WDAY_LONG[st.schedule.day] + ' at ' + hm12(st.schedule.time) + '. Nothing is sent until you send it.</span>' +
+        '<button class="btn ghost sm" data-wk="sched" aria-expanded="false">Change</button>';
+    }
+  }
+  function weeklySchedForm() {
+    var line = reqEl('#wkWhen'), st = WK.st; if (!line || !st) return;
+    line.classList.add('editing');
+    line.innerHTML = '<label for="wkDay">Build it every</label><select id="wkDay">' +
+      WDAYS.map(function (d) { return '<option value="' + d + '"' + (d === st.schedule.day ? ' selected' : '') + '>' + WDAY_LONG[d] + '</option>'; }).join('') +
+      '</select><label for="wkTime">at</label><input id="wkTime" type="time" value="' + st.schedule.time + '" required>' +
+      '<button class="btn sm primary" data-wk="sched-save">Save</button><button class="btn ghost sm" data-wk="sched-cancel">Cancel</button>' +
+      '<span class="wk-err" role="alert" hidden></span>';
+    reqEl('#wkDay').focus();
+  }
+  function weeklySchedSave() {
+    var day = reqEl('#wkDay').value, tm = reqEl('#wkTime').value, err = reqEl('#wkWhen .wk-err');
+    if (!/^\d\d:\d\d$/.test(tm)) { err.textContent = 'Pick a time.'; err.hidden = false; return; }
+    api('PUT', '/weekly/schedule', { day: day, time: tm }).then(function (st) {
+      var was = WK.week;
+      S.weekly = st; WK.st = st;
+      reqEl('#wkWhen').classList.remove('editing');
+      toast('The update now builds every ' + WDAY_LONG[day] + ' at ' + hm12(tm) + '.');
+      if (st.week !== was) loadWeekly(); else weeklyMeta();
+    }, function (e) { err.textContent = e.message || 'That didn\'t save. Try again.'; err.hidden = false; });
+  }
+  function loadWeekly(force) {
+    return api('GET', '/weekly/status').then(function (st) {
+      WK.st = st; WK.week = st.week; S.weekly = st;
+      return api('GET', '/weekly?week_start=' + st.week).then(function (saved) {
+        if (!force && saved && (saved.edited_at || saved.generated_at)) { weeklyPaint(saved); return; }
+        return api('POST', '/weekly/generate', { week_start: st.week, options: weeklyOpts(), force: !!force }).then(weeklyPaint);
+      });
+    }).catch(function (e) { if (e.network) setOffline(true); else toast(e.message); });
+  }
+  function weeklyDrafted(how) {
+    if (!WK.week) return Promise.resolve();
+    return (WK.dirty ? weeklySave() : Promise.resolve()).then(function () {
+      return api('POST', '/weekly/' + WK.week + '/drafted', { how: how });
+    }).then(function (w) {
+      WK.row = w;
+      return api('GET', '/weekly/status').then(function (st) { WK.st = st; S.weekly = st; weeklyMeta(); document.dispatchEvent(new Event('live:render')); });
+    }, function (e) { if (e.network) setOffline(true); });
   }
   function plainMail() {
     var mp = mailParts(); return mp.subject.textContent.trim() + '\n\n' + mp.body.innerText.trim();
+  }
+  /* Length or sections changed: rebuild now (asking first if you've edited it) */
+  function weeklyOptsChanged(undo) {
+    if (WK.edited && !confirm('Rebuild the draft with this change? Your edits will be replaced.')) { undo(); return; }
+    loadWeekly(true);
   }
   function wireWeekly() {
     var v = reqEl('#v-weekly'); if (!v) return;
@@ -1061,18 +1026,25 @@
       notesLabel.innerHTML = '<input type="checkbox" checked>Wrap-up notes<small>0</small>';
       src.insertBefore(notesLabel, churn || null);
     }
-    v.addEventListener('input', function (e) { if (e.target.closest('.mail')) weeklyQueueSave(); });
+    var vh = v.querySelector('.vhead');
+    if (vh) vh.insertAdjacentHTML('afterend', '<div class="wk-when" id="wkWhen"></div>');
+    var mh = v.querySelector('.mail-h');
+    if (mh) mh.insertAdjacentHTML('beforeend', '<div class="wk-covers" id="wkCovers"></div>');
+    v.addEventListener('input', function (e) { if (e.target.closest('.mail-b, .mail-h')) weeklyQueueSave(); });
     var btns = $$('.vhead .acts .btn', v);
     if (btns[0]) btns[0].addEventListener('click', function () {
-      if (WK.dirty && !confirm('Rebuild the draft from this week? Your edits will be replaced.')) return;
+      if ((WK.edited || WK.dirty) && !confirm('Rebuild the draft from this week? Your edits will be replaced.')) return;
+      clearTimeout(WK.saveT); WK.dirty = false;
       loadWeekly(true).then(function () { toast('Draft rebuilt from this week.'); });
     });
     if (btns[1]) btns[1].addEventListener('click', function () {
-      (navigator.clipboard ? navigator.clipboard.writeText(plainMail()) : Promise.reject()).then(function () { toast('Copied.'); }, function () { toast('Could not copy. Select the text and copy it.'); });
+      (navigator.clipboard ? navigator.clipboard.writeText(plainMail()) : Promise.reject()).then(function () { toast('Copied.'); weeklyDrafted('copy'); },
+        function () { toast('Could not copy. Select the text and copy it.'); });
     });
     if (btns[2]) {
       btns[2].addEventListener('click', function () {
         var mp = mailParts(), body = mp.body.innerText.trim(), subj = mp.subject.textContent.trim();
+        weeklyDrafted('outlook');
         if (body.length > 1500) {
           (navigator.clipboard ? navigator.clipboard.writeText(plainMail()) : Promise.resolve()).then(function () {
             toast('Long draft copied. Paste it into the new email.');
@@ -1082,14 +1054,37 @@
       });
     }
     v.addEventListener('click', function (e) {
+      var wk = e.target.closest('[data-wk]');
+      if (wk) {
+        var a = wk.getAttribute('data-wk');
+        if (a === 'sched') weeklySchedForm();
+        else if (a === 'sched-save') weeklySchedSave();
+        else if (a === 'sched-cancel') { reqEl('#wkWhen').classList.remove('editing'); weeklyMeta(); reqEl('#wkWhen [data-wk="sched"]').focus(); }
+        return;
+      }
       var sb = e.target.closest('.seg-ctl button'); if (!sb) return;
+      var was = $$('.seg-ctl button', v).filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
+      if (sb === was) return;
       $$('.seg-ctl button', v).forEach(function (b) { b.setAttribute('aria-pressed', b === sb); });
-      weeklyQueueSave();
-      toast('Length applies the next time you rebuild the draft.');
+      weeklyOptsChanged(function () { $$('.seg-ctl button', v).forEach(function (b) { b.setAttribute('aria-pressed', b === was); }); });
     });
-    v.addEventListener('change', function (e) { if (e.target.closest('.src')) weeklyQueueSave(); });
+    v.addEventListener('keydown', function (e) {
+      if (!e.target.closest('#wkWhen.editing')) return;
+      if (e.key === 'Enter') { e.preventDefault(); weeklySchedSave(); }
+      else if (e.key === 'Escape') { reqEl('#wkWhen').classList.remove('editing'); weeklyMeta(); }
+    });
+    v.addEventListener('change', function (e) {
+      var inp = e.target.closest('.src input'); if (!inp) return;
+      weeklyOptsChanged(function () { inp.checked = !inp.checked; });
+    });
     var note = reqEl('#v-weekly .note');
-    if (note) note.insertAdjacentHTML('afterend', '<p class="live-note">Edits save automatically. Claude can also write this draft for you.</p>');
+    if (note) note.insertAdjacentHTML('afterend', '<p class="live-note">Edits save automatically. Once you edit the draft, the schedule leaves it alone.</p>');
+    // the schedule built (or refreshed) the update while this page was open: show it, unless you're in it
+    document.addEventListener('live:render', function () {
+      var st = S.weekly;
+      if (!st || !/^#weekly/.test(location.hash) || WK.dirty || (document.activeElement && document.activeElement.closest('#v-weekly'))) return;
+      if (st.week !== WK.week || (st.generated_at && st.generated_at !== WK.genAt && !WK.edited)) loadWeekly();
+    });
   }
 
   /* ============================================================== start up */
@@ -1140,7 +1135,7 @@
   var retry = reqEl('#live-retry'); if (retry) retry.addEventListener('click', function () { start(); });
   window.__live = { sync: syncAll, pull: pull, dirty: dirty, state: S, api: api, isoOf: isoOf, ping: ping,
                     editing: editing, render: render,
-                    weekly: { build: buildMail, opts: weeklyOpts } };                    // shared with wrapup.js; handy in the console
+                    weekly: { load: loadWeekly, opts: weeklyOpts, state: WK } };                    // shared with wrapup.js; handy in the console
 
   start();
 })();

@@ -1,0 +1,81 @@
+{
+  "full": {
+    "week_start": "2026-10-12", "week_end": "2026-10-18",
+    "kpis": {
+      "window": ["2026-10-07", "2026-10-13"],
+      "metrics": [
+        {"metric_key": "free_trial_starts", "label": "Free trial starts", "fmt": "int", "current": 2140.5, "delta": 9.25, "delta_kind": "pct"},
+        {"metric_key": "trial_to_paid", "label": "Trial to paid", "fmt": "pct", "current": 28.65, "delta": -1.25, "delta_kind": "pt"},
+        {"metric_key": "sales_usd", "label": "Sales", "fmt": "usd", "current": 116852.56, "delta": 59.0, "delta_kind": "pct"},
+        {"metric_key": "small_usd", "label": "Small <revenue>", "fmt": "usd", "current": 999.5, "delta": 0, "delta_kind": "pct"},
+        {"metric_key": "ai_gsc_impressions", "label": "GSC AI impressions", "fmt": "k", "current": 1181371.0, "delta": null, "delta_kind": "pct"},
+        {"metric_key": "small_k", "label": "Small k", "fmt": "k", "current": 999.5, "delta": -0.05, "delta_kind": "pct"},
+        {"metric_key": "semrush_ai_score", "label": "SEMrush AI score", "fmt": "score", "current": 72.5, "delta": 2.35, "delta_kind": "pt"},
+        {"metric_key": "ai_key_events", "label": "Key events from AI", "fmt": "int", "current": 15.0, "delta": 150.0, "delta_kind": "pct"},
+        {"metric_key": "empty_metric", "label": "Not synced", "fmt": "int", "current": null, "delta": null, "delta_kind": "pct"},
+        {"metric_key": "neg_int", "label": "Negative half", "fmt": "int", "current": -2.5, "delta": 1234.55, "delta_kind": "pct"},
+        {"metric_key": "m9", "label": "Ninth", "fmt": "int", "current": 9, "delta": 1, "delta_kind": "pct"},
+        {"metric_key": "m10", "label": "Tenth", "fmt": "int", "current": 10, "delta": 2, "delta_kind": "pct"},
+        {"metric_key": "m11", "label": "Eleventh", "fmt": "int", "current": 11, "delta": 3, "delta_kind": "pct"},
+        {"metric_key": "m12", "label": "Twelfth", "fmt": "int", "current": 12, "delta": 4, "delta_kind": "pct"},
+        {"metric_key": "m13", "label": "Thirteenth", "fmt": "int", "current": 13, "delta": 5, "delta_kind": "pct"},
+        {"metric_key": "m14", "label": "Fourteenth", "fmt": "int", "current": 14, "delta": 6, "delta_kind": "pct"}
+      ]
+    },
+    "usage": {"top3_total": 12, "top3_done": 3, "wrapups": 1},
+    "completed_tasks": [
+      {"id": 1, "title": "Ship <b>pricing</b> FAQ & \"schema\"", "loop": "GL1", "subtask_count": 4, "subtasks_done": 3,
+       "attachments": [{"title": "Final deck", "url": "https://example.com/deck?a=1&b=2"}, {"title": "Bad", "url": "javascript:alert(1)"}, {"title": "Readout", "url": "HTTP://example.com/r"}]},
+      {"id": 2, "title": "Turn off old upsell flows", "loop": "GL3", "subtask_count": 0, "subtasks_done": 0, "attachments": []},
+      {"id": 3, "title": "Admin panel", "loop": "OL1", "attachments": []},
+      {"id": 4, "title": "Untagged thing", "loop": null, "subtask_count": 2, "subtasks_done": 2, "attachments": []},
+      {"id": 5, "title": "Mystery loop", "loop": "ZZ9", "attachments": []},
+      {"id": 6, "title": "Welcome flow fix", "loop": "GL2", "attachments": []},
+      {"id": 7, "title": "Churn save offer", "loop": "DL1", "attachments": []},
+      {"id": 8, "title": "Referral reminder", "loop": "GL4", "attachments": []},
+      {"id": 9, "title": "Second GL1 item", "loop": "GL1", "attachments": []}
+    ],
+    "completed_subtasks": [{"id": 1}, {"id": 2}],
+    "started_tests": [{"id": 11}],
+    "running_tests": [
+      {"id": 11, "title": "Title tags", "progress": "Day 23 of 32", "result": "Inconclusive", "result_note": "Needs more traffic."},
+      {"id": 12, "title": "AI <push>", "progress": null, "result": null, "result_note": null}
+    ],
+    "new_tests": [
+      {"id": 11, "title": "Title tags", "status": "Running", "start_date": "2026-10-12"},
+      {"id": 13, "title": "Planned one", "status": "Planned", "start_date": "2026-11-02"},
+      {"id": 14, "title": "Planned, no date", "status": "Planned", "start_date": null}
+    ],
+    "closed_tests": [
+      {"id": 15, "title": "Welcome leaks", "status": "Won", "result": "+11% paid.", "next_step": "Roll out.  ",
+       "attachments": [{"title": "Readout", "url": "https://example.com/readout"}]},
+      {"id": 16, "title": "Null result", "status": "Inconclusive", "result": null, "next_step": null, "attachments": []}
+    ],
+    "campaigns": {
+      "active": [
+        {"name": "Black Friday", "done": 10, "total": 21, "overdue": 2, "next_milestone": {"title": "Pages live", "date": "2026-11-20"}},
+        {"name": "Spring <promo>", "done": 0, "total": 3, "overdue": 0, "next_milestone": null}
+      ],
+      "closed_this_week": [{"name": "Back to school", "done": 8, "total": 9, "close_note": "Went well.\nLearned a lot."},
+                           {"name": "Quiet one", "done": 1, "total": 1, "close_note": null}]
+    },
+    "wrapup_notes": [{"day": "2026-10-14", "note": "Good day.\nLine two & <three>."}, {"day": "2026-10-16", "note": "Friday."}],
+    "open_tasks": [
+      {"loop": "GL3", "title": "Cart upsells"}, {"loop": null, "title": "No loop task"}, {"loop": "GL2", "title": "Sending plan"},
+      {"loop": "GL1", "title": "Four"}, {"loop": "GL1", "title": "Five"}, {"loop": "GL1", "title": "Six"}, {"loop": "GL1", "title": "Seven"},
+      {"loop": "GL1", "title": "Eight"}, {"loop": "GL1", "title": "Nine"}, {"loop": "GL1", "title": "Ten"}, {"loop": "GL1", "title": "Eleven"}
+    ]
+  },
+  "empty": {
+    "week_start": "2026-10-19", "week_end": "2026-10-25",
+    "kpis": {"window": ["2026-10-14", "2026-10-20"], "metrics": [{"metric_key": "free_trial_starts", "label": "Free trial starts", "fmt": "int", "current": null, "delta": null, "delta_kind": "pct"}]},
+    "usage": {}, "completed_tasks": [], "completed_subtasks": [], "started_tests": [], "running_tests": [],
+    "new_tests": [], "closed_tests": [], "campaigns": {"active": [], "closed_this_week": []}, "wrapup_notes": [], "open_tasks": []
+  },
+  "trials_only": {
+    "week_start": "2026-10-19", "week_end": "2026-10-25",
+    "kpis": {"window": ["2026-10-14", "2026-10-20"], "metrics": [{"metric_key": "free_trial_starts", "label": "Free trial starts", "fmt": "k", "current": 2140, "delta": 0, "delta_kind": "pct"}]},
+    "usage": {"top3_total": 0}, "completed_tasks": [], "completed_subtasks": [{"id": 1}], "started_tests": [], "running_tests": [],
+    "new_tests": [], "closed_tests": [], "campaigns": null, "wrapup_notes": [], "open_tasks": [{"loop": "GL1", "title": "Only one"}]
+  }
+}
