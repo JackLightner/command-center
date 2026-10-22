@@ -79,8 +79,9 @@ for name in re.search(r"import \{([^}]*)\} from './vendor/excalidraw/index.js'",
 for f in os.listdir(xv):
     if f.endswith(".js"):
         src = open(os.path.join(xv, f), encoding="utf-8").read()
-        for spec in re.findall(r"""(?:from|import)\s*\(?\s*["']([^"'\s]+)["']""", src):
-            assert spec.startswith("./") and os.path.exists(os.path.join(xv, spec[2:])), f + " imports " + spec + " (not saved locally)"
+        for spec in re.findall(r"""(?:from|import)\s*\(?\s*["'](\./[^"']+)["']""", src):
+            assert os.path.exists(os.path.join(xv, spec[2:])), f + " imports " + spec + ", which isn't saved"
+        assert not re.search(r"""(?:from|import)\s*\(?\s*["'](/npm/|https?:)""", src), f + " still imports from the CDN"
 for path, kind in (("/boards.js", "javascript"), ("/boards.css", "css"), ("/vendor/excalidraw/index.js", "javascript"),
                    ("/vendor/excalidraw/index.css", "css"), ("/vendor/excalidraw/fonts/Nunito/" +
                     sorted(os.listdir(os.path.join(xv, "fonts", "Nunito")))[0], "woff2")):
@@ -88,6 +89,28 @@ for path, kind in (("/boards.js", "javascript"), ("/boards.css", "css"), ("/vend
     assert r.status_code == 200 and kind in r.mimetype, (path, r.mimetype)
 for fn in ("drawBoard", "loadBoards"):
     assert ("function " + fn + "(") in nbjs, fn
+
+# code cards: cards.js (imported by boards.js) edits code with the saved CodeMirror copy
+cdjs = open(os.path.join(ROOT, "web", "cards.js"), encoding="utf-8").read()
+for name in re.search(r"import \{([^}]*)\} from './cards.js'", bdjs).group(1).split(","):
+    assert re.search(r"export (const|function) " + name.strip() + r"\b", cdjs), "cards.js doesn't export " + name.strip()
+cv = os.path.join(ROOT, "web", "vendor", "codemirror")
+cidx = open(os.path.join(cv, "index.js"), encoding="utf-8").read()
+for name in re.search(r"import \{([^}]*)\} from './vendor/codemirror/index.js'", cdjs).group(1).split(","):
+    n = name.strip().split(" as ")[0]
+    assert re.search(r"\b" + n + r"\b", cidx), "vendor/codemirror/index.js doesn't export " + n
+for f in os.listdir(cv):
+    if f.endswith(".js"):
+        src = open(os.path.join(cv, f), encoding="utf-8").read()
+        for spec in re.findall(r"""(?:from|import)\s*\(?\s*["'](\./[^"']+)["']""", src):
+            assert os.path.exists(os.path.join(cv, spec[2:])), f + " imports " + spec + ", which isn't saved"
+        assert not re.search(r"""(?:from|import)\s*\(?\s*["'](/npm/|https?:)""", src), f + " still imports from the CDN"
+for path in ("/cards.js", "/vendor/codemirror/index.js"):
+    r = c.get(path, headers=H)
+    assert r.status_code == 200 and "javascript" in r.mimetype, path
+assert "allow-same-origin" not in cdjs, "a card must never share the dashboard's origin"
+import boarddoc  # noqa: E402
+assert boarddoc.CARD_LINK in cdjs, "cards.js and boarddoc.py must agree on the card link"
 
 # the new screen's class names must not collide with the mockup's own (the Test write-up page owns "wu-")
 import re

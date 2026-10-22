@@ -8,17 +8,26 @@
    not on the server, so panning around never counts as an edit.
 
    Controls on top of Excalidraw's own: the mouse wheel zooms toward the pointer (a trackpad still scrolls, pinch
-   still zooms), and holding the wheel button pans (Excalidraw's). Classes start with bd-. */
-import { Excalidraw, MainMenu, React, createRoot, getSceneVersion, FONT_FAMILY } from './vendor/excalidraw/index.js';
+   still zooms), and holding the wheel button pans (Excalidraw's). Live code cards (cards.js) are embeddables that
+   Excalidraw draws with our own sandboxed frame (renderEmbeddable); "Code" adds one, pasting HTML makes one, and
+   "Edit code" on a selected card opens the editor beside the board. Classes start with bd-. */
+import { Excalidraw, MainMenu, React, createRoot, getSceneVersion, FONT_FAMILY, restoreElements, newElementWith,
+  sceneCoordsToViewportCoords, CaptureUpdateAction } from './vendor/excalidraw/index.js';
+import { CARD_LINK, STARTER, isCard, cardOf, makeCardFrame, cardEditor } from './cards.js';
 
 const h = React.createElement;
 const ZOOM_MIN = 0.1, ZOOM_MAX = 30, ZOOM_STEP = 1.1;
 const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
+const CardFrame = makeCardFrame(React);
+const CODE_ICON = h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' }));
 
 function remember(key, val) { try { if (val === undefined) return localStorage.getItem(key); localStorage.setItem(key, val); } catch (e) { } return null; }
 
 /* a mouse wheel notch (whole-number steps, nothing sideways) zooms; a trackpad's small, fractional, two-axis scroll pans */
 function isWheelNotch(e) { return e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50; }
+
+/* pasted text that is clearly a web page or a piece of one */
+function looksLikeHtml(t) { return /^\s*<(!doctype|html|head|body|style|script|div|section|main|header|footer|nav|article|svg|h[1-6]|p|ul|form|table|button|span|a|img)[\s>/]/i.test(t || ''); }
 
 export function mountBoard(host, note, hooks) {
   const viewKey = 'bd.view.' + note.id;
@@ -28,13 +37,80 @@ export function mountBoard(host, note, hooks) {
   const doc = note.doc || {};
   const filesOf = d => Object.keys(d.files || {}).map(id => ({ id, dataURL: '/api/files/' + id, mimeType: d.files[id].mimeType, created: 0 }));
   const sceneKey = (els, st) => getSceneVersion(els) + '|' + st.viewBackgroundColor;
+  const byId = id => (api ? api.getSceneElements().find(e => e.id === id) : null) || null;
+
+  /* ---- code cards */
+  const editor = cardEditor({
+    get: id => { const el = byId(id); return isCard(el) ? el : null; },
+    update(id, patch) {
+      const els = api.getSceneElementsIncludingDeleted();
+      api.updateScene({
+        elements: els.map(e => e.id === id ? newElementWith(e, { customData: Object.assign({}, e.customData, { card: Object.assign(cardOf(e), patch) }) }) : e)
+      });
+    },
+    onOpen: () => host.classList.add('bd-editing'),
+    onClose: () => { host.classList.remove('bd-editing'); placeChip(); const c = box.querySelector('.excalidraw'); if (c) c.focus(); }
+  });
+  const chip = document.createElement('button');
+  chip.className = 'bd-chip'; chip.hidden = true; chip.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Edit code';
+  chip.addEventListener('click', () => { const id = chip.dataset.card; if (id) { editor.open(id); revealCard(id); placeChip(); } });
+
+  /* with the editor open, move the board so the card sits in the space left of it (zooming out only if it doesn't fit) */
+  function revealCard(id) {
+    const el = byId(id); if (!el) return;
+    const st = api.getAppState(), w = Math.max(240, st.width - (editor.el.offsetWidth || 480)), ht = st.height, pad = 60;
+    let z = st.zoom.value;
+    const vx = (el.x + st.scrollX) * z, vy = (el.y + st.scrollY) * z;
+    if (vx >= pad && vy >= pad && vx + el.width * z <= w - pad && vy + el.height * z <= ht - pad) return;
+    z = Math.min(z, Math.max(0.1, Math.min((w - 2 * pad) / el.width, (ht - 2 * pad) / el.height)));
+    api.updateScene({ appState: { zoom: { value: z }, scrollX: w / 2 / z - (el.x + el.width / 2), scrollY: ht / 2 / z - (el.y + el.height / 2) } });
+  }
+
+  function selectedCard(st) {
+    const ids = Object.keys(st.selectedElementIds || {}).filter(k => st.selectedElementIds[k]);
+    if (ids.length !== 1) return null;
+    const el = byId(ids[0]); return isCard(el) ? el : null;
+  }
+  function placeChip() {
+    if (!api) return;
+    const st = api.getAppState(), el = selectedCard(st);
+    if (!el || editor.current() === el.id || st.activeEmbeddable || st.selectedElementsAreBeingDragged || st.resizingElement) { chip.hidden = true; return; }
+    const p = sceneCoordsToViewportCoords({ sceneX: el.x + el.width, sceneY: el.y }, st), r = host.getBoundingClientRect();
+    chip.style.left = Math.min(r.width - 120, Math.max(8, p.x - r.left - 110)) + 'px';
+    chip.style.top = Math.max(8, p.y - r.top - 40) + 'px';
+    chip.dataset.card = el.id; chip.hidden = false;
+  }
+
+  function addCard(extra) {
+    const st = api.getAppState(), z = st.zoom.value, w = 720, ht = 450;
+    const cx = st.width / 2 / z - st.scrollX, cy = st.height / 2 / z - st.scrollY;
+    const els = api.getSceneElementsIncludingDeleted(), card = Object.assign({}, STARTER, extra || {});
+    const id = 'card-' + Math.random().toString(36).slice(2, 12);
+    const made = restoreElements([...els, { type: 'embeddable', id, x: cx - w / 2, y: cy - ht / 2, width: w, height: ht, link: CARD_LINK + 'card',
+      customData: { card }, strokeColor: 'transparent', backgroundColor: 'transparent', roughness: 0 }], null);   // every field Excalidraw expects, and a place in the stacking order
+    api.updateScene({ elements: [...els, made[made.length - 1]], appState: { selectedElementIds: { [id]: true } },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    editor.open(id);
+    revealCard(id);
+  }
 
   function onChange(els, st) {
     const key = sceneKey(els, st);
     if (baseline === null) baseline = key;                              // the first call is the board as loaded
-    else if (key !== baseline) { baseline = key; hooks.onChange(); }
+    else if (key !== baseline) { baseline = key; hooks.onChange(); editor.sync(); }
+    const sel = editor.current() && selectedCard(st);
+    if (sel && sel.id !== editor.current()) editor.open(sel.id);        // the panel follows the card you pick
+    placeChip();
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => remember(viewKey, JSON.stringify({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value })), 400);
+  }
+
+  function onPaste(data, e) {
+    if (e && e.target && editor.el.contains(e.target)) return false;    // typing in the code editor, not on the board
+    if (data && !data.elements && !(data.files && Object.keys(data.files).length) && looksLikeHtml(data.text)) {
+      addCard({ html: data.text, css: '' }); return false;
+    }
+    return true;
   }
 
   async function generateIdForFile(file) {                             // upload now; the upload's name becomes the image's id
@@ -83,7 +159,10 @@ export function mountBoard(host, note, hooks) {
       },
       theme: 'dark', langCode: 'en', autoFocus: false, handleKeyboardGlobally: false,
       UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: false } },
-      onChange, generateIdForFile,
+      onChange, onPaste, generateIdForFile,
+      validateEmbeddable: url => (String(url).startsWith(CARD_LINK) ? true : undefined),
+      renderEmbeddable: el => (isCard(el) ? h(CardFrame, { el }) : null),
+      renderTopRightUI: () => h('button', { className: 'bd-addcard', onClick: () => addCard(), title: 'Add a code card' }, CODE_ICON, 'Code'),
       onPointerDown: () => { pointer = true; },
       onPointerUp: () => { pointer = false; }
     }, h(MainMenu, null, D.SaveAsImage && h(D.SaveAsImage), D.SearchMenu && h(D.SearchMenu), D.Help && h(D.Help),
@@ -92,24 +171,26 @@ export function mountBoard(host, note, hooks) {
 
   const box = document.createElement('div');
   box.className = 'bd-host';
-  host.appendChild(box);
+  host.append(box, chip, editor.el);                                   // the chip and editor sit beside Excalidraw, not in it
   box.addEventListener('wheel', onWheel, { capture: true, passive: false });
   box.addEventListener('keydown', onKey, true);
   root = createRoot(box);
   root.render(h(Board));
 
   return {
-    /* the board as it is now, for saving */
+    /* the board as it is now, for saving (code typed in the last moment included) */
     getDoc() {
       if (!api) return doc;
+      editor.flush();
       return { type: 'board', elements: api.getSceneElements(), background: api.getAppState().viewBackgroundColor };
     },
-    /* true while you are in the middle of something (drawing, dragging, typing on the board) */
+    /* true while you are in the middle of something (drawing, dragging, typing on the board or in a card's code) */
     busy() {
       if (!api) return false;
-      const st = api.getAppState();
+      const st = api.getAppState(), a = document.activeElement;
       return pointer || !!(st.editingTextElement || st.newElement || st.multiElement || st.selectedElementsAreBeingDragged ||
-        st.resizingElement || st.editingLinearElement || st.activeEmbeddable) || box.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+        st.resizingElement || st.editingLinearElement || st.activeEmbeddable) || editor.el.contains(a) ||
+        (box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName));
     },
     /* a newer version from the server (Claude, another tab): swap it in where you are looking, without counting it as an edit */
     replace(next) {
@@ -117,11 +198,14 @@ export function mountBoard(host, note, hooks) {
       baseline = null;
       api.addFiles(filesOf(next));
       api.updateScene({ elements: next.elements || [], appState: { viewBackgroundColor: next.background || '#ffffff' } });
+      editor.sync();
     },
     focus() { const c = box.querySelector('.excalidraw'); if (c) c.focus(); },
+    openCard: id => editor.open(id),
     api: () => api,                                                     // Excalidraw's own API (console, tests)
     destroy() {
       clearTimeout(viewTimer);
+      editor.destroy(); chip.remove(); host.classList.remove('bd-editing');
       box.removeEventListener('wheel', onWheel, { capture: true });
       box.removeEventListener('keydown', onKey, true);
       if (root) root.unmount();

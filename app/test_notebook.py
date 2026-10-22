@@ -371,6 +371,19 @@ except db.ConflictError as e:
     assert e.current["kind"] == "board" and e.current["version"] > stale
 dup = db.duplicate_note(b["id"])
 assert dup["kind"] == "board" and len(dup["doc"]["elements"]) == len(ids)
+# live code cards: an embeddable with the card link; its code is checked, named in the outline and searchable
+card = {"id": "c1", "type": "embeddable", "x": 0, "y": 900, "width": 720, "height": 450, "link": boarddoc.CARD_LINK + "card",
+        "customData": {"card": {"name": "Pricing hero", "html": "<h1>Hi</h1>", "css": "h1{color:red}", "js": "", "width": 390}}}
+cv = db.update_note(dup["id"], doc=dict(scene, elements=scene["elements"] + [card]))
+cd = [e for e in cv["doc"]["elements"] if e["id"] == "c1"][0]
+assert cd["customData"]["card"] == {"name": "Pricing hero", "html": "<h1>Hi</h1>", "css": "h1{color:red}", "js": "", "width": 390}
+assert cd["link"] == boarddoc.CARD_LINK + "card"
+assert '- Code card "Pricing hero" (390 px wide, id c1)' in db.get_note(dup["id"], markdown=True)["markdown"]
+assert db.search_notes("pricing hero")[0]["id"] == dup["id"]
+bare = boarddoc.clean_doc({"type": "board", "elements": [dict(card, customData={})]})["elements"][0]["customData"]["card"]
+assert bare == {"html": "", "css": "", "js": "", "name": "", "width": 1440}, "a card with no code yet gets empty code"
+for bad in ({"html": 5}, {"width": 10}, {"width": True}, {"js": "x" * (boarddoc.CARD_CODE_MAX + 1)}, "not code"):
+    assert raises(db.update_note, dup["id"], doc={"type": "board", "elements": [dict(card, customData={"card": bad})]}), bad
 db.trash_note(b["id"]), db.trash_note(dup["id"])
 assert f2["name"] not in db.prune_files(min_age_days=0)["deleted"] and db.file_path(f2["name"]), "a trashed board still holds its pictures"
 assert db.restore_note(b["id"])["kind"] == "board"

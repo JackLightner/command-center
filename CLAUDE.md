@@ -268,6 +268,22 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `/api/files/<name>`). The mouse wheel zooms toward the pointer (capture listener; a trackpad's fractional scroll still
   pans), the wheel button pans (Excalidraw's own), Ctrl K goes to the app search. The view (scroll + zoom) is kept per
   board in localStorage `bd.view.<id>`, never saved to the server. Dark theme tinted with the app tokens in boards.css.
+  Live code cards (`web/cards.js`, imported by boards.js): an `embeddable` element whose link starts with `CARD_LINK`
+  (`https://card.invalid/`, same constant in boarddoc.py) and whose `customData.card` = `{name, html, css, js, width}`
+  (boarddoc `_clean_card`: strings up to 1 MB each, width 200-4000, default 1440; outline line `Code card "name" (W px wide,
+  id X)`; the name is searchable). Excalidraw draws it through `renderEmbeddable` -> `CardFrame`: an iframe with `srcdoc` =
+  `buildDoc(card)` (a fragment or a whole pasted page; CSS in the head, JS at the end of the body; `report` adds the error
+  reporter that posts `{bdCard, error}` with the JS line), `sandbox` = `SANDBOX` (scripts, forms, modals, pop-ups; NEVER
+  allow-same-origin), laid out at `width` and CSS-scaled to the element, rebuilt 350 ms after the code stops changing.
+  Excalidraw's own activation applies (select, then click = interact; Esc leaves). `cardEditor` is the panel (CodeMirror 6
+  from `web/vendor/codemirror/`, made by `tools/vendor_codemirror.py`; the crawl shared with vendor_excalidraw lives in
+  `tools/esm_crawl.py`): name, HTML/CSS/JS tabs (one EditorState each), width presets, error line. It sits beside
+  Excalidraw's container (with the `.bd-chip` "Edit code" button), never inside it, so its keys and pastes don't reach the
+  board; while it is open `bd-editing` hides the shape style panel and `revealCard` pans/zooms the card into the free space.
+  Writes go through `newElementWith(customData.card)` -> the normal onChange/save. "Code" button = `renderTopRightUI`;
+  pasting text that `looksLikeHtml` over the canvas makes a card (`onPaste`). api.py `_same_origin_only` refuses any
+  `/api/` request whose Origin isn't the page's own or whose Sec-Fetch-Site is cross-site/same-site (GET /api/files/ stays
+  open), because a card's frame (origin "null") and any web page can otherwise reach localhost.
 - Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
   Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.

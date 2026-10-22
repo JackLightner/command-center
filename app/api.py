@@ -67,6 +67,20 @@ def _local_only():
         return jsonify(error="localhost only"), 403
 
 
+@app.before_request
+def _same_origin_only():
+    # A board's code cards run any HTML/JS in a sandboxed frame (origin "null"), and any open web page can send
+    # requests to localhost: neither may use the API. The page's own calls are same-origin; MCP doesn't use HTTP.
+    # Uploaded images stay readable (a card may show one).
+    if not request.path.startswith("/api/") or (request.method in ("GET", "HEAD") and request.path.startswith("/api/files/")):
+        return None
+    origin = request.headers.get("Origin")
+    if (origin is not None and origin != request.host_url.rstrip("/")) or \
+            request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        return jsonify(error="requests from other pages are refused"), 403
+    return None
+
+
 def body():
     return request.get_json(silent=True) or {}
 

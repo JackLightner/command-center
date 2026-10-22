@@ -1,0 +1,29 @@
+codemirror 6.0.2
+source https://cdn.jsdelivr.net (+esm builds of the npm packages); all MIT licensed
+
+codemirror-autocomplete.js  38618  55e3ec06255807f8a84c91513e88f08aaf8f2003a92052dc4f6af0fcabd013c0  https://cdn.jsdelivr.net/npm/@codemirror/autocomplete@6.20.1/+esm
+codemirror-commands.js  28345  30c2869dde3e9163173f163b7688b71bb9cb0b95fe263f7292f3491b84e5c4c8  https://cdn.jsdelivr.net/npm/@codemirror/commands@6.8.1/+esm
+codemirror-lang-css.js  11507  ab2bdfe86953510761cfb13086fc4b3212f7f090066cdfe8b6dec2d766bd0af2  https://cdn.jsdelivr.net/npm/@codemirror/lang-css@6.3.1/+esm
+codemirror-lang-html.js  14850  4c71f5f377f87a5ba532ea7e408950c1b0bea77ac427b312fa86ffeab1c66f9e  https://cdn.jsdelivr.net/npm/@codemirror/lang-html@6.4.12/+esm
+codemirror-lang-javascript.js  9803  331ec7f991d4c97ac875b15db6a626137f20a341a05cb53ac9b3494c38ce331f  https://cdn.jsdelivr.net/npm/@codemirror/lang-javascript@6.2.5/+esm
+codemirror-language.js  37182  7c33ce2275ac4b81acc45632c57e673e7ed0f96e80fd5524c5dabbdd2391dc72  https://cdn.jsdelivr.net/npm/@codemirror/language@6.13.1/+esm
+codemirror-lint.js  15832  855af75a12190770dff5f0de185c6232d2eda9e6568cd4e4383ade04e8477884  https://cdn.jsdelivr.net/npm/@codemirror/lint@6.8.5/+esm
+codemirror-search.js  21712  111c983e5f1a96847fe2c47e4a4fe31fa482b4fc842474c2828c41d046c77e1b  https://cdn.jsdelivr.net/npm/@codemirror/search@6.5.11/+esm
+codemirror-state.js  47682  d8f434db75798260296453c6b2f21f557118aa71c06afa4ee4d3a1b0c8239a3e  https://cdn.jsdelivr.net/npm/@codemirror/state@6.7.6/+esm
+codemirror-streamparser.js  1891  fbdcd27f71a5708ac50e12789d3a13b1636d0b7127502dce7a169e323217031d  https://cdn.jsdelivr.net/npm/@codemirror/streamparser@6.0.0/+esm
+codemirror-theme-one-dark.js  3052  39e6db6a11fe2ad6e406c33f139e1e964acfe7b4d142c5d34c6099586ca19407  https://cdn.jsdelivr.net/npm/@codemirror/theme-one-dark@6.1.3/+esm
+codemirror-view.js  198960  f09d3e8fceb0bc93acbb15e036a8573ae26e240de8f8b79bcd0624e8679b1587  https://cdn.jsdelivr.net/npm/@codemirror/view@6.43.14/+esm
+codemirror.js  1374  dffc145c861800d23204e6b0e586d3c14ab256a3203ae42e93ad2095cc3bbcd9  https://cdn.jsdelivr.net/npm/codemirror@6.0.2/+esm
+crelt.js  873  146bac647705912186ef61ad85d505eb220ccb2940431eb56972b57b2fbf2cbc  https://cdn.jsdelivr.net/npm/crelt@1.0.7/+esm
+lezer-common.js  28090  6439a715f81fb5ddc179114e716a8e39a973b587aa476ca5a98c1a8febdf7112  https://cdn.jsdelivr.net/npm/@lezer/common@1.5.3/+esm
+lezer-css.js  12188  ca77de5956df4485c7e5b6829391b0e0e5913a0a2986bb89e32792f15e498e57  https://cdn.jsdelivr.net/npm/@lezer/css@1.1.9/+esm
+lezer-highlight.js  7634  5c563d3aaba998062984cc467471aa6f34d68e987e32d6a9f7ec4f5bd26fa255  https://cdn.jsdelivr.net/npm/@lezer/highlight@1.2.5/+esm
+lezer-html.js  14727  f59695491da7773f05f471a379e05c1e779243c5d39b796d97950e21706a1a7f  https://cdn.jsdelivr.net/npm/@lezer/html@1.3.13/+esm
+lezer-javascript.js  78091  b33a592cfcad5d45239480b071d7b8b5a28ec36e572d6ad42fe08ef82f85ff74  https://cdn.jsdelivr.net/npm/@lezer/javascript@1.5.4/+esm
+lezer-lr.js  28992  bc8f545e6c53591ce3f66d656c87f44e1ec37fa47472f99e1a82377b0126fe43  https://cdn.jsdelivr.net/npm/@lezer/lr@1.4.5/+esm
+marijn-find-cluster-break.js  2618  0bca3140e497c57f459ea4cd528bf5acc56c2c5bf76a99765379fd9c7ba4f113  https://cdn.jsdelivr.net/npm/@marijn/find-cluster-break@1.0.4/+esm
+style-mod.js  2504  c7bab96f6ad829a140161f71501fafb70a621e6b4ce04798869f07888bdc2117  https://cdn.jsdelivr.net/npm/style-mod@4.1.4/+esm
+w3c-keyname.js  1753  730dba651eae8beeeeabb6bc7e2674477c868180255dfc63b274092266973e82  https://cdn.jsdelivr.net/npm/w3c-keyname@2.2.8/+esm
+
+entries: codemirror@6.0.2, @codemirror/state@6.7.6, @codemirror/language@6.13.1, @codemirror/lang-html@6.4.12, @codemirror/lang-css@6.3.1, @codemirror/lang-javascript@6.2.5, @codemirror/theme-one-dark@6.1.3
+packages: @codemirror/autocomplete@6.20.1, @codemirror/commands@6.8.1, @codemirror/lang-css@6.3.1, @codemirror/lang-html@6.4.12, @codemirror/lang-javascript@6.2.5, @codemirror/language@6.13.1, @codemirror/lint@6.8.5, @codemirror/search@6.5.11, @codemirror/state@6.7.6, @codemirror/streamparser@6.0.0, @codemirror/theme-one-dark@6.1.3, @codemirror/view@6.43.14, @lezer/common@1.5.3, @lezer/css@1.1.9, @lezer/highlight@1.2.5, @lezer/html@1.3.13, @lezer/javascript@1.5.4, @lezer/lr@1.4.5, @marijn/find-cluster-break@1.0.4, codemirror@6.0.2, crelt@1.0.7, style-mod@4.1.4, w3c-keyname@2.2.8

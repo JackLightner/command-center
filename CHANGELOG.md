@@ -11,6 +11,22 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.27.0 — 2026-10-22 — Live code cards on boards
+Drop real HTML, CSS and JavaScript onto a board and see it running as it would on a page.
+### Added
+- "Code" on a board adds a card that runs its own HTML, CSS and JavaScript: scripts, animations, forms and libraries
+  loaded from the web all work. Pasting HTML onto a board makes a card from it, whole pages included.
+- "Edit code" on a selected card opens an editor beside the board with HTML, CSS and JS tabs and colour-coded code; the
+  card updates a moment after you stop typing, and the board moves so the card stays in view.
+- Each card lays its page out at Desktop (1440), Tablet (768), Mobile (390) or any width you type, scaled to fit the
+  card, so you can put the same design at three sizes side by side.
+- Script errors show on the card and in the editor, with the line of your JavaScript they came from.
+- Click a selected card to use it like a real page (buttons, forms, scrolling); Esc or a click outside goes back to
+  arranging the board.
+### Changed
+- Cards are locked away from the dashboard: their code can't read or change your data, and the server refuses any
+  request that comes from a card or another website.
+
 ## 0.26.0 — 2026-10-22 — Boards
 A Notebook page can now be a whiteboard, for sketching flows and pinning up images.
 ### Added

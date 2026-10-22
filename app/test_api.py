@@ -284,6 +284,14 @@ el = {"id": "a", "type": "text", "x": 0, "y": 0, "text": "Hello board"}
 assert call("patch", f"/api/notes/{bd['id']}", json={"base_version": 1, "doc": {"type": "board", "elements": [el]}}).json["version"] == 2
 assert call("patch", f"/api/notes/{bd['id']}", json={"markdown": "x"}).status_code == 400
 assert call("get", f"/api/notes/{bd['id']}?markdown=1").json["markdown"] == "- Hello board\n"
+# a board's code cards (sandboxed, origin "null") and other web pages may not use the API; the page itself may
+for hdr in ({"Origin": "null"}, {"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+    assert c.post(f"/api/notes/{bd['id']}/trash", headers=dict(H, **hdr)).status_code == 403, hdr
+    assert c.get("/api/notes", headers=dict(H, **hdr)).status_code == 403, hdr
+assert call("get", f"/api/notes/{bd['id']}").json["trashed_at"] is None, "nothing a refused request asked for happened"
+assert c.get("/api/notes", headers=dict(H, Origin="http://127.0.0.1:5000", **{"Sec-Fetch-Site": "same-origin"})).status_code == 200
+assert c.get("/api/files/" + "0" * 64 + ".png", headers=dict(H, Origin="null")).status_code == 404, "images stay readable (404: none here)"
+assert c.get("/", headers=dict(H, **{"Sec-Fetch-Site": "cross-site"})).status_code == 200, "only the API is guarded"
 call("post", f"/api/notes/{bd['id']}/trash"), call("delete", f"/api/notes/{bd['id']}")
 assert call("post", f"/api/notes/{p['id']}/move", json={"folder_id": sub_f["id"]}).json["folder_id"] == sub_f["id"]
 assert [x["id"] for x in call("put", "/api/notes/order", json={"folder_id": sub_f["id"], "ids": [nid, p["id"]]}).json] == [nid, p["id"]]

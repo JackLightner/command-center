@@ -4,7 +4,7 @@ no build step and no CDN at runtime.
     python tools/vendor_excalidraw.py            # newest release (first run), or re-fetch the pinned version
     python tools/vendor_excalidraw.py 0.18.1     # a specific version
 
-Same method as vendor_tiptap.py: jsDelivr's "+esm" build of @excalidraw/excalidraw and everything it imports,
+Same method as vendor_tiptap.py (the crawl is in esm_crawl.py): jsDelivr's "+esm" build of @excalidraw/excalidraw and everything it imports,
 saved as flat files with the imports rewritten to them, one version per package. Left out on purpose:
 every language but English (the others point at the English file), the Mermaid importer (a stub that says
 it isn't available; it would pull in megabytes) and the Xiaolai CJK font (12 MB). Fonts and the stylesheet
@@ -18,7 +18,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vendor_tiptap import CDN, IMPORT_RE, get, split, vkey  # noqa: E402
+from esm_crawl import crawl  # noqa: E402
+from vendor_tiptap import CDN, get, split  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "web", "vendor", "excalidraw")
@@ -55,6 +56,12 @@ def main():
     print("Excalidraw", version)
     entry = "/npm/%s@%s/+esm" % (PKG, version)
 
+    # react-dom/client is what boards.js mounts with, at the version Excalidraw itself was built against
+    src = get(CDN + entry).decode("utf-8")
+    react = re.search(r'/npm/react-dom@([^/]+)/', src).group(1)
+    client = "/npm/react-dom@%s/client/+esm" % react
+    en = local_name(PKG, re.search(r'/npm/%s@[^/]+/(dist/prod/locales/en-[A-Z0-9]{8}\.js)/\+esm' % re.escape(PKG), src).group(1))
+
     def redirect(path):
         """None = fetch as is; else the local file name to point this import at instead."""
         pkg, _, sub = split(path)
@@ -62,59 +69,11 @@ def main():
             return STUB
         m = LOCALE_RE.match(sub) if pkg == PKG else None
         if m and m.group(1) not in ("en", "percentages"):
-            return "en"
+            return en
         return None
 
-    # pass 1: crawl (skipping redirected imports), noting every version asked for
-    # react-dom/client is what boards.js mounts with, at the version Excalidraw itself was built against
-    react = re.search(r'/npm/react-dom@([^/]+)/', get(CDN + entry).decode("utf-8")).group(1)
-    client = "/npm/react-dom@%s/client/+esm" % react
-    seen, found, queue = {}, {}, [entry, client]
-    while queue:
-        path = queue.pop()
-        if path in seen or redirect(path):
-            continue
-        pkg, ver, sub = split(path)
-        src = get(CDN + path).decode("utf-8")
-        seen[path] = src
-        found.setdefault(pkg, set()).add(ver)
-        for m in IMPORT_RE.finditer(src):
-            queue.append(m.group(3))
-    pick = {pkg: max(vs, key=vkey) for pkg, vs in found.items()}
-    dupes = {p: sorted(v, key=vkey) for p, v in found.items() if len(v) > 1}
-    if dupes:
-        print("several versions asked for; using the newest of each:", dupes)
-    pick["react"] = pick["react-dom"] = react      # the two refuse to run at different versions
-    en_name = next(local_name(PKG, sub) for pkg, _, sub in map(split, seen)
-                   if pkg == PKG and re.match(r"dist/prod/locales/en-", sub))
-
-    # pass 2: one canonical file per package + subpath, imports rewritten to local files
-    files, queue = {}, [entry, client]
-    while queue:
-        path = queue.pop()
-        if redirect(path):
-            continue
-        pkg, ver, sub = split(path)
-        canon = "/npm/%s@%s/%s+esm" % (pkg, pick.get(pkg, ver), sub + "/" if sub else "")
-        name = local_name(pkg, sub)
-        if name in files:
-            continue
-        src = seen.get(canon)
-        if src is None:
-            src = get(CDN + canon).decode("utf-8")
-            seen[canon] = src
-        for m in IMPORT_RE.finditer(src):
-            p2, v2, _ = split(m.group(3))
-            pick.setdefault(p2, v2)
-            queue.append(m.group(3))
-
-        def rewrite(m):
-            r = redirect(m.group(3))
-            target = en_name if r == "en" else r or local_name(*[split(m.group(3))[i] for i in (0, 2)])
-            return m.group(1) + m.group(2) + "./" + target + m.group(2)
-        body = IMPORT_RE.sub(rewrite, src)
-        body = re.sub(r"\n?//# sourceMappingURL=\S+\s*$", "\n", body)
-        files[name] = (CDN + canon, body.encode("utf-8"))
+    # react and react-dom refuse to run at different versions
+    files, pick = crawl([entry, client], local_name, redirect, pins={"react": react, "react-dom": react})
     files[STUB] = ("(written by this script)", STUB_SRC.encode("utf-8"))
 
     # the stylesheet and fonts, straight from the package

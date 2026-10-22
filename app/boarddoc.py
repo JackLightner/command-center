@@ -7,6 +7,8 @@ Elements keep Excalidraw's own fields (id, type, x, y, width, height, text, link
 startBinding / endBinding, containerId, frameId, customData...). Deleted elements are dropped on save. Images
 point at files this app stores (fileId = the upload's name, served at /api/files/<name>); `files` lists the ones
 in use. Element links may be http(s), mailto or another page (#notebook/<id>); anything else is cleared.
+A live code card is an 'embeddable' whose link starts with CARD_LINK and whose customData.card holds
+{name, html, css, js, width} (web/cards.js runs it in a sandboxed frame).
 
 Same function names as notedoc (clean_doc, doc_to_text, doc_to_markdown, note_ids, retitle, link_context), so
 db.py picks the module by the note's kind and calls it the same way.
@@ -29,6 +31,10 @@ SHAPES = {"rectangle": "Box", "diamond": "Diamond", "ellipse": "Circle", "frame"
 FILE_ID = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
 MIMES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 COLOR = re.compile(r"^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$")
+CARD_LINK = "https://card.invalid/"
+CARD_CODE = ("html", "css", "js")
+CARD_CODE_MAX = 1_000_000
+CARD_WIDTH = (200, 4000)
 
 
 def _too_big():
@@ -57,11 +63,44 @@ def _clean_element(e):
         if out["type"] in ("embeddable", "iframe") and link and not re.match(r"^https?://", link, re.I):
             link = None                                    # an embed shows a web page, nothing else
         out["link"] = link
+    if is_card(out):
+        out["customData"] = dict(out.get("customData") or {}, card=_clean_card((out.get("customData") or {}).get("card"), out["id"]))
     if out["type"] == "image":
         if out.get("fileId") is not None and not FILE_ID.match(str(out["fileId"])):
             return None                                    # a picture that isn't one of this app's uploads
         out["status"] = "saved"
     return out
+
+
+def is_card(e):
+    return e.get("type") == "embeddable" and str(e.get("link") or "").startswith(CARD_LINK)
+
+
+def _clean_card(card, eid):
+    if card is None:
+        card = {}
+    if not isinstance(card, dict):
+        raise DocError("code card %s: its code must be an object" % eid)
+    out = {}
+    for k in CARD_CODE:
+        v = card.get(k) if card.get(k) is not None else ""
+        if not isinstance(v, str):
+            raise DocError("code card %s: %s must be text" % (eid, k))
+        if len(v) > CARD_CODE_MAX:
+            raise DocError("code card %s: %s is too long (1 MB limit)" % (eid, k))
+        out[k] = v
+    name = card.get("name")
+    out["name"] = name.strip()[:200] if isinstance(name, str) else ""
+    w = card.get("width", 1440)
+    if isinstance(w, bool) or not isinstance(w, (int, float)) or not CARD_WIDTH[0] <= w <= CARD_WIDTH[1]:
+        raise DocError("code card %s: width must be %d to %d pixels" % ((eid,) + CARD_WIDTH))
+    out["width"] = int(w)
+    return out
+
+
+def card_of(e):
+    """A code card's {name, html, css, js, width}."""
+    return (e.get("customData") or {}).get("card") or {}
 
 
 def clean_doc(doc):
@@ -124,6 +163,8 @@ def label(e, idx):
         return _words(e)
     if e["type"] in ("frame", "magicframe"):
         return e.get("name") or "Frame"
+    if is_card(e):
+        return card_of(e).get("name") or ""
     return _bound_text(e, idx)
 
 
@@ -135,6 +176,7 @@ def doc_to_text(doc):
     """Plain text for search: frame names, then every piece of text, top to bottom, left to right."""
     els = doc.get("elements") or []
     lines = [e.get("name") for e in els if e["type"] in ("frame", "magicframe") and e.get("name")]
+    lines += [card_of(e).get("name") for e in els if is_card(e) and card_of(e).get("name")]
     lines += [_words(e) for e in _reading_order([e for e in els if e["type"] == "text"]) if _words(e)]
     return "\n".join(lines)
 
@@ -180,6 +222,8 @@ def doc_to_markdown(doc, title=None):
             s = words
         elif e["type"] == "image":
             s = "Image /api/files/%s" % e.get("fileId") if e.get("fileId") else "Image"
+        elif is_card(e):
+            s = 'Code card%s (%s px wide, id %s)' % (' "%s"' % words if words else "", card_of(e).get("width", 1440), e["id"])
         elif e["type"] in ("embeddable", "iframe"):
             s = "Embed %s" % (e.get("link") or "")
         elif e["type"] in ("line", "freedraw"):

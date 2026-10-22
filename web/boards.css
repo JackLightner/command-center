@@ -21,6 +21,46 @@
 .bd-host { position: absolute; inset: 0; }
 .bd-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); font-size: 14px; }
 
+/* ---- live code cards (cards.js): the page is laid out at the card's width and scaled to fit */
+.bd-card { width: 100%; height: 100%; overflow: hidden; background: #fff; position: relative; border-radius: 2px; }
+.bd-card iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
+.bd-card-err { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; background: rgba(160, 40, 40, .92); color: #fff;
+  font: 12px/1.35 "Cascadia Mono", Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.bd-addcard { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px; border: 0;
+  background: var(--surface); color: var(--text); font: 600 13px var(--ui); cursor: pointer; box-shadow: 0 0 0 1px var(--line-2); }
+.bd-addcard:hover { background: var(--surface-2); }
+.bd-addcard svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bd-chip { position: absolute; z-index: 4; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px;
+  background: var(--accent); color: var(--accent-ink); font: 600 13px var(--ui); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.bd-chip:hover { filter: brightness(1.08); }
+.bd-chip .ic { width: 15px; height: 15px; }
+
+/* the code editor panel, docked to the right of the board; the shape style panel has nothing for a card, so it steps aside */
+.bd-editing .selected-shape-actions { display: none; }
+.bd-ed { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: min(480px, 92%); display: flex; flex-direction: column;
+  background: var(--surface); border-left: 1px solid var(--line-2); box-shadow: -12px 0 32px rgba(0, 0, 0, .3); }
+.bd-ed[hidden] { display: none; }
+.bd-ed-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 6px 14px; }
+.bd-ed-name { flex: 1; min-width: 0; height: 32px; background: transparent; border: 0; outline: none; color: var(--text);
+  font: 600 15px var(--ui); padding: 0 6px; border-radius: 6px; }
+.bd-ed-name:hover, .bd-ed-name:focus { background: var(--surface-2); }
+.bd-ed-name::placeholder { color: var(--text-3); }
+.bd-ed-x { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; color: var(--text-2); }
+.bd-ed-x:hover { background: var(--surface-2); color: var(--text); }
+.bd-ed-x .ic { width: 16px; height: 16px; }
+.bd-ed-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bd-ed-tabs, .bd-ed-w { display: flex; align-items: center; gap: 2px; background: var(--bg); border-radius: 8px; padding: 2px; }
+.bd-ed-tabs button, .bd-ed-w button { height: 26px; padding: 0 10px; border-radius: 6px; color: var(--text-3); font: 600 12px var(--ui); }
+.bd-ed-tabs button:hover, .bd-ed-w button:hover { color: var(--text); }
+.bd-ed-tabs button[aria-selected="true"], .bd-ed-w button[aria-checked="true"] { background: var(--surface-2); color: var(--text); }
+.bd-ed-wn { width: 62px; height: 26px; background: transparent; border: 0; color: var(--text-2); font: 12px var(--ui); text-align: right; padding: 0 6px; }
+.bd-ed-wn:focus { outline: 1px solid var(--accent); border-radius: 6px; }
+.bd-ed-code { flex: 1; min-height: 0; overflow: hidden; }
+.bd-ed-code .cm-editor { height: 100%; }
+.bd-ed-code .cm-editor.cm-focused { outline: none; }
+.bd-ed-err { flex: none; padding: 8px 14px; background: rgba(233, 141, 141, .12); border-top: 1px solid rgba(233, 141, 141, .3); color: var(--bad);
+  font: 12px/1.4 "Cascadia Mono", Consolas, monospace; }
+
 /* Excalidraw's dark theme in the app's warm charcoal and terracotta */
 .bd-host .excalidraw.theme--dark {
   --island-bg-color: var(--surface);
