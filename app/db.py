@@ -1983,8 +1983,40 @@ FEEDS = {
         "settled_days": 7,                  # days older than this shouldn't halve between pulls
         "stale_after_days": 3,              # the source runs ~2 days behind; 4+ days behind = stale
     },
+    # The morning run pulls these three itself (tools/morning-pull.md) and sends them with ingest_feed.
+    "sales": {
+        "label": "Sales",
+        "fields": {"sales": "sales_usd"},   # Power BI Sales measure: net sales in dollars
+        "nonzero": ("sales",),
+        "at_most": (),
+        "decimals": 2,                      # dollars and cents
+        "min_days": 7,
+        "max_value": 2000000,
+        "settled_days": 7,
+        "stale_after_days": 3,
+    },
+    "search": {
+        "label": "Search Console",
+        "fields": {"clicks": "organic_clicks", "impressions": "organic_impressions"},
+        "nonzero": ("impressions",),
+        "at_most": (("clicks", "impressions"),),
+        "min_days": 7,
+        "max_value": 50000000,
+        "settled_days": 7,
+        "stale_after_days": 4,              # Search Console runs 2-3 days behind
+    },
+    "ai_traffic": {
+        "label": "AI traffic",
+        "fields": {"sessions": "ai_referral_sessions", "key_events": "ai_key_events"},
+        "nonzero": (),                      # a quiet day can have no AI visits
+        "at_most": (),                      # one session can fire several key events
+        "min_days": 7,
+        "max_value": 1000000,
+        "settled_days": 7,
+        "stale_after_days": 3,
+    },
 }
-FEED_SYSTEMS = ("powerbi", "redshift", "manual")
+FEED_SYSTEMS = ("powerbi", "redshift", "gsc", "ga4", "manual")
 FEED_COLS = ("source_system", "data_through", "source_refreshed_at", "generated_at", "last_success_at",
              "last_attempt_at", "last_error", "rows")
 
@@ -2014,16 +2046,18 @@ def _check_feed(spec, rows, data_through):
             raise DashboardError(f"{d} appears twice")
         if d > through:
             raise DashboardError(f"{d} is after data_through {through} (a day still filling in)")
-        vals = {}
+        vals, dp = {}, spec.get("decimals", 0)
         for f in spec["fields"]:
             v = r.get(f)
             try:
                 n = float(v)
             except (TypeError, ValueError):
                 raise DashboardError(f"{d}: {f} '{v}' is not a number")
-            if isinstance(v, bool) or n != int(n) or n < 0 or n > spec["max_value"]:
-                raise DashboardError(f"{d}: {f} = {v} is not a whole number between 0 and {spec['max_value']}")
-            vals[f] = int(n)
+            kind = "whole number" if not dp else f"number with at most {dp} decimals"
+            if isinstance(v, bool) or n != n or abs(n * 10 ** dp - round(n * 10 ** dp)) > 1e-6 \
+                    or n < 0 or n > spec["max_value"]:
+                raise DashboardError(f"{d}: {f} = {v} is not a {kind} between 0 and {spec['max_value']}")
+            vals[f] = round(n, dp) if dp else int(n)
         for f in spec["nonzero"]:
             if vals[f] == 0:
                 raise DashboardError(f"{d}: {f} is 0; the source is probably broken")

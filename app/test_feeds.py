@@ -223,6 +223,34 @@ p["generated_at"] = "2026-10-24T11:00:00Z"
 write("trials.json", p)
 assert feeds.ingest_dir()["trials"]["days"] == 65 and stored("paid_from_trials", "2026-10-20") == 95
 
+# ---- the morning run's own feeds: sales (cents), Search Console, AI traffic
+def series(through, n, **vals):
+    end = date.fromisoformat(through)
+    return [dict(vals, date=(end - timedelta(days=i)).isoformat()) for i in reversed(range(n))]
+
+
+db.CLOCK = lambda: datetime(2026, 10, 21, 7, 5)
+assert db.feed_status("sales")["status"] == "never"
+assert raises(db.ingest_feed, "sales", series("2026-10-21", 7, sales=19573.98), "2026-10-21", "powerbi")  # today
+assert raises(db.ingest_feed, "sales", series("2026-10-20", 7, sales=19573.981), "2026-10-20", "powerbi")  # sub-cent
+assert raises(db.ingest_feed, "sales", series("2026-10-20", 7, sales=0), "2026-10-20", "powerbi")
+r = db.ingest_feed("sales", series("2026-10-20", 14, sales=19573.98), "2026-10-20", "powerbi")
+assert r["days"] == 14 and stored("sales_usd", "2026-10-20") == 19573.98
+assert db.feed_status("sales")["status"] == "ok" and db.feed_status("sales")["source_system"] == "powerbi"
+assert raises(db.ingest_feed, "search", series("2026-10-19", 7, clicks=600, impressions=500), "2026-10-19", "gsc")
+db.ingest_feed("search", series("2026-10-19", 7, clicks=4957, impressions=526332), "2026-10-19", "gsc")
+assert stored("organic_impressions", "2026-10-19") == 526332 and db.feed_status("search")["status"] == "ok"
+db.ingest_feed("ai_traffic", series("2026-10-20", 7, sessions=0, key_events=3), "2026-10-20", "ga4")
+assert stored("ai_referral_sessions", "2026-10-20") == 0 and stored("ai_key_events", "2026-10-20") == 3
+db.CLOCK = lambda: datetime(2026, 10, 23, 7, 5)
+assert db.feed_status("search")["status"] == "ok", "Search Console runs further behind: 4 days is still fresh"
+db.CLOCK = lambda: datetime(2026, 10, 24, 7, 5)
+assert db.feed_status("sales")["status"] == "stale" and db.feed_status("search")["status"] == "stale"
+db.CLOCK = lambda: datetime(2026, 10, 22, 7, 5)
+sp = {"feed": "sales", "rows": series("2026-10-20", 7, sales=0.1), "data_through": "2026-10-20",
+      "totals": {"days": 7, "sales": 0.7}}
+assert feeds.ingest_payload(sp)["days"] == 7, "decimal totals add up without float noise"
+
 # export carries the feed table
 assert db.export_all()["data_feeds"][0]["feed"] == "trials"
 print("feeds test passed")

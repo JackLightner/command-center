@@ -249,8 +249,12 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   in Ctrl K. No version chip in the sidebar: version info lives on the Changelog page. The menu is where later admin pages
   (backups, settings) go, and `#me/...` is reserved for a future user section.
 
-- Data feeds (schema v13): an automated fetcher sends whole days for one feed; today the only feed is
-  `trials` (fields `trials` -> free_trial_starts, `paid_30d` -> paid_from_trials, by trial-start day).
+- Data feeds (schema v13): an automated fetcher sends whole days for one feed. Feeds: `trials` (fields `trials` ->
+  free_trial_starts, `paid_30d` -> paid_from_trials, by trial-start day), `sales` (`sales` -> sales_usd, cents allowed via
+  the spec's `decimals`), `search` (Search Console `clicks` / `impressions` -> organic_*), `ai_traffic` (GA4 `sessions` /
+  `key_events` -> ai_referral_sessions / ai_key_events). The last three are pulled by the same morning task (parts B-D of
+  tools/morning-pull.md, queries in tools/feeds-repo/queries/) and sent straight to MCP `ingest_feed`; live.js `FEED_OF`
+  maps a Today card to its feed.
   `db.ingest_feed` checks everything first (finished days only, no gaps, whole numbers, paid <= trials, a
   settled day may not halve) and writes nothing on a bad pull; every attempt lands in `data_feeds`
   (data_through, last success / attempt, last_error) and `feed_status()` says ok / error / stale / never

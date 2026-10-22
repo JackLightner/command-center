@@ -1,0 +1,11 @@
+// Daily net sales for the dashboard's "sales" feed (sales_usd).
+// Model: Simple Nursing Performance (workspace 404cc2fe-c6c8-4aac-9a52-6e469e88b2fb,
+// model fbaa711c-f318-48bd-bdc1-1889d58ea12a). [Sales] = SUM('SN Transactions'[net_amount]).
+// Replace START and END with DATE(yyyy,m,d) before running (END = yesterday; today is still filling in).
+EVALUATE
+SUMMARIZECOLUMNS(
+    'Calendar'[Date],
+    FILTER(ALL('Calendar'[Date]), 'Calendar'[Date] >= START && 'Calendar'[Date] <= END),
+    "Sales", [Sales]
+)
+ORDER BY 'Calendar'[Date]

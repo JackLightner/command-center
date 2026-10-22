@@ -11,6 +11,15 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.23.0 — 2026-10-21 — Sales, search and AI traffic arrive on their own
+The morning pull now fills in Sales, Search Console and AI traffic along with free trials, so Today's numbers are never quietly days old.
+### Added
+- Sales, organic search clicks and impressions, and AI assistant traffic (sessions and the two key events) now load every morning at sign-in, with free trials.
+- Sales history back to December 2024 and Search Console back to June 2025, so last-year comparisons work for Sales.
+- The Sales card warns when its numbers are stale or the morning pull failed, like the trial cards.
+### Fixed
+- Sales stopped at Oct 11, so its last 30 days covered an older month than the other cards.
+
 ## 0.22.1 — 2026-10-21 — Campaign name in Today's Top 3 no longer cut off
 ### Fixed
 - In Today's Top 3, a task's campaign now shows in full as a small line under the title (with a dot in the accent colour) instead of a clipped tag pushed to the right.

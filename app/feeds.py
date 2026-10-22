@@ -42,10 +42,11 @@ def check_totals(p):
         raise db.DashboardError(f"totals say {totals.get('days')} days but {len(rows)} rows arrived")
     for f in spec["fields"]:
         try:
-            got = sum(int(r.get(f)) for r in rows)
+            got = round(sum(float(r.get(f)) for r in rows), spec.get("decimals", 0))
+            want = float(totals.get(f))
         except (TypeError, ValueError):
-            raise db.DashboardError(f"a row has a missing or non-numeric {f}")
-        if got != totals.get(f):
+            raise db.DashboardError(f"a row or the totals have a missing or non-numeric {f}")
+        if abs(got - want) > 0.005:
             raise db.DashboardError(f"{f} adds up to {got}, but the source's total is {totals.get(f)}")
 
 

@@ -708,11 +708,15 @@ def upsert_kpis(rows: list[dict], source: str = "claude_sync") -> dict:
 @mcp.tool()
 def ingest_feed(feed: str, rows: list[dict], data_through: str, source_system: str = "powerbi",
                 source_refreshed_at: str | None = None, generated_at: str | None = None) -> dict:
-    """Write one pull of an automated feed. feed 'trials': rows [{"date":"YYYY-MM-DD", "trials":952,
-    "paid_30d":164}] by trial-start day (paid_30d = those trials that paid within 30 days so far), every
-    day up to data_through, which must be a finished day. Checked first (no gaps, whole numbers,
-    paid_30d <= trials, settled days not halved); a bad pull writes nothing and shows as the feed's
-    error on Today. source_system: powerbi|redshift|manual."""
+    """Write one pull of an automated feed: every day up to data_through (a finished day), at least 7.
+    Feeds and row fields:
+      trials     {"date", "trials", "paid_30d"} by trial-start day (paid within 30 days so far), powerbi
+      sales      {"date", "sales"} net sales in dollars (2 decimals), powerbi
+      search     {"date", "clicks", "impressions"} Search Console site totals, gsc
+      ai_traffic {"date", "sessions", "key_events"} GA4 sessions from AI assistants and their key events, ga4
+    Checked first (no gaps, whole numbers except sales, clicks <= impressions, settled days not halved);
+    a bad pull writes nothing and shows as the feed's error on Today. Re-sending days replaces them.
+    source_system: powerbi|redshift|gsc|ga4|manual."""
     return db.ingest_feed(feed, rows, data_through, source_system, source_refreshed_at, generated_at)
 
 

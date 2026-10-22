@@ -416,7 +416,7 @@
 
   /* Under each At A Glance card: a warning only when its feed is stale or the last pull failed
      (data_feeds, written by the morning routine's files). */
-  var FEED_OF = { trials: 'trials', paid: 'trials' };
+  var FEED_OF = { trials: 'trials', paid: 'trials', sales: 'sales' };
   function feedNote(n) {
     var f = S.feeds.filter(function (x) { return x.feed === FEED_OF[n]; })[0];
     if (!f || f.status === 'ok') return null;

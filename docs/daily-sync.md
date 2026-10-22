@@ -25,15 +25,15 @@ Draft. Items marked **CONFIRM** need Jack's decision before this runs unattended
 
 | metric_key | Source | Pull | Status |
 |---|---|---|---|
-| organic_clicks, organic_impressions | Search Console | site totals for the day | CONFIRM property |
+| organic_clicks, organic_impressions | Search Console `https://simplenursing.com/` | automatic: feed `search`, morning pull part C | live |
 | ai_gsc_impressions | Search Console | **CONFIRM** how AI impressions are isolated | open |
 | free_trial_starts | Power BI "Free Trial Waterfall Chart" model | automatic: the morning routine, see docs/trial-feed.md. Don't write it here | live |
 | paid_from_trials | Same | automatic: trials that paid within 30 days (N = 30), see docs/trial-feed.md | live |
-| sales_usd | Power BI, "Simple Nursing Performance" model | the Sales measure: net sales in dollars (new, upgrades, cross-sell, renewals, physical) | source known, **CONFIRM** measure name |
+| sales_usd | Power BI, "Simple Nursing Performance" model | automatic: feed `sales`, morning pull part B ([Sales] = SUM('SN Transactions'[net_amount])) | live |
 | fjp_signups, upsells, referral_signups, churn_saves | **CONFIRM** source | | open |
 | klaviyo_flow_revenue, klaviyo_campaign_revenue, klaviyo_flow_conv, klaviyo_campaign_ctr | Klaviyo | attributed revenue and rates | no connector yet |
-| ai_referral_sessions | GA4 | sessions where the source is an AI assistant (chatgpt.com, perplexity, claude.ai, gemini, copilot...) | **CONFIRM** source list |
-| ai_key_events | GA4 | one total: all GA4 key events from those same AI sessions (decided; not split by event) | source list as above |
+| ai_referral_sessions | GA4 355859489 | automatic: feed `ai_traffic`, morning pull part D (10 AI sources listed there) | live |
+| ai_key_events | GA4 355859489 | automatic: feed `ai_traffic`; eventCount of ga4_free_trial_all_products + lm_all_senditover from those sessions | live |
 | bing_ai_citations | Bing Webmaster Tools, AI Performance export (Overview: Date, Citations) | daily citations; Bing does not export impressions or clicks for AI, so the report uses citations | manual export, first load 2026-09-18 to 2026-10-13 |
 | ai_gsc_impressions | Search Console, Performance on Search > Generative AI features export (Chart.csv: Date, Impressions) | daily impressions; the API has no AI filter | manual export, history starts 2026-05-18 |
 | ai_crawler_hits | server logs | no log access, so left empty; its row shows "Not enough data" | skipped |
