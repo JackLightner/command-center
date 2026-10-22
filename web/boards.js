@@ -18,6 +18,8 @@ import { CARD_LINK, STARTER, isCard, cardOf, makeCardFrame, cardEditor } from '.
 const h = React.createElement;
 const ZOOM_MIN = 0.1, ZOOM_MAX = 30, ZOOM_STEP = 1.1;
 const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
+const FONT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128];
+const BOUND_PAD = 5;                                                     // Excalidraw's gap between a shape and the text in it
 const CardFrame = makeCardFrame(React);
 const CODE_ICON = h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' }));
 
@@ -112,10 +114,66 @@ export function mountBoard(host, note, hooks) {
     else if (key !== baseline) { baseline = key; hooks.onChange(); editor.sync(); }
     const sel = editor.current() && selectedCard(st);
     if (sel && sel.id !== editor.current()) editor.open(sel.id);        // the panel follows the card you pick
-    placeChip();
+    placeChip(); syncSizeMenu();
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => remember(viewKey, JSON.stringify({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value })), 400);
   }
+
+  /* ---- font size as a number menu, in the panel slot of Excalidraw's S / M / L / XL (it has no option for this). The menu
+     sets the exact size on the selected text (or text inside the selected shapes and on selected arrows) and lays it out
+     the way Excalidraw's own buttons do: text in a shape is re-wrapped and centred and the shape grows to fit it, an
+     arrow's label stays on the arrow. With nothing selected it sets the size of the next text you type. */
+  function fontTargets(st) {
+    const els = api.getSceneElements(), sel = st.selectedElementIds || {}, out = new Map();
+    els.forEach(e => {
+      if (!sel[e.id] && !(e.containerId && sel[e.containerId])) return;
+      if (e.type === 'text') out.set(e.id, e);
+      (e.boundElements || []).forEach(b => { const t = b.type === 'text' && els.find(x => x.id === b.id); if (t) out.set(t.id, t); });
+    });
+    return [...out.values()];
+  }
+  function midpoint(a) {                                               // where Excalidraw puts an arrow's label
+    const p = a.points || [[0, 0]], i = Math.floor((p.length - 1) / 2);
+    const q = p.length % 2 ? p[i] : [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2];
+    return [a.x + q[0], a.y + q[1]];
+  }
+  function setFontSize(n) {
+    const st = api.getAppState(), targets = fontTargets(st), all = api.getSceneElementsIncludingDeleted();
+    if (!targets.length) { api.updateScene({ appState: { currentItemFontSize: n } }); return; }
+    const ids = new Set(targets.map(t => t.id)), byId = new Map(all.map(e => [e.id, e]));
+    const holders = targets.map(t => t.containerId && byId.get(t.containerId)).filter(Boolean);
+    const sized = restoreElements([...targets.map(t => newElementWith(t, { fontSize: n })), ...holders], null, { refreshDimensions: true, repairBindings: true });   // Excalidraw re-measures only with both
+    const fresh = new Map(sized.filter(e => ids.has(e.id)).map(e => [e.id, e])), grown = new Map();
+    fresh.forEach((t, id) => {
+      const c = t.containerId && byId.get(t.containerId);
+      if (!c) return;
+      if (c.type === 'arrow') { const [mx, my] = midpoint(c); fresh.set(id, Object.assign({}, t, { x: mx - t.width / 2, y: my - t.height / 2 })); return; }
+      const box = grown.get(c.id) || c, need = t.height + BOUND_PAD * 2;
+      const h = box.height < need ? need : box.height;
+      if (h !== box.height) grown.set(c.id, newElementWith(box, { height: h }));
+      const x = t.textAlign === 'left' ? box.x + BOUND_PAD : t.textAlign === 'right' ? box.x + box.width - BOUND_PAD - t.width : box.x + (box.width - t.width) / 2;
+      const y = t.verticalAlign === 'top' ? box.y + BOUND_PAD : t.verticalAlign === 'bottom' ? box.y + h - BOUND_PAD - t.height : box.y + (h - t.height) / 2;
+      fresh.set(id, Object.assign({}, t, { x, y }));
+    });
+    api.updateScene({ elements: all.map(e => fresh.get(e.id) || grown.get(e.id) || e), appState: { currentItemFontSize: n },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  }
+  const sizeMenu = document.createElement('select');
+  sizeMenu.className = 'bd-fs'; sizeMenu.setAttribute('aria-label', 'Font size');
+  sizeMenu.addEventListener('change', () => { const n = +sizeMenu.value; if (n) setFontSize(n); });
+  sizeMenu.addEventListener('keydown', e => e.stopPropagation());       // arrow keys pick a size, they don't move shapes
+  function syncSizeMenu() {
+    const slot = box.querySelector('[data-testid^="fontSize-"]'), fs = slot && slot.closest('fieldset');
+    if (!fs || !api) return;
+    if (sizeMenu.parentNode !== fs) { fs.classList.add('bd-fs-slot'); fs.appendChild(sizeMenu); }
+    const st = api.getAppState(), t = fontTargets(st), sizes = [...new Set(t.map(e => Math.round(e.fontSize)))];
+    const cur = t.length ? (sizes.length === 1 ? sizes[0] : '') : Math.round(st.currentItemFontSize);
+    const opts = [...new Set(FONT_SIZES.concat(cur ? [cur] : []))].sort((a, b) => a - b);
+    const html = (cur ? '' : '<option value="">Mixed</option>') + opts.map(s => '<option value="' + s + '">' + s + '</option>').join('');
+    if (sizeMenu.dataset.html !== html) { sizeMenu.innerHTML = html; sizeMenu.dataset.html = html; }
+    sizeMenu.value = String(cur);
+  }
+  const panelWatch = new MutationObserver(syncSizeMenu);                 // the panel is redrawn as the selection changes
 
   function onPaste(data, e) {
     if (e && e.target && editor.el.contains(e.target)) return false;    // typing in the code editor, not on the board
@@ -185,6 +243,7 @@ export function mountBoard(host, note, hooks) {
   const box = document.createElement('div');
   box.className = 'bd-host';
   host.append(box, chip, editor.el);                                   // the chip and editor sit beside Excalidraw, not in it
+  panelWatch.observe(box, { childList: true, subtree: true });
   box.addEventListener('wheel', onWheel, { capture: true, passive: false });
   box.addEventListener('keydown', onKey, true);
   root = createRoot(box);
@@ -218,7 +277,7 @@ export function mountBoard(host, note, hooks) {
     api: () => api,                                                     // Excalidraw's own API (console, tests)
     destroy() {
       clearTimeout(viewTimer);
-      editor.destroy(); chip.remove(); host.classList.remove('bd-editing');
+      editor.destroy(); chip.remove(); host.classList.remove('bd-editing'); panelWatch.disconnect();
       box.removeEventListener('wheel', onWheel, { capture: true });
       box.removeEventListener('keydown', onKey, true);
       if (root) root.unmount();

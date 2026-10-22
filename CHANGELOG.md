@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.30.0 — 2026-10-22 — Exact font sizes on boards
+### Changed
+- Font size on a board is a menu of numbers (10 to 128) instead of S, M, L and XL. Text inside a shape re-wraps and
+  stays centred, and the shape grows to fit it; with nothing selected, the menu sets the size of the next text you type.
+
 ## 0.29.2 — 2026-10-22 — Cleaner board toolbar
 ### Changed
 - The board toolbar no longer shows a number beside each tool. The number keys still pick tools.
