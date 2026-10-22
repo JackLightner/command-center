@@ -693,13 +693,14 @@ async function openNote(id) {
   drawSide();
 }
 
-function crumbs(n) {
+function crumbs(n, here = true) {                                         // here=false: just the path leading to it (a board's bar)
   const parts = [];
   let p = n.parent_id ? noteOf(n.parent_id) : null, guard = 0;
   while (p && guard++ < 50) { parts.unshift('<a href="#notebook/' + p.id + '">' + (p.icon ? esc(p.icon) + ' ' : '') + esc(titleOf(p)) + '</a>'); p = p.parent_id ? noteOf(p.parent_id) : null; }
   let f = n.folder_id ? folderOf(n.folder_id) : null;
   while (f && guard++ < 100) { parts.unshift('<span>' + esc(f.name) + '</span>'); f = f.parent_id ? folderOf(f.parent_id) : null; }
-  parts.push('<span class="nb-here">' + (n.icon ? esc(n.icon) + ' ' : '') + esc(titleOf(n)) + '</span>');
+  if (here) parts.push('<span class="nb-here">' + (n.icon ? esc(n.icon) + ' ' : '') + esc(titleOf(n)) + '</span>');
+  else if (parts.length) parts.push('');
   return parts.join('<span class="nb-sep">/</span>');
 }
 
@@ -760,7 +761,7 @@ function drawPage() {
   if (NB.focusTitle) { NB.focusTitle = false; focusTitle(false); }
 }
 
-/* a board: the same bar, a one-line title, and the whiteboard filling the rest of the window */
+/* a board: one bar (the path to it, then its icon and title, editable in place) and the whiteboard filling the rest */
 let boardsMod = null;
 function loadBoards() {
   if (!boardsMod) {
@@ -775,14 +776,15 @@ function drawBoard() {
   if (NB.board) { NB.board.destroy(); NB.board = null; }
   NB.main.classList.add('bd-mode');
   NB.main.innerHTML =
-    '<div class="nb-bar"><div class="nb-crumbs">' + crumbs(n) + '</div><span class="nb-status" aria-live="polite"></span>' +
+    '<div class="nb-bar"><div class="nb-crumbs bd-path">' + crumbs(n, false) + '</div>' +
+    '<div class="nb-icon-wrap"><button class="bd-icon" data-icon-pick aria-label="' + (n.icon ? 'Change icon' : 'Add icon') + '">' + iconOf(n) + '</button>' +
+    '<div class="nb-menu nb-imenu" role="dialog" aria-label="Choose an icon" hidden></div></div>' +
+    '<input class="bd-title" placeholder="New board" aria-label="Board title" spellcheck="true" value="' + esc(n.title) + '">' +
+    '<span class="nb-status" aria-live="polite"></span>' +
     '<button class="nb-ib" data-fav aria-pressed="' + !!n.favorite + '" title="Add to Favorites" aria-label="Favorite">' + svg(I.star) + '</button>' +
     '<div class="nb-tbm"><button class="nb-ib" data-pmenu aria-haspopup="menu" aria-expanded="false" title="Board settings" aria-label="Board settings">' + use('dots') + '</button>' +
     '<div class="nb-menu nb-pmenu" role="menu" hidden></div></div></div>' +
     '<div class="nb-conflict-slot bd-conflict"></div>' +
-    '<div class="bd-head"><div class="nb-icon-wrap">' + '<button class="bd-icon" data-icon-pick aria-label="' + (n.icon ? 'Change icon' : 'Add icon') + '">' + iconOf(n) + '</button>' +
-    '<div class="nb-menu nb-imenu" role="dialog" aria-label="Choose an icon" hidden></div></div>' +
-    '<input class="bd-title" placeholder="New board" aria-label="Board title" spellcheck="true" value="' + esc(n.title) + '"></div>' +
     '<div class="bd-canvas"><div class="bd-loading">Opening the board…</div></div>';
   status(); drawConflict();
   const host = $('.bd-canvas', NB.main), ticket = NB.opening;
@@ -864,7 +866,7 @@ function onMainInput(e) {
   }
 }
 function redrawLabels() {                                                  // title edits show in the tree and crumbs as you type
-  const c = $('.nb-crumbs', NB.main); if (c) c.innerHTML = crumbs(NB.cur);
+  const c = $('.nb-crumbs', NB.main); if (c && NB.cur.kind !== 'board') c.innerHTML = crumbs(NB.cur);   // a board's bar holds its title box
   const row = NB.side && NB.side.querySelector('.nb-row[data-note="' + NB.cur.id + '"] .nb-rt');
   if (row) { row.textContent = titleOf(NB.cur); row.classList.toggle('nb-untitled', !NB.cur.title); }
 }
