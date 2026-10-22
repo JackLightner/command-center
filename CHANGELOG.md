@@ -11,6 +11,11 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.21.1 — 2026-10-21 — Crisp bars on At A Glance
+### Fixed
+- The bars under each number are drawn the same width on screen; on scaled displays some looked thicker or
+  fainter because each one was nudged by a fraction of a pixel.
+
 ## 0.21.0 — 2026-10-21 — Trials update when you sign in
 ### Changed
 - The free-trial numbers now refresh on their own a few minutes after you sign in each morning (once a day), from

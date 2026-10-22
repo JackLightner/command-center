@@ -58,6 +58,6 @@ body.live-loading #live-splash { display: flex; }
 .wk-covers i { font-style: normal; color: var(--text-3, #a8a49c); }
 
 /* At A Glance bars: live.js snapBars sets each bar's whole-pixel width and gap, edge to edge, so thin bars look even */
-.yb.live-snap { gap: 0; justify-content: flex-start; }
-.yb.live-snap .bar { flex: 0 0 auto; }
+.yb.live-snap { display: block; }
+.yb.live-snap .bar { position: absolute; top: 0; bottom: 0; height: auto; }
 .yb.live-thin .bar, .yb.live-thin .bar b { border-radius: 2px 2px 0 0; }

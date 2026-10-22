@@ -451,20 +451,23 @@
   };
   /* Flexible widths leave 30 bars at ~5.4px each, which the browser rounds to 5 or 6: uneven. Every bar gets the
      same width in whole screen pixels (devicePixelRatio, so Windows display scaling counts), and the pixels left
-     over are spread one at a time across the gaps, so the bars still run edge to edge under the number. */
+     over are spread one at a time across the gaps, so the bars still run edge to edge under the number.
+     Each bar is placed on its own (absolute, a whole number of screen pixels from the chart's left edge) rather
+     than one after another, so rounding can't add up along the row, and nothing is nudged with a transform: the
+     browser snaps a bar to whole pixels before a transform moves it, so a fractional nudge blurs every edge. */
   function snapBars(box) {
-    var bars = box.querySelectorAll('.bar'), n = bars.length, r = box.getBoundingClientRect();
-    if (!n || !r.width) return;
-    var dpr = window.devicePixelRatio || 1, L = Math.ceil(r.left * dpr - 0.01), R = Math.floor(r.right * dpr + 0.01), W = R - L;
+    var bars = box.querySelectorAll('.bar'), n = bars.length, w = box.getBoundingClientRect().width;
+    if (!n || !w) return;
+    var dpr = window.devicePixelRatio || 1, W = Math.floor(w * dpr + 0.01);
     var gap = Math.round((n > 20 ? 2 : n > 10 ? 3 : 4) * dpr), bw = Math.max(1, Math.floor((W - gap * (n - 1)) / n));
-    var spare = Math.max(0, W - bw * n - gap * (n - 1)), shift = L / dpr - r.left;
+    var spare = Math.max(0, W - bw * n - gap * (n - 1)), x = 0;
     box.classList.add('live-snap');
     box.classList.toggle('live-thin', bw / dpr < 8);
     Array.prototype.forEach.call(bars, function (b, i) {
-      var extra = n > 1 ? Math.floor(i * spare / (n - 1)) - Math.floor((i - 1) * spare / (n - 1)) : 0;
+      if (i) x += gap + (Math.floor(i * spare / (n - 1)) - Math.floor((i - 1) * spare / (n - 1)));
+      b.style.left = (x / dpr) + 'px';
       b.style.width = (bw / dpr) + 'px';
-      b.style.marginLeft = i ? ((gap + extra) / dpr) + 'px' : '0px';
-      b.style.transform = shift ? 'translateX(' + shift.toFixed(3) + 'px)' : '';
+      x += bw;
     });
   }
   var snapT;
