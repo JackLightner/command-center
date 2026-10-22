@@ -983,7 +983,7 @@
     }
     var line = reqEl('#wkWhen');
     if (line && !line.classList.contains('editing')) {
-      line.innerHTML = '<span>Builds every ' + WDAY_LONG[st.schedule.day] + ' at ' + hm12(st.schedule.time) + '. Nothing is sent until you send it.</span>' +
+      line.innerHTML = '<span>Builds every ' + WDAY_LONG[st.schedule.day] + ' at ' + hm12(st.schedule.time) + '.</span>' +
         '<button class="btn ghost sm" data-wk="sched" aria-expanded="false">Change</button>';
     }
   }
