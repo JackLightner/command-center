@@ -9,7 +9,9 @@ Every change to Command Center, newest first. The app reads this file for its Ch
     - one line per change, in plain words
 
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
-the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
+the last one. A milestone is the first release of a new part of the app: a new place to go (its own page or
+section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
+to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
 ## 0.29.0 — 2026-10-22 — Collapsible menus
 More room for boards and wide pages: both side menus can be tucked away.

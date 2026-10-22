@@ -372,7 +372,9 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   line endings as they are. Commit after each finished change (run `test.bat` first) so any edit can be
   rolled back.
 - Every finished change adds a `CHANGELOG.md` entry in the same commit: a new feature bumps the middle number, a fix
-  the last. Write it for Jack in plain words (what he can now do or see), not file or function names.
+  the last. Mark a release `— milestone` when it is the first release of a new part of the app: a new place to go
+  (its own page or section) or a new kind of thing to work with (e.g. Campaigns, Notebook, Boards). Later
+  improvements to it are not milestones, however big. Write it for Jack in plain words (what he can now do or see), not file or function names.
 
 ## Commands (Windows, Python 3.13 per-user)
 - Run app: the "Command Center" shortcut (Start menu, desktop) = `pythonw launch.pyw`: if nothing answers on the port
