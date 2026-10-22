@@ -87,6 +87,7 @@
 }
 .bd-host .excalidraw { font-family: var(--ui); }
 .bd-host .excalidraw .ToolIcon__keybinding { display: none; }   /* the toolbar's shortcut numbers (the keys still work) */
+.bd-host .excalidraw .HintViewer { display: none; }              /* the how-to line under the toolbar ("To move canvas…") */
 
 /* font size: a number menu (boards.js) in place of Excalidraw's S / M / L / XL buttons */
 .bd-host .excalidraw .bd-fs-slot .buttonList { display: none; }   /* outranks Excalidraw's .excalidraw .panelColumn .buttonList */
