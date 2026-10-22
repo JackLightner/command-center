@@ -686,6 +686,12 @@ def breakdown_replace(panel, table_key):
     return jsonify(db.replace_breakdown(panel, table_key, b.get("as_of"), b.get("rows", [])))
 
 
+@app.post("/api/search-tables")
+def search_tables():
+    b = body()
+    return jsonify(db.ingest_search_tables(b.get("start"), b.get("end"), b.get("queries"), b.get("pages"), b.get("brand")))
+
+
 # ---------------------------------------------------------------------- calendar
 @app.get("/api/calendar")
 def calendar_get():

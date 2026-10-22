@@ -257,6 +257,75 @@ sp = {"feed": "sales", "rows": series("2026-10-20", 7, sales=0.1), "data_through
       "totals": {"days": 7, "sales": 0.7}}
 assert feeds.ingest_payload(sp)["days"] == 7, "decimal totals add up without float noise"
 
+# ---- Organic search tables: raw Search Console numbers in, CTR / share / change worked out here
+db.CLOCK = lambda: datetime(2026, 10, 22, 7, 5)
+db.upsert_kpis([{"metric_key": "organic_clicks", "date": (date(2026, 9, 21) + timedelta(days=i)).isoformat(), "value": 5000}
+                for i in range(30)])                                   # the site: 150,000 clicks in the window
+q = [{"label": "simple nursing", "clicks": 9320, "impressions": 48680, "ly_clicks": 20280},
+     {"label": "nanda nursing diagnosis list", "clicks": 306, "impressions": 4417, "ly_clicks": None}]
+pg = [{"label": "https://simplenursing.com/", "clicks": 12134, "impressions": 119761, "ly_clicks": 27325},
+      {"label": "https://simplenursing.com/ca/", "clicks": 2629, "impressions": 13842, "ly_clicks": 0}]
+br = {"brand": {"clicks": 18045, "impressions": 84286, "ly_clicks": 33720},
+      "nonbrand": {"clicks": 47231, "impressions": 5029309, "ly_clicks": 87839}}
+r = db.ingest_search_tables("2026-09-21", "2026-10-20", q, pg, br)
+assert r["queries"] == 2 and r["brand_share"] == 27.6
+t = {x["table_key"]: x for x in db.get_breakdown("organic")["tables"]}
+assert t["top_queries"]["as_of"] == "2026-10-20"
+assert t["top_queries"]["rows"][0] == {"label": "simple nursing", "clicks": 9320, "impressions": 48680, "ctr": "19.1%", "change": -54.0}
+assert t["top_queries"]["rows"][1]["change"] is None, "no clicks last year: no change, not -100% or +inf"
+assert [x["label"] for x in t["top_pages"]["rows"]] == ["/", "/ca/"] and t["top_pages"]["rows"][1]["change"] is None
+assert t["brand_split"]["rows"] == [{"label": "Brand", "clicks": 18045, "share": 27.6, "change": -46.5},
+                                    {"label": "Non-brand", "clicks": 47231, "share": 72.4, "change": -46.2}]
+st = db.feed_status("search")
+bad = [
+    ("2026-09-21", "2026-10-22", q, pg, br),                                            # today isn't finished
+    ("2026-10-20", "2026-09-21", q, pg, br),                                            # backwards
+    ("2026-01-01", "2026-10-20", q, pg, br),                                            # window too long
+    ("2026-09-21", "2026-10-20", [], pg, br),
+    ("2026-09-21", "2026-10-20", list(reversed(q)), pg, br),                            # not in order
+    ("2026-09-21", "2026-10-20", [dict(q[0], clicks=60000)], pg, br),                   # more clicks than impressions
+    ("2026-09-21", "2026-10-20", q + [dict(q[1])], pg, br),                             # repeated label
+    ("2026-09-21", "2026-10-20", q, pg, {"brand": br["brand"]}),                        # no non-brand
+    ("2026-09-21", "2026-10-20", q, pg, {"brand": dict(br["brand"], clicks=120000, impressions=900000),
+                                         "nonbrand": br["nonbrand"]}),                  # more than the whole site
+    ("2026-09-21", "2026-10-20", q, pg, {"brand": {"clicks": 5, "impressions": 9, "ly_clicks": 1},
+                                         "nonbrand": {"clicks": 5, "impressions": 9, "ly_clicks": 1}}),  # top query > all
+]
+for args in bad:
+    assert raises(db.ingest_search_tables, *args), args[:2]
+assert db.get_breakdown("organic")["tables"][0]["rows"][0]["clicks"] == 9320, "a refused pull changes nothing"
+assert db.feed_status("search")["last_error"].startswith("Search tables:"), "and it shows on Today"
+
+# the morning pull's side: saved Search Console replies -> filters for last year -> tables
+sd = os.path.join(tmp, "search")
+os.makedirs(sd)
+def reply(name, rows):
+    with open(os.path.join(sd, name + ".json"), "w", encoding="utf-8") as f:
+        json.dump({"_meta": {}, "data": {"rows": [{"keys": k, "clicks": c, "impressions": i, "ctr": 1, "position": 2}
+                                                  for k, c, i in rows]}}, f)
+reply("search_queries", [(["simple nursing"], 9320, 48680), (["nclex (practice) q's"], 351, 9105)])
+reply("search_pages", [(["https://simplenursing.com/"], 12134, 119761), (["https://simplenursing.com/a-b/"], 10, 50)])
+rx = feeds.search_regex(sd)
+assert rx["queries"] == r"^(simple nursing|nclex \(practice\) q's)$", rx["queries"]
+assert rx["pages"] == r"^(https://simplenursing\.com/|https://simplenursing\.com/a-b/)$", "no escaped hyphens or spaces (RE2)"
+reply("search_queries_ly", [(["simple nursing"], 20280, 61755)])               # the other query had no clicks last year
+reply("search_pages_ly", [(["https://simplenursing.com/a-b/"], 5, 40), (["https://simplenursing.com/"], 27325, 170111)])
+reply("search_brand", [([], 18045, 84286)])
+reply("search_brand_ly", [([], 33720, 108759)])
+reply("search_nonbrand", [([], 47231, 5029309)])
+reply("search_nonbrand_ly", [])                                               # no matching searches last year at all
+r = feeds.ingest_search_tables(sd, "2026-09-21", "2026-10-20")
+t = {x["table_key"]: x for x in db.get_breakdown("organic")["tables"]}
+assert [x["change"] for x in t["top_queries"]["rows"]] == [-54.0, None]
+assert [x["change"] for x in t["top_pages"]["rows"]] == [-55.6, 100.0], "last year's pages matched by address, any order"
+assert t["brand_split"]["rows"][1]["change"] is None
+os.remove(os.path.join(sd, "search_brand_ly.json"))
+assert raises(feeds.ingest_search_tables, sd, "2026-09-21", "2026-10-20"), "a missing reply is refused"
+assert "search_brand_ly.json is missing" in db.feed_status("search")["last_error"]
+assert callable(mcp_server.ingest_search_tables)
+assert cl.post("/api/search-tables", json={"start": "2026-09-21", "end": "2026-10-20", "queries": [], "pages": pg,
+                                            "brand": br}).status_code == 400
+
 # export carries the feed table
 assert db.export_all()["data_feeds"][0]["feed"] == "trials"
 print("feeds test passed")

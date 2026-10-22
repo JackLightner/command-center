@@ -11,9 +11,16 @@ can write the same <feed>.json (or call db.ingest_feed directly) and nothing els
     python app/feeds.py sync            pull the folder and ingest what's new
     python app/feeds.py ingest FILE     ingest one payload file (backfill, testing)
     python app/feeds.py ingest-dir DIR  ingest what's new in another folder (the morning pull on this PC)
+    python app/feeds.py search-regex DIR                print the filters for last year's numbers (see below)
+    python app/feeds.py search-tables DIR START END     store the Organic search tables from the files in DIR
+
+The Organic search tables come from Search Console replies the morning pull saves unchanged in DIR (SEARCH_FILES):
+this year's top queries and pages, the same queries and pages last year (filtered with search-regex's output), and
+brand / non-brand totals for both years. search-tables matches them up and db.ingest_search_tables does the rest.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -136,6 +143,49 @@ def start_poller(interval=POLL_SECONDS):
     return t
 
 
+SEARCH_FILES = ("search_queries", "search_queries_ly", "search_pages", "search_pages_ly",
+                "search_brand", "search_brand_ly", "search_nonbrand", "search_nonbrand_ly")
+
+
+def _gsc_rows(folder, name):
+    """The rows of one saved Search Console reply: [{label, clicks, impressions}] (label = keys[0], if any)."""
+    obj = _read(os.path.join(folder, name + ".json"))
+    if obj is None:
+        raise db.DashboardError(f"{name}.json is missing")
+    rows = obj.get("data", obj).get("rows") if isinstance(obj, dict) else obj
+    if not isinstance(rows, list):
+        raise db.DashboardError(f"{name}.json has no rows")
+    return [{"label": (r.get("keys") or [None])[0], "clicks": r.get("clicks"), "impressions": r.get("impressions")}
+            for r in rows]
+
+
+def search_regex(folder):
+    """Search Console filters (exact match on this year's top queries / pages) for last year's numbers."""
+    out = {}
+    for kind in ("queries", "pages"):
+        labels = [r["label"] for r in _gsc_rows(folder, "search_" + kind) if r["label"]]
+        # escape only regex metacharacters: Search Console's RE2 refuses Python's escaped spaces and hyphens
+        out[kind] = "^(" + "|".join(re.sub(r"([\\.+*?()|\[\]{}^$])", r"\\\1", x) for x in labels) + ")$"
+    return out
+
+
+def ingest_search_tables(folder, start, end):
+    try:
+        def matched(kind):
+            ly = {r["label"]: r["clicks"] for r in _gsc_rows(folder, f"search_{kind}_ly")}
+            return [dict(r, ly_clicks=ly.get(r["label"])) for r in _gsc_rows(folder, "search_" + kind)]
+
+        def total(name):
+            rows = _gsc_rows(folder, name)
+            return rows[0] if rows else {"clicks": 0, "impressions": 0}      # no matching searches at all
+        brand = {k: dict(total("search_" + k), ly_clicks=total(f"search_{k}_ly")["clicks"]) for k in ("brand", "nonbrand")}
+        queries, pages = matched("queries"), matched("pages")
+    except (OSError, ValueError, AttributeError, db.DashboardError) as e:
+        db.record_feed_error("search", f"Search tables: {e}", "gsc")
+        raise db.DashboardError(f"Search tables: {e}")
+    return db.ingest_search_tables(start, end, queries, pages, brand)
+
+
 if __name__ == "__main__":
     db.init_db()
     if len(sys.argv) == 2 and sys.argv[1] == "sync":
@@ -144,5 +194,12 @@ if __name__ == "__main__":
         print(json.dumps(ingest_dir(sys.argv[2]), indent=2))
     elif len(sys.argv) == 3 and sys.argv[1] == "ingest":
         print(json.dumps(ingest_payload(_read(sys.argv[2])), indent=2))
+    elif len(sys.argv) == 3 and sys.argv[1] == "search-regex":
+        print(json.dumps(search_regex(sys.argv[2]), indent=2))
+    elif len(sys.argv) == 5 and sys.argv[1] == "search-tables":
+        try:
+            print(json.dumps(ingest_search_tables(*sys.argv[2:5])))
+        except db.DashboardError as e:
+            sys.exit(f"FAILED: {e}")
     else:
         sys.exit(__doc__)

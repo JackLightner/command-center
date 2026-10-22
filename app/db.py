@@ -2586,23 +2586,133 @@ def replace_breakdown(panel, table_key, as_of, rows):
     if not as_of:
         raise DashboardError("as_of is required")
     with tx() as c:
-        if not c.execute("SELECT 1 FROM breakdown_tables WHERE panel=? AND table_key=?",
-                         (panel, table_key)).fetchone():
-            raise DashboardError(f"define_breakdown for {panel}/{table_key} first")
-        prepared = []
-        for pos, r in enumerate(rows):
-            if not isinstance(r, dict) or not r.get("label"):
-                raise DashboardError(f"each row needs a 'label': {r!r}")
-            prepared.append((panel, table_key, as_of, pos, str(r["label"]),
-                             json.dumps({k: v for k, v in r.items() if k != "label"})))
-        c.execute("DELETE FROM breakdown_rows WHERE panel=? AND table_key=? AND as_of=?",
-                  (panel, table_key, as_of))
-        c.executemany("""INSERT INTO breakdown_rows (panel,table_key,as_of,position,label,vals)
-                         VALUES (?,?,?,?,?,?)""", prepared)
-        c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)",
-                  ("claude_sync", f"breakdown {panel}/{table_key} {as_of}", len(prepared)))
-        _log(c, "breakdown_sync", None, None, f"{panel}/{table_key}", rows=len(prepared), as_of=as_of)
-    return {"panel": panel, "table_key": table_key, "as_of": as_of, "rows": len(prepared)}
+        n = _replace_breakdown(c, panel, table_key, as_of, rows)
+    return {"panel": panel, "table_key": table_key, "as_of": as_of, "rows": n}
+
+
+def _replace_breakdown(c, panel, table_key, as_of, rows):
+    if not c.execute("SELECT 1 FROM breakdown_tables WHERE panel=? AND table_key=?",
+                     (panel, table_key)).fetchone():
+        raise DashboardError(f"define_breakdown for {panel}/{table_key} first")
+    prepared = []
+    for pos, r in enumerate(rows):
+        if not isinstance(r, dict) or not r.get("label"):
+            raise DashboardError(f"each row needs a 'label': {r!r}")
+        prepared.append((panel, table_key, as_of, pos, str(r["label"]),
+                         json.dumps({k: v for k, v in r.items() if k != "label"})))
+    c.execute("DELETE FROM breakdown_rows WHERE panel=? AND table_key=? AND as_of=?",
+              (panel, table_key, as_of))
+    c.executemany("""INSERT INTO breakdown_rows (panel,table_key,as_of,position,label,vals)
+                     VALUES (?,?,?,?,?,?)""", prepared)
+    c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)",
+              ("claude_sync", f"breakdown {panel}/{table_key} {as_of}", len(prepared)))
+    _log(c, "breakdown_sync", None, None, f"{panel}/{table_key}", rows=len(prepared), as_of=as_of)
+    return len(prepared)
+
+
+# The Organic search tables (top queries, top pages, brand and non-brand), written by the morning pull. The pull
+# copies Search Console's raw clicks and impressions for a window and the same days last year; everything worked
+# out from them (CTR, share, change vs last year) is done here, so the copy is the only thing the pull can get wrong
+# and the checks below catch most of that.
+BRAND_REGEX = r"simple ?nursing|simplenursing"     # which searches count as brand (Search Console RE2 syntax)
+SEARCH_TABLE_ROWS = 25
+
+
+def _search_count(v, what):
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        raise DashboardError(f"{what} '{v}' is not a number")
+    if isinstance(v, bool) or n != int(n) or n < 0:
+        raise DashboardError(f"{what} = {v} is not a whole number")
+    return int(n)
+
+
+def _search_change(now, before):
+    return None if not before else round((now / before - 1) * 100, 1)
+
+
+def _search_label(label, page):
+    """Pages show as their path (https://simplenursing.com/pricing -> /pricing)."""
+    s = str(label or "").strip()
+    if page:
+        s = re.sub(r"^https?://[^/]+", "", s) or "/"
+    return s
+
+
+def ingest_search_tables(start, end, queries, pages, brand):
+    """Replace the Organic search tables for the window start..end (a finished day).
+    queries / pages: [{label, clicks, impressions, ly_clicks}] most clicks first (ly_clicks: the same days 364
+    days earlier, None if it had none); brand: {"brand": {clicks, impressions, ly_clicks}, "nonbrand": {...}}
+    for searches matching / not matching BRAND_REGEX. Checked first; a refused pull writes nothing and shows as
+    the search feed's error on Today."""
+    try:
+        s, e = _check_date(start, "start"), _check_date(end, "end")
+        if not s or not e or s > e:
+            raise DashboardError("start and end are required, start first")
+        if e >= _today():
+            raise DashboardError(f"end {e} is not a finished day yet")
+        if (_d(e) - _d(s)).days > 92:
+            raise DashboardError("the window can be at most 93 days")
+        tables = {}
+        for key, rows, page in (("top_queries", queries, False), ("top_pages", pages, True)):
+            if not isinstance(rows, list) or not rows:
+                raise DashboardError(f"{key}: no rows")
+            if len(rows) > SEARCH_TABLE_ROWS:
+                raise DashboardError(f"{key}: at most {SEARCH_TABLE_ROWS} rows")
+            out, seen, last = [], set(), None
+            for r in rows:
+                label = _search_label(r.get("label") if isinstance(r, dict) else None, page)
+                if not label or label in seen:
+                    raise DashboardError(f"{key}: a row is missing its label or repeats one ({label!r})")
+                seen.add(label)
+                cl = _search_count(r.get("clicks"), f"{key} {label} clicks")
+                im = _search_count(r.get("impressions"), f"{key} {label} impressions")
+                ly = None if r.get("ly_clicks") is None else _search_count(r.get("ly_clicks"), f"{key} {label} last year")
+                if cl > im:
+                    raise DashboardError(f"{key} {label}: more clicks ({cl}) than impressions ({im})")
+                if last is not None and cl > last:
+                    raise DashboardError(f"{key}: rows aren't in order of clicks")
+                last = cl
+                out.append({"label": label, "clicks": cl, "impressions": im,
+                            "ctr": f"{cl / im * 100:.1f}%" if im else "—", "change": _search_change(cl, ly)})
+            tables[key] = out
+        if not isinstance(brand, dict):
+            raise DashboardError("brand: needs brand and nonbrand totals")
+        parts = {}
+        for k in ("brand", "nonbrand"):
+            b = brand.get(k)
+            if not isinstance(b, dict):
+                raise DashboardError(f"brand: no {k} totals")
+            parts[k] = (_search_count(b.get("clicks"), f"{k} clicks"), _search_count(b.get("impressions"), f"{k} impressions"),
+                        None if b.get("ly_clicks") is None else _search_count(b.get("ly_clicks"), f"{k} last year"))
+            if parts[k][0] > parts[k][1]:
+                raise DashboardError(f"{k}: more clicks than impressions")
+        total = parts["brand"][0] + parts["nonbrand"][0]
+        if not total:
+            raise DashboardError("brand and non-brand searches have no clicks at all")
+        if tables["top_queries"][0]["clicks"] > total:
+            raise DashboardError("the top query has more clicks than all searches together: the copy is wrong")
+        with tx() as c:
+            site, days = c.execute("SELECT SUM(value), COUNT(*) FROM kpi_snapshots WHERE metric_key='organic_clicks' "
+                                   "AND date BETWEEN ? AND ?", (s, e)).fetchone()
+            # Search Console leaves rare searches out of query data, so brand + non-brand sits a little under the site
+            # total; more than the site total means the numbers were mixed up
+            if site and days == (_d(e) - _d(s)).days + 1 and total > site * 1.01 + 5:
+                raise DashboardError(f"brand + non-brand clicks ({total}) are more than the site's clicks ({int(site)})")
+            tables["brand_split"] = [
+                {"label": name, "clicks": parts[k][0], "share": round(parts[k][0] / total * 100, 1),
+                 "change": _search_change(parts[k][0], parts[k][2])}
+                for name, k in (("Brand", "brand"), ("Non-brand", "nonbrand"))]
+            for key in ("top_queries", "top_pages", "brand_split"):
+                _replace_breakdown(c, "organic", key, e, tables[key])
+            _log(c, "search_tables_sync", None, None, None, start=s, end=e,
+                 queries=len(tables["top_queries"]), pages=len(tables["top_pages"]))
+    except DashboardError as err:
+        record_feed_error("search", f"Search tables: {err}", "gsc")
+        raise
+    return {"start": s, "end": e, "queries": len(tables["top_queries"]), "pages": len(tables["top_pages"]),
+            "brand_share": tables["brand_split"][0]["share"]}
 
 
 def get_breakdown(panel, as_of=None):

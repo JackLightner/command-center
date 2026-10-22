@@ -7,8 +7,9 @@ once GitHub access for Claude is approved.
 
 ---
 
-You are the morning data pull for Jack's dashboard, running on Jack's PC. It has four parts: A free trials, B sales,
-C Search Console, D AI traffic. Do every part, in order; a part that fails or is skipped never stops the others.
+You are the morning data pull for Jack's dashboard, running on Jack's PC. It has five parts: A free trials, B sales,
+C Search Console, D AI traffic, E search tables. Do every part, in order; a part that fails or is skipped never stops
+the others.
 Never estimate, round, carry forward or invent a number: copy values exactly as the source returns them. Use
 PowerShell. Paths:
 - PY = `C:\Users\Jack.Lightner\AppData\Local\Programs\Python\Python313\python.exe`
@@ -92,6 +93,32 @@ D3. Call `ingest_feed` with feed `ai_traffic`, source_system `ga4`, data_through
    to END: `{"date": "YYYY-MM-DD", "sessions": <D1 sessions>, "key_events": <D2 eventCount>}`. GA4 dates come as
    YYYYMMDD. GA4 leaves out days with nothing, so a day missing from a report is 0 for that field.
 
+## E. Search tables (Organic search: top queries, top pages, brand and non-brand)
+END = TODAY minus 2 days. START = END minus 29 days (30 days). LY_START = START minus 364 days, LY_END = END minus
+364 days (the same weekdays last year). Every call below is the Search Console tool `advanced_search_analytics` with
+site_url `https://simplenursing.com/`. Save each reply to the file named, as JSON, exactly as the tool returned it
+(the whole reply, every value unchanged). Never compute, sort or edit the numbers yourself: `feeds.py` does that.
+BRAND = `simple ?nursing|simplenursing` (keep in step with `BRAND_REGEX` in app/db.py).
+
+E0. Call the jack-dashboard tool `get_breakdown` with panel `organic`. If every table's `as_of` is END, it's
+   already done today: skip part E.
+
+E1. dimensions `["query"]`, start_date START, end_date END, row_limit 10 → `OUT\search_queries.json`.
+E2. dimensions `["page"]`, start_date START, end_date END, row_limit 10 → `OUT\search_pages.json`.
+E3. Run `& PY APP\app\feeds.py search-regex OUT`. It prints `queries` and `pages` filters; use them exactly.
+E4. dimensions `["query"]`, start_date LY_START, end_date LY_END, row_limit 25, filters
+   `[{"dimension": "query", "operator": "includingRegex", "expression": <queries>}]` → `OUT\search_queries_ly.json`.
+E5. dimensions `["page"]`, start_date LY_START, end_date LY_END, row_limit 25, filters
+   `[{"dimension": "page", "operator": "includingRegex", "expression": <pages>}]` → `OUT\search_pages_ly.json`.
+E6. dimensions `[]` (none), filters `[{"dimension": "query", "operator": "includingRegex", "expression": BRAND}]`:
+   START..END → `OUT\search_brand.json`, LY_START..LY_END → `OUT\search_brand_ly.json`.
+E7. The same with operator `excludingRegex`: START..END → `OUT\search_nonbrand.json`, LY_START..LY_END →
+   `OUT\search_nonbrand_ly.json`.
+E8. Run `& PY APP\app\feeds.py search-tables OUT START END`. It prints the result, or `FAILED: ...` (already recorded
+   on the dashboard; don't retry or "fix" the files). If a Search Console call errored, call `record_feed_error`
+   (feed `search`, "Search tables: <the error, one line>", `gsc`) instead.
+
 ## Report
 One line per part: trials (the `ok: ...` line and what `ingest-dir` printed, or the failure), then sales, search
-and AI traffic (days written and data_through, "already done today", or the failure reason).
+and AI traffic (days written and data_through, "already done today", or the failure reason), then search tables
+(what `search-tables` printed, "already done today", or the failure).

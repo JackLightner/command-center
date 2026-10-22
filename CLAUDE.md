@@ -20,7 +20,18 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   The adapters (mkTask/taskBody, mkTest/testBody, buildGlance) are the only place mockup shapes
   meet API shapes: if the mockup gains a field, add it there and to `FT`/`FS`.
   `test_web.py` fails loudly if a redesign renames a global that live.js hooks.
-- Still sample data (labeled in the UI): Channels block on Today, Reporting, Loops, the metric
+- Organic search is real (Reporting's Organic search tab and the Organic view of Today's Channels block): live.js
+  `setOrganic` marks the mockup's `REPORT.organic` metrics `live` with each period's value / change (`applyOrganic`)
+  and the real 12-week line (same weeks as `WEEKS`), and replaces `RPAN.organic` with the `organic` breakdown tables
+  once they have rows; it wraps `rVal` / `rSeries` / `cmpSeries` / `rDelta` / `rPanel` / `rFmt` / `renderKpis`.
+  The tables come from the morning pull's part E (tools/morning-pull.md): Claude saves raw Search Console replies
+  (top 10 queries / pages for the last 30 finished days, the same queries / pages and brand / non-brand totals for
+  this year and the same weekdays last year) to `data/local-pull/search_*.json`; `feeds.py search-regex` builds the
+  exact-match filters for last year and `feeds.py search-tables DIR START END` hands them to
+  `db.ingest_search_tables`, which works out CTR, share and change, checks them (order, clicks <= impressions,
+  brand + non-brand <= the site's clicks) and writes all three tables or nothing (a refusal is the `search` feed's
+  error). `BRAND_REGEX` in db.py says what a brand search is. API `POST /api/search-tables`, MCP `ingest_search_tables`.
+- Still sample data (labeled in the UI): Channels block on Today (AI Search, Lifecycle), Reporting (Klaviyo), Loops, the metric
   page splits. No UI yet to pick the Top 3 (Claude can via MCP).
 - Wrap-up and usage record (schema v6): `activity_log` is an append-only record of everything
   (task/subtask/test created, completed, reopened, deleted; comments; Top 3 changes; syncs; wrap-ups;

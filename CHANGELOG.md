@@ -11,6 +11,18 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.25.0 — 2026-10-22 — Organic search is real
+Reporting's Organic search tab shows Search Console's numbers instead of sample data.
+### Added
+- Organic search tab: real clicks, impressions and click-through rate for the chosen period, compared with last year
+  (or the previous period), and the real 12-week line.
+- Top queries, Top pages and Brand vs non-brand from Search Console: the last 30 finished days, with the change
+  against the same days last year. The morning pull refreshes them every day.
+- The Organic view of Today's Channels block uses the same real numbers.
+### Changed
+- Impressions in the millions show as "15.3M".
+- "Sample data" labels stay only on what is still sample (Klaviyo, the AI Search and Lifecycle views on Today).
+
 ## 0.24.2 — 2026-10-21 — Date button shows just the dates
 ### Changed
 - The date button on At A Glance and Channels reads only the date range again; the comparison shows in the menu and as the dotted line.

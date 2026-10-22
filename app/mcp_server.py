@@ -757,6 +757,16 @@ def replace_breakdown(panel: str, table_key: str, as_of: str, rows: list[dict]) 
 
 
 @mcp.tool()
+def ingest_search_tables(start: str, end: str, queries: list[dict], pages: list[dict], brand: dict) -> dict:
+    """Replace the Organic search tables (top queries, top pages, brand and non-brand) for start..end from raw
+    Search Console numbers: queries / pages [{"label", "clicks", "impressions", "ly_clicks"}] most clicks first
+    (ly_clicks = the same days 364 days earlier, null if none), brand {"brand": {"clicks", "impressions",
+    "ly_clicks"}, "nonbrand": {...}} (brand = searches matching db.BRAND_REGEX). CTR, share and change are worked
+    out here; a pull that doesn't check out writes nothing and shows as the search feed's error."""
+    return db.ingest_search_tables(start, end, queries, pages, brand)
+
+
+@mcp.tool()
 def add_calendar_item(title: str, start_date: str, end_date: str | None = None,
                       kind: str = "event", loop: str | None = None,
                       notes: str | None = None, campaign_id: int | None = None) -> dict:
