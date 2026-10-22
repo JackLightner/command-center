@@ -512,22 +512,16 @@
   })(window.drawBars);
   window.ctlHTML = function () {
     var w = S.win, lab = function (p) { return w[p] ? rangeShort(w[p]) : ''; };
-    return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
-      '<div class="dpop dPop" role="listbox" aria-label="Date range" hidden>' +
+    return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
+      '<div class="dpop dPop" role="listbox" aria-label="Date range and comparison" hidden>' +
       PERIODS.map(function (p) { return '<button role="option" data-p="' + p + '"><span>' + PERIOD_NAMES[p] + '</span><small>' + lab(p) + '</small></button>'; }).join('') +
-      '</div></div>' +
-      '<div class="dsel"><button class="btn cBtn" aria-haspopup="listbox" aria-expanded="false"><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
-      '<div class="dpop cpop cPop" role="listbox" aria-label="Compare to" hidden>' +
-      '<button role="option" data-c="yoy"><span>Last year</span><small>same weekdays</small></button>' +
-      '<button role="option" data-c="sem"><span>Last year, by semester week</span></button>' +
-      '<button role="option" data-c="prev"><span>Previous period</span></button></div></div>';
+      cmpHTML() + '</div></div>';
   };
 
   /* ============================================================ rendering */
   function editing() {
     var a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return true;
-    // every .cpop counts: the Compare dropdown shares the class with the task/test popup, which comes later in the page
     var open = $$('.cpop').some(function (p) { return !p.hidden; }), m = document.querySelector('.smenu');
     return open || !!(m && !m.hidden);
   }

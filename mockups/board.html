@@ -551,6 +551,9 @@ details.test summary{grid-template-columns:20px 46px minmax(0,1.5fr) 70px 108px 
 .dpop>button:hover{background:rgba(250,246,236,.06)}
 .dpop>button[aria-selected=true]{background:var(--accent-soft)}
 .dpop>button[aria-selected=true] small{color:var(--text)}
+.dpop .dsep{margin:6px 6px 0;padding:12px 6px 6px;border-top:1px solid var(--line);font-size:13px;color:var(--text-3)}
+.dBtn .cLabel{color:var(--text-3)}
+.dBtn .cLabel::before{content:'·';margin-right:8px}
 .dcustom{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 12px 8px;margin-top:6px;border-top:1px solid var(--line-2);font-size:14px;color:var(--text-2)}
 .dcustom label{display:flex;flex-direction:column;gap:5px;min-width:0}
 .dcustom input{width:100%;min-width:0}
@@ -2868,7 +2871,7 @@ Object.keys(LIVE).forEach(function(k){
     sales:[usd(L.s[0]),pctD(L.s[0],L.s[1]),pctD(L.s[0],L.s[1]),pctD(L.s[0],L.s[2])]
   }};
 });
-var CMP={yoy:['vs Last year',1],sem:['vs Last year, by semester week',2],prev:['vs Previous period',3]};
+var CMP={yoy:['vs last year',1],sem:['vs last year, by semester week',2],prev:['vs previous period',3]};
 var WEEKS=['Jul 20','Jul 27','Aug 3','Aug 10','Aug 17','Aug 24','Aug 31','Sep 7','Sep 14','Sep 21','Sep 28','Oct 5'];
 /* weekly, Monday to Sunday; the week of Oct 5 has three days in. Sales are in $k. */
 var WK_PAID=[[320,2610],[240,2570],[257,2459],[288,2220],[398,2316],[580,3050],[618,3400],[748,4568],[801,4475],[686,4066],[624,3963],[210,1777]];
@@ -2959,24 +2962,26 @@ document.addEventListener('click',function(e){
 });
 /* ----- controls (date range + comparison), injected wherever .ctl appears ----- */
 function ctlHTML(){
-  return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>'+
-  '<div class="dpop dPop" role="listbox" aria-label="Date range" hidden>'+
+  return '<div class="dsel"><button class="btn dBtn" aria-haspopup="listbox" aria-expanded="false"><svg class="ic"><use href="#i-cal"/></svg><span class="dLabel"></span><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>'+
+  '<div class="dpop dPop" role="listbox" aria-label="Date range and comparison" hidden>'+
   '<button role="option" data-p="yesterday"><span>Latest day</span><small>Oct 7</small></button>'+
   '<button role="option" data-p="7d"><span>Last 7 days</span><small>Oct 1 – 7</small></button>'+
   '<button role="option" data-p="28d"><span>Last 28 days</span><small>Sep 10 – Oct 7</small></button>'+
   '<button role="option" data-p="mtd"><span>Month to date</span><small>Oct 1 – 7</small></button>'+
-  '<button role="option" data-p="sem"><span>Semester to date</span><small>Aug 24 – Oct 7</small></button></div></div>'+
-  '<div class="dsel"><button class="btn cBtn" aria-haspopup="listbox" aria-expanded="false"><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>'+
-  '<div class="dpop cpop cPop" role="listbox" aria-label="Compare to" hidden>'+
+  '<button role="option" data-p="sem"><span>Semester to date</span><small>Aug 24 – Oct 7</small></button>'+
+  cmpHTML()+'</div></div>';
+}
+/* the comparison sits at the bottom of the date menu */
+function cmpHTML(){
+  return '<div class="dsep" role="presentation">Compare to</div>'+
   '<button role="option" data-c="yoy"><span>Last year</span><small>same weekdays</small></button>'+
-  '<button role="option" data-c="sem"><span>Last year, by semester week</span></button>'+
-  '<button role="option" data-c="prev"><span>Previous period</span></button></div></div>';
+  '<button role="option" data-c="prev"><span>Previous period</span></button>';
 }
 function syncControls(){
   $$('.dLabel').forEach(function(x){x.textContent=curLabel});
   $$('.cLabel').forEach(function(x){x.textContent=CMP[curC][0]});
   $$('.dPop>button[data-p]').forEach(function(b){b.setAttribute('aria-selected',b.dataset.p===curP&&!customOn)});
-  $$('.cPop>button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.c===curC)});
+  $$('.dPop>button[data-c]').forEach(function(b){b.setAttribute('aria-selected',b.dataset.c===curC)});
 }
 var curLabel=GLANCE['28d'].l,customOn=false;
 function parseNum(s){var n=parseFloat(s.replace(/[$,]/g,''));return /k$/.test(s)?n*1000:n}
@@ -3004,7 +3009,7 @@ document.addEventListener('click',function(e){
   if(ko){curK=ko.dataset.k;closePop();renderKpis();return}
   var p=e.target.closest('.dPop>button[data-p]');
   if(p){customOn=false;curP=p.dataset.p;curLabel=GLANCE[curP].l;closePop();renderGlance();return}
-  var c=e.target.closest('.cPop>button[data-c]');
+  var c=e.target.closest('.dPop>button[data-c]');
   if(c){curC=c.dataset.c;closePop();renderGlance();return}
   var ap=e.target.closest('.dApply');
   if(ap){

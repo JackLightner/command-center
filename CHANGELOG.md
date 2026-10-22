@@ -11,6 +11,14 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.24.1 — 2026-10-21 — Comparison moves into the date menu
+### Fixed
+- Choosing what to compare against works again: the separate "vs Last year" menu opened off the edge of the screen.
+### Changed
+- The comparison (last year or the previous period) is now picked at the bottom of the date menu, and the date button shows both, e.g. "Last 30 days · vs last year".
+### Removed
+- "Last year, by semester week": semester dates differ from school to school, so it only ever repeated "Last year".
+
 ## 0.24.0 — 2026-10-21 — At A Glance as a trend line
 ### Added
 - A switch beside the date range on At A Glance turns the bars under each card into a trend line, with the comparison period (last year or the previous period) as a dotted line behind it. It remembers your choice.
