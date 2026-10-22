@@ -11,6 +11,11 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.25.3 — 2026-10-22 — Data source on metric pages
+### Changed
+- Free trials, trial to paid and sales each show their data source (Power BI report) instead of a paragraph.
+- The Campaigns card on Today no longer shows "10 of 21 tasks"; it keeps the percentage and days left.
+
 ## 0.25.2 — 2026-10-22 — Cleaner comment drawer
 ### Changed
 - The comment drawer header shows just the task name; the "Links and comments" caption is gone.

@@ -401,7 +401,7 @@
         var right = c.ready_by && daysTo(c.ready_by) >= 0 ? plural(daysTo(c.ready_by), 'day') + ' left' : nm ? esc(nm.title) + ', ' + esc(whenText(daysTo(nm.start_date))) : (c.status === 'Planning' ? 'Planning' : '');
         return '<a class="lt" href="#campaigns/' + c.id + '"><div class="lt-n"><span>' + esc(c.name) + '</span>' + icon('chev', 'go') + '</div>' +
           '<div class="lt-p"><i style="--p:' + pct + '%"></i></div>' +
-          '<div class="lt-m"><span>' + pct + '% · ' + h.done + ' of ' + h.total + ' tasks</span><span>' + right + '</span></div></a>';
+          '<div class="lt-m"><span>' + pct + '%</span><span>' + right + '</span></div></a>';
       }).join('');
   }
 

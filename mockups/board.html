@@ -3035,7 +3035,7 @@ var PAN={
   {t:'By first-touch source',h:['Source','Sales','Share','Change'],kind:'money',rows:[['Organic search',87100,40.7,15.0],['Email (Klaviyo)',44900,21.0,7.4],['Direct',27300,12.8,5.1],['Referral',19800,9.3,10.2],['AI search',17600,8.2,88.0],['Social and other',17300,8.1,-1.5]]}
  ]
 };
-var NOTE={trials:'Nursing School free trials, as in the Free Trial Waterfall report.',paid:'Share of those trials that have paid so far, the same way the Free Trial Waterfall report counts it. Recent trials have had less time to convert, so the comparisons use last year and the previous period at the same age.',sales:'All sales: new customers, upgrades, cross-sell, renewals, and physical products.'};
+var NOTE={trials:'Source: Power BI, Free Trial Waterfall',paid:'Source: Power BI, Free Trial Waterfall',sales:'Source: Power BI, Simple Nursing Performance'};
 function shift(v,kind){var m={yoy:0,sem:1.2,prev:-7}[curC];return kind==='rate'?v+(m/6):v+m}
 function dcell(v,kind){var x=shift(v,kind),up=x>=0,tx=(Math.abs(x)>=100?Math.round(Math.abs(x)):Math.abs(x).toFixed(1))+(kind==='rate'?' pt':'%');return '<span class="dl '+(up?'up':'down')+'"><svg class="ic"><use href="'+(up?'#i-up':'#i-down')+'"/></svg>'+tx+'</span>'}
 function money(x){return x>=100000?'$'+Math.round(x/1000)+'k':'$'+(x/1000).toFixed(1)+'k'}
