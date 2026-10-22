@@ -49,6 +49,10 @@ None yet: no real KPI values, targets, baselines, or example weekly email. All m
 3. Rewards are earned and forgivable: the game reinforces real goals, never punishes a missed day.
 4. Calm by default, celebratory on demand: quiet enough to leave open all day.
 5. Local, honest, exportable: manual entry always works; no source blocks the tool.
+6. No explainers: the UI never adds reassurance or how-it-works copy ("Nothing is sent until you send it",
+   "Edits save automatically", "the schedule keeps it as it is"). Labels, values and controls only; behavior
+   that needs explaining gets fixed, or goes in the changelog or docs, not on screen. Errors and empty states
+   still say what happened and what to do.
 
 ## Accessibility & Inclusion
 
