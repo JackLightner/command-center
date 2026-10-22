@@ -204,6 +204,21 @@ assert refused(dict(result, **{"[csv]": csv.replace("2026-10-20,720", "2026-10-2
 assert refused(result, today=date(2026, 10, 20)), "data_through must be a finished day"
 assert refused(dict(result, **{"[data_through]": "2026-10-19"}))
 assert refused({k: v for k, v in result.items() if k != "[csv]"})
+# --out: the morning pull on the PC writes to its own folder; ingest_dir reads that folder
+local = os.path.join(tmp, "local-pull")
+with open(os.path.join(tmp, "result.json"), "w") as f:
+    json.dump(result, f)
+build_payload.today_eastern = lambda: date(2026, 10, 22)
+build_payload.main(["--result", os.path.join(tmp, "result.json"), "--refreshed", "2026-10-22T00:06:12Z", "--out", local])
+assert json.load(open(os.path.join(local, "trials.json")))["data_through"] == "2026-10-20"
+assert not os.path.exists(os.path.join(os.path.dirname(build_payload.__file__), "trials.json")), "nothing beside the script"
+try:
+    build_payload.main(["--error", "Power BI tools not available", "--out", local])
+except SystemExit as e:
+    assert e.code == 1
+assert "not available" in feeds.ingest_dir(local)["trials"]["error"], "the newer error file wins"
+build_payload.OUT = build_payload.HERE
+
 p["generated_at"] = "2026-10-24T11:00:00Z"
 write("trials.json", p)
 assert feeds.ingest_dir()["trials"]["days"] == 65 and stored("paid_from_trials", "2026-10-20") == 95

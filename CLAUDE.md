@@ -258,7 +258,9 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   in the cloud that pushes `trials.json` / `trials.error.json` to the `feeds` branch on GitHub (template:
   `tools/feeds-repo/`, saved query `queries/trials.dax`, checker `build_payload.py`, prompt `ROUTINE.md`);
   `app/feeds.py` (no SQL) git-pulls the clone at `data/feeds` (or `DASHBOARD_FEEDS_DIR`) on start and every 15 min
-  from api.py, checks the totals and calls `db.ingest_feed`. The newer of the two files wins. Setup and the
+  from api.py, checks the totals and calls `db.ingest_feed`. Until Claude's GitHub access is approved the fetcher is
+  instead the desktop app's scheduled task (prompt `tools/morning-pull.md`, runs at sign-in): `build_payload.py --out
+  data/local-pull` then `feeds.py ingest-dir data/local-pull`. The newer of the two files wins. Setup and the
   Redshift path: docs/trial-feed.md. API `/api/feeds` (+ `/<feed>/ingest`, `/<feed>/error`, `/sync`); MCP
   `ingest_feed`, `record_feed_error`, `get_feed_status`. Today shows a warning under the trial cards when the
   feed is stale or failed (live.js `cardNotes`, wraps `renderGlance`).

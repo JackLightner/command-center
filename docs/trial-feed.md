@@ -2,6 +2,15 @@
 
 How the Today page gets free trial starts and trial-to-paid without anyone running anything.
 
+**Running now (since 2026-10-21): on the PC.** The Claude desktop app's scheduled task "Morning trials pull"
+(daily 5:00 am, prompt in `tools/morning-pull.md`) runs as soon as the app opens after Jack signs in (the app is
+set to open at sign-in). It runs the same saved query and `build_payload.py --out data/local-pull`, then
+`python app/feeds.py ingest-dir data/local-pull`, so nothing goes through GitHub. It skips if today's pull already
+succeeded. The cloud routine below needs Claude's GitHub access, which is waiting for company approval; when it
+lands, create the routine and pause the desktop task.
+
+## The cloud routine (ready, not yet running)
+
 ```
 7:00 am  Claude routine (cloud) ── Power BI connector ──> "Free Trial Waterfall Chart" model
             │ runs queries/trials.dax, checks the copy (build_payload.py)

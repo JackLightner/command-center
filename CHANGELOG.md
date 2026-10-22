@@ -11,6 +11,11 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.21.0 — 2026-10-21 — Trials update when you sign in
+### Changed
+- The free-trial numbers now refresh on their own a few minutes after you sign in each morning (once a day), from
+  this PC, instead of waiting on a cloud job that needs company approval for GitHub.
+
 ## 0.20.5 — 2026-10-21 — No notes on the Weekly update
 ### Removed
 - The two notes on the Weekly update page ("This only makes a draft…" and "Edits save automatically…").

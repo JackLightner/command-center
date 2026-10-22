@@ -10,6 +10,7 @@ can write the same <feed>.json (or call db.ingest_feed directly) and nothing els
 
     python app/feeds.py sync            pull the folder and ingest what's new
     python app/feeds.py ingest FILE     ingest one payload file (backfill, testing)
+    python app/feeds.py ingest-dir DIR  ingest what's new in another folder (the morning pull on this PC)
 """
 import json
 import os
@@ -138,6 +139,8 @@ if __name__ == "__main__":
     db.init_db()
     if len(sys.argv) == 2 and sys.argv[1] == "sync":
         print(json.dumps(sync(), indent=2))
+    elif len(sys.argv) == 3 and sys.argv[1] == "ingest-dir":
+        print(json.dumps(ingest_dir(sys.argv[2]), indent=2))
     elif len(sys.argv) == 3 and sys.argv[1] == "ingest":
         print(json.dumps(ingest_payload(_read(sys.argv[2])), indent=2))
     else:

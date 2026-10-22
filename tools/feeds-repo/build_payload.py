@@ -6,6 +6,9 @@ incoming/trials_result.json, then runs:
     python build_payload.py --result incoming/trials_result.json --refreshed 2026-10-22T00:09:04Z
     python build_payload.py --error "Power BI dataset has not refreshed since 2026-10-20T00:09Z"
 
+--out DIR writes the files there instead of next to this script (the morning pull on Jack's PC uses
+data/local-pull, then `python app/feeds.py ingest-dir data/local-pull`).
+
 The first writes trials.json (and exits 0) only when the copy is complete and sane; otherwise it writes
 trials.error.json and exits 1. The dashboard on Jack's PC pulls this repository, checks everything again
 and stores the numbers; the newer of trials.json / trials.error.json is what it shows. Standard library only.
@@ -17,11 +20,13 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = HERE                                              # --out changes where trials.json / trials.error.json go
 MIN_DAYS = 7
 
 
 def now_utc():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # microseconds, so a failure written right after a good pull still sorts after it ("newer file wins")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def today_eastern():
@@ -33,7 +38,8 @@ def today_eastern():
 
 
 def write(name, obj):
-    path = os.path.join(HERE, name)
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, name)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(obj, f, indent=1)
         f.write("\n")
@@ -98,7 +104,10 @@ def main(argv=None):
     ap.add_argument("--result", help="the saved query result (JSON)")
     ap.add_argument("--refreshed", help="when the Power BI dataset last refreshed successfully (ISO time)")
     ap.add_argument("--error", help="record that the pull failed, with this reason")
+    ap.add_argument("--out", help="folder for trials.json / trials.error.json (default: next to this script)")
     a = ap.parse_args(argv)
+    global OUT
+    OUT = os.path.abspath(a.out) if a.out else HERE
     if a.error:
         fail(a.error)
     if not a.result:
