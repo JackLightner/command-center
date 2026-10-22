@@ -22,7 +22,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -65,7 +65,8 @@ GROUPS = ("Owned", "Earned")
 AGGS = ("sum", "avg", "last", "ratio")
 FMTS = ("int", "k", "pct", "usd", "score")
 PANELS = ("organic", "ai", "klaviyo")
-PERIODS = ("yesterday", "7d", "28d", "mtd", "sem")
+PERIODS = ("yesterday", "7d", "28d", "30d", "mtd", "sem")
+DEFAULT_PERIOD = "30d"
 COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
@@ -143,6 +144,7 @@ def init_db():
         _migrate_v9_to_v10(conn)
         _migrate_v10_to_v11(conn)
         _migrate_v11_to_v12(conn)
+        _migrate_v12_to_v13(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -295,6 +297,15 @@ def _migrate_v10_to_v11(conn):
 def _migrate_v11_to_v12(conn):
     """v12: uploaded files (images in notes). Only adds the `files` table; nothing existing is touched."""
     conn.executescript(_read_schema())
+
+
+def _migrate_v12_to_v13(conn):
+    """v13: automated data feeds. Adds `data_feeds` and kpi_defs.mature_days; trial_to_paid reads the
+    trials that have had 30 days to convert."""
+    conn.executescript(_read_schema())
+    if "mature_days" not in {r[1] for r in conn.execute("PRAGMA table_info(kpi_defs)")}:
+        conn.execute("ALTER TABLE kpi_defs ADD COLUMN mature_days INTEGER NOT NULL DEFAULT 0")
+    conn.execute("UPDATE kpi_defs SET mature_days=30 WHERE metric_key='trial_to_paid'")
 
 
 def _split_person(raw):
@@ -1784,7 +1795,9 @@ def set_setting(key, value):
 
 def upsert_kpi_def(metric_key, label, grp="Owned", loop=None, unit=None, target=None,
                    sort_order=100, agg="sum", numerator_key=None, denominator_key=None,
-                   fmt="int", panel=None, headline=False):
+                   fmt="int", panel=None, headline=False, mature_days=0):
+    """mature_days (ratios only): read the ratio that many days back, for a cohort that needs time to
+    convert (trial_to_paid = 30: the trials from 30 days earlier, which have all had 30 days to pay)."""
     _check(grp, GROUPS, "grp", nullable=False)
     _check(loop, LOOPS, "loop")
     _check(agg, AGGS, "agg", nullable=False)
@@ -1802,17 +1815,24 @@ def upsert_kpi_def(metric_key, label, grp="Owned", loop=None, unit=None, target=
                     raise DashboardError("a ratio can't be built from another ratio")
         else:
             numerator_key = denominator_key = None
+        try:
+            mature_days = int(mature_days or 0)
+        except (TypeError, ValueError):
+            raise DashboardError("mature_days must be a whole number of days")
+        if mature_days < 0 or mature_days > 365 or (mature_days and agg != "ratio"):
+            raise DashboardError("mature_days is 0-365 and only for ratio metrics")
         c.execute(
             """INSERT INTO kpi_defs (metric_key,label,grp,loop,unit,target,sort_order,agg,
-               numerator_key,denominator_key,fmt,panel,headline)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+               numerator_key,denominator_key,fmt,panel,headline,mature_days)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(metric_key) DO UPDATE SET label=excluded.label, grp=excluded.grp,
                loop=excluded.loop, unit=excluded.unit, target=excluded.target,
                sort_order=excluded.sort_order, agg=excluded.agg,
                numerator_key=excluded.numerator_key, denominator_key=excluded.denominator_key,
-               fmt=excluded.fmt, panel=excluded.panel, headline=excluded.headline""",
+               fmt=excluded.fmt, panel=excluded.panel, headline=excluded.headline,
+               mature_days=excluded.mature_days""",
             (metric_key, label, grp, loop, unit, target, sort_order, agg, numerator_key,
-             denominator_key, fmt, panel, 1 if headline else 0))
+             denominator_key, fmt, panel, 1 if headline else 0, mature_days))
         return _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
 
 
@@ -1849,24 +1869,29 @@ def upsert_kpis(rows, source="claude_sync", log=True):
             raise DashboardError(f"missing date in row: {r!r}")
         clean.append((key, d, v, source, _now()))
     with tx() as c:
-        known = {r[0]: r[1] for r in c.execute("SELECT metric_key, agg FROM kpi_defs")}
-        unknown = sorted({k for k, *_ in clean} - set(known))
-        if unknown:
-            raise DashboardError(f"unknown metric_key(s): {', '.join(unknown)}")
-        ratios = sorted({k for k, *_ in clean if known[k] == "ratio"})
-        if ratios:
-            raise DashboardError(f"{', '.join(ratios)} is computed from other metrics; write its inputs instead")
-        c.executemany(
-            """INSERT INTO kpi_snapshots (metric_key,date,value,source,updated_at)
-               VALUES (?,?,?,?,?)
-               ON CONFLICT(metric_key,date) DO UPDATE SET value=excluded.value,
-               source=excluded.source, updated_at=excluded.updated_at""", clean)
+        _write_kpis(c, clean)
         if log:
             c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)",
                       (source, "upsert_kpis", len(clean)))
             _log(c, "kpi_sync", None, None, None, source=source, rows=len(clean),
                  metrics=sorted({k for k, *_ in clean}))
     return {"written": len(clean)}
+
+
+def _write_kpis(c, clean):
+    """Upsert (metric_key, date, value, source, updated_at) rows inside the caller's transaction."""
+    known = {r[0]: r[1] for r in c.execute("SELECT metric_key, agg FROM kpi_defs")}
+    unknown = sorted({k for k, *_ in clean} - set(known))
+    if unknown:
+        raise DashboardError(f"unknown metric_key(s): {', '.join(unknown)}")
+    ratios = sorted({k for k, *_ in clean if known[k] == "ratio"})
+    if ratios:
+        raise DashboardError(f"{', '.join(ratios)} is computed from other metrics; write its inputs instead")
+    c.executemany(
+        """INSERT INTO kpi_snapshots (metric_key,date,value,source,updated_at)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(metric_key,date) DO UPDATE SET value=excluded.value,
+           source=excluded.source, updated_at=excluded.updated_at""", clean)
 
 
 def import_kpis_csv(text, source="csv"):
@@ -1912,6 +1937,172 @@ def get_kpi_series(metric_key, start, end):
         return out
 
 
+# -------------------------------------------------------------------- data feeds
+# An automated fetcher (today a Claude routine reading Power BI, later a Redshift query) sends whole days
+# for one feed. Everything is checked before anything is written, so a bad pull changes nothing, and every
+# attempt is recorded in data_feeds so Today can say how fresh the numbers are and why a pull failed.
+
+FEEDS = {
+    "trials": {
+        "label": "Free trials",
+        "fields": {"trials": "free_trial_starts", "paid_30d": "paid_from_trials"},
+        "nonzero": ("trials",),             # a day with no trials at all means the source is broken
+        "at_most": (("paid_30d", "trials"),),
+        "min_days": 7,                      # a pull covers at least this many days
+        "max_value": 20000,                 # per day; far above any real day
+        "settled_days": 7,                  # days older than this shouldn't halve between pulls
+        "stale_after_days": 3,              # the source runs ~2 days behind; 4+ days behind = stale
+    },
+}
+FEED_SYSTEMS = ("powerbi", "redshift", "manual")
+FEED_COLS = ("source_system", "data_through", "source_refreshed_at", "generated_at", "last_success_at",
+             "last_attempt_at", "last_error", "rows")
+
+
+def _feed_spec(feed):
+    if feed not in FEEDS:
+        raise DashboardError(f"unknown feed '{feed}'; known: {', '.join(FEEDS)}")
+    return FEEDS[feed]
+
+
+def _check_feed(spec, rows, data_through):
+    """Shape and sanity of one pull: whole numbers, no gaps, nothing after data_through, which must be
+    a finished day (before today)."""
+    through = _check_date(data_through, "data_through")
+    if not through:
+        raise DashboardError("data_through is required")
+    if through >= _today():
+        raise DashboardError(f"data_through {through} is not a finished day yet; send days before today only")
+    if not isinstance(rows, list) or not rows:
+        raise DashboardError("rows must be a non-empty list of days")
+    out = {}
+    for r in rows:
+        d = _check_date(r.get("date") if isinstance(r, dict) else None)
+        if not d:
+            raise DashboardError(f"row without a date: {r!r}")
+        if d in out:
+            raise DashboardError(f"{d} appears twice")
+        if d > through:
+            raise DashboardError(f"{d} is after data_through {through} (a day still filling in)")
+        vals = {}
+        for f in spec["fields"]:
+            v = r.get(f)
+            try:
+                n = float(v)
+            except (TypeError, ValueError):
+                raise DashboardError(f"{d}: {f} '{v}' is not a number")
+            if isinstance(v, bool) or n != int(n) or n < 0 or n > spec["max_value"]:
+                raise DashboardError(f"{d}: {f} = {v} is not a whole number between 0 and {spec['max_value']}")
+            vals[f] = int(n)
+        for f in spec["nonzero"]:
+            if vals[f] == 0:
+                raise DashboardError(f"{d}: {f} is 0; the source is probably broken")
+        for small, big in spec["at_most"]:
+            if vals[small] > vals[big]:
+                raise DashboardError(f"{d}: {small} ({vals[small]}) is more than {big} ({vals[big]})")
+        out[d] = vals
+    days = sorted(out)
+    if days[-1] != through:
+        raise DashboardError(f"the newest day sent is {days[-1]}, but data_through says {through}")
+    if len(days) < spec["min_days"]:
+        raise DashboardError(f"a pull needs at least {spec['min_days']} days; got {len(days)}")
+    want = (_d(through) - _d(days[0])).days + 1
+    if want != len(days):
+        have, day = set(days), _d(days[0])
+        while day.isoformat() in have:
+            day += timedelta(days=1)
+        raise DashboardError(f"{want - len(days)} day(s) missing between {days[0]} and {through}, first {day}")
+    return out
+
+
+def _check_feed_drop(c, spec, clean, through):
+    """Settled days shouldn't halve between pulls; if they do, the source changed under us."""
+    settled = (_d(through) - timedelta(days=spec["settled_days"])).isoformat()
+    for f, key in spec["fields"].items():
+        old = {r[0]: r[1] for r in c.execute(
+            "SELECT date, value FROM kpi_snapshots WHERE metric_key=? AND date BETWEEN ? AND ?",
+            (key, min(clean), settled))}
+        for d, v in old.items():
+            if v >= 20 and clean[d][f] < v * 0.5:
+                raise DashboardError(f"{d}: {f} fell from {int(v)} to {clean[d][f]} since the last pull; "
+                                     "nothing written (did the source change?)")
+
+
+def ingest_feed(feed, rows, data_through, source_system="powerbi", source_refreshed_at=None,
+                generated_at=None):
+    """Write one pull of a feed. rows: [{date, <field>: whole number, ...}] for every day up to
+    data_through (FEEDS lists each feed's fields). Re-sending the same days is safe: they're replaced.
+    A payload with the same generated_at as the last good one is skipped. A refused pull writes nothing
+    and is recorded as the feed's last error."""
+    spec = _feed_spec(feed)
+    try:
+        _check(source_system, FEED_SYSTEMS, "source_system", nullable=False)
+        clean = _check_feed(spec, rows, data_through)
+        with tx() as c:
+            prev = _one(c.execute("SELECT * FROM data_feeds WHERE feed=?", (feed,)))
+            if generated_at and prev and prev["generated_at"] == generated_at and not prev["last_error"]:
+                return {"feed": feed, "skipped": True, "reason": "already ingested",
+                        "data_through": prev["data_through"]}
+            _check_feed_drop(c, spec, clean, data_through)
+            now = _now()
+            _write_kpis(c, [(key, d, float(clean[d][f]), "claude_sync", now)
+                            for d in clean for f, key in spec["fields"].items()])
+            n = len(clean) * len(spec["fields"])
+            c.execute("""INSERT INTO data_feeds (feed, source_system, data_through, source_refreshed_at,
+                         generated_at, last_success_at, last_attempt_at, last_error, rows)
+                         VALUES (?,?,?,?,?,?,?,NULL,?)
+                         ON CONFLICT(feed) DO UPDATE SET source_system=excluded.source_system,
+                         data_through=excluded.data_through, source_refreshed_at=excluded.source_refreshed_at,
+                         generated_at=excluded.generated_at, last_success_at=excluded.last_success_at,
+                         last_attempt_at=excluded.last_attempt_at, last_error=NULL, rows=excluded.rows""",
+                      (feed, source_system, data_through, source_refreshed_at, generated_at, now, now, n))
+            c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)", ("claude_sync", f"feed:{feed}", n))
+            _log(c, "feed_sync", None, None, None, feed=feed, source_system=source_system,
+                 days=len(clean), first=min(clean), data_through=data_through)
+    except DashboardError as e:
+        record_feed_error(feed, str(e), source_system if source_system in FEED_SYSTEMS else None)
+        raise
+    return {"feed": feed, "written": n, "days": len(clean), "first": min(clean), "data_through": data_through}
+
+
+def record_feed_error(feed, message, source_system=None):
+    """A pull that couldn't happen (the source didn't refresh, a query failed): recorded so Today says so.
+    The numbers already stored are left as they are."""
+    _feed_spec(feed)
+    msg = " ".join(str(message or "").split())[:500] or "unknown error"
+    now = _now()
+    with tx() as c:
+        c.execute("""INSERT INTO data_feeds (feed, source_system, last_attempt_at, last_error) VALUES (?,?,?,?)
+                     ON CONFLICT(feed) DO UPDATE SET last_attempt_at=excluded.last_attempt_at,
+                     last_error=excluded.last_error,
+                     source_system=COALESCE(excluded.source_system, data_feeds.source_system)""",
+                  (feed, source_system, now, msg))
+        _log(c, "feed_error", None, None, None, feed=feed, error=msg)
+    return feed_status(feed)
+
+
+def feed_status(feed=None):
+    """Each feed's freshness. status: ok | error (the last attempt failed; the data is still recent) |
+    stale (data_through is more than stale_after_days before today) | never."""
+    if feed:
+        _feed_spec(feed)
+    with tx() as c:
+        have = {r["feed"]: r for r in _rows(c.execute("SELECT * FROM data_feeds"))}
+    today, out = _nowdt().date(), []
+    for k, spec in FEEDS.items():
+        if feed and k != feed:
+            continue
+        r = have.get(k, {})
+        through = r.get("data_through")
+        behind = (today - _d(through)).days if through else None
+        status = ("never" if not through else "stale" if behind > spec["stale_after_days"]
+                  else "error" if r.get("last_error") else "ok")
+        out.append({"feed": k, "label": spec["label"], "metrics": list(spec["fields"].values()),
+                    **{x: r.get(x) for x in FEED_COLS}, "days_behind": behind,
+                    "stale_after_days": spec["stale_after_days"], "status": status})
+    return out[0] if feed else out
+
+
 # ------------------------------------------------------- KPI periods / comparisons
 
 def _raw(c, key, start, end, how):
@@ -1955,6 +2146,17 @@ def _latest_data_date(c):
     return _d(r) if r else _nowdt().date() - timedelta(days=1)
 
 
+def _latest_by_metric(c):
+    return {r[0]: r[1] for r in c.execute("SELECT metric_key, MAX(date) FROM kpi_snapshots GROUP BY metric_key")}
+
+
+def _metric_end(d, latest, fallback):
+    """The newest day this metric has data (a ratio: its denominator's), so a source that runs behind
+    doesn't cut another metric's window short. No data yet: the shared end."""
+    e = latest.get(d["denominator_key"] if d["agg"] == "ratio" else d["metric_key"])
+    return _d(e) if e else fallback
+
+
 def _period_window(period, end_d, sem_start):
     if period == "yesterday":
         return end_d, end_d
@@ -1962,6 +2164,8 @@ def _period_window(period, end_d, sem_start):
         return end_d - timedelta(days=6), end_d
     if period == "28d":
         return end_d - timedelta(days=27), end_d
+    if period == "30d":
+        return end_d - timedelta(days=29), end_d
     if period == "mtd":
         return end_d.replace(day=1), end_d
     if not sem_start:
@@ -1991,11 +2195,14 @@ def _compare_window(compare, s, e, settings):
     return s - timedelta(days=shift), e - timedelta(days=shift), aligned
 
 
-def kpi_summary(period="28d", compare="yoy", end=None, panel=None, headline=None, loop=None):
+def kpi_summary(period=DEFAULT_PERIOD, compare="yoy", end=None, panel=None, headline=None, loop=None):
     """Every (filtered) metric for a period with its comparison.
-    period: yesterday|7d|28d|mtd|sem. compare: yoy|sem|prev.
-    `end` defaults to the newest day that has data. delta is a percent for counts and
-    money, and percentage points for rates and scores (delta_kind tells which)."""
+    period: yesterday|7d|28d|30d|mtd|sem. compare: yoy|sem|prev.
+    Without `end`, each metric's window ends on its own newest day (its `as_of`), so one source running
+    behind doesn't shorten another's; the top-level window ends on the newest day of any metric. A ratio
+    with mature_days reads that many days further back (its `window` says which days: for trial_to_paid,
+    the trials that have all had 30 days to pay). delta is a percent for counts and money, and
+    percentage points for rates and scores (delta_kind tells which)."""
     _check(period, PERIODS, "period", nullable=False)
     _check(compare, COMPARES, "compare", nullable=False)
     with tx() as c:
@@ -2011,13 +2218,25 @@ def kpi_summary(period="28d", compare="yoy", end=None, panel=None, headline=None
         if loop:
             q.append("AND loop=?"); args.append(_check(loop, LOOPS, "loop"))
         q.append("ORDER BY grp, sort_order, label")
-        metrics = []
+        metrics, latest = [], ({} if end else _latest_by_metric(c))
         for d in _rows(c.execute(" ".join(q), args)):
-            cur, cn = _metric_value(c, d, s.isoformat(), e.isoformat())
-            pri, pn = _metric_value(c, d, ps.isoformat(), pe.isoformat())
+            m_end = end_d if end else _metric_end(d, latest, end_d)
+            ms, me = s, e
+            if m_end != end_d:
+                try:
+                    ms, me = _period_window(period, m_end, settings.get("semester_start"))
+                except DashboardError:
+                    pass                        # semester starts after this metric's data: use the shared window
+            md = timedelta(days=d.get("mature_days") or 0)
+            ms, me = ms - md, me - md
+            mps, mpe, _a = _compare_window(compare, ms, me, settings)
+            cur, cn = _metric_value(c, d, ms.isoformat(), me.isoformat())
+            pri, pn = _metric_value(c, d, mps.isoformat(), mpe.isoformat())
             delta, kind = _delta(d, cur, pri)
             metrics.append({**d, "current": cur, "prior": pri, "delta": delta, "delta_kind": kind,
-                            "days_with_data": {"current": cn, "prior": pn}})
+                            "days_with_data": {"current": cn, "prior": pn}, "as_of": m_end.isoformat(),
+                            "window": [ms.isoformat(), me.isoformat()],
+                            "prior_window": [mps.isoformat(), mpe.isoformat()]})
     return {"period": period, "compare": compare, "as_of": end_d.isoformat(),
             "window": [s.isoformat(), e.isoformat()], "window_days": (e - s).days + 1,
             "prior_window": [ps.isoformat(), pe.isoformat()], "aligned": aligned,
@@ -2026,7 +2245,10 @@ def kpi_summary(period="28d", compare="yoy", end=None, panel=None, headline=None
 
 def kpi_trend(metric_key, grain="weekly", buckets=None, end=None, compare="yoy"):
     """Chart series: weekly (Monday-start; the newest week may be partial) or daily buckets,
-    each with the comparison value for the same days (so a partial week is compared fairly)."""
+    each with the comparison value for the same days (so a partial week is compared fairly).
+    Without `end` the series ends on the metric's own newest day. A ratio with mature_days: daily
+    points end mature_days earlier (each point is the cohort of that day); weekly points keep the
+    same weeks as every other metric, and a week whose cohort is still maturing has value None."""
     _check(grain, ("weekly", "daily"), "grain", nullable=False)
     _check(compare, COMPARES, "compare", nullable=False)
     n = int(buckets or (12 if grain == "weekly" else 28))
@@ -2035,7 +2257,10 @@ def kpi_trend(metric_key, grain="weekly", buckets=None, end=None, compare="yoy")
         if not d:
             raise DashboardError(f"unknown metric_key '{metric_key}'")
         settings = _settings(c)
-        end_d = _d(_check_date(end)) if end else _latest_data_date(c)
+        end_d = _d(_check_date(end)) if end else _metric_end(d, _latest_by_metric(c), _latest_data_date(c))
+        cutoff = end_d - timedelta(days=d.get("mature_days") or 0)   # newest day whose cohort has had time
+        if grain == "daily":
+            end_d = cutoff
         if grain == "weekly":
             last = _d(monday_of(end_d))
             wins = [(last - timedelta(days=7 * i), min(last - timedelta(days=7 * i) + timedelta(days=6), end_d))
@@ -2045,7 +2270,7 @@ def kpi_trend(metric_key, grain="weekly", buckets=None, end=None, compare="yoy")
         out = []
         for s, e in wins:
             ps, pe, _ = _compare_window(compare, s, e, settings)
-            cur, _n = _metric_value(c, d, s.isoformat(), e.isoformat())
+            cur, _n = _metric_value(c, d, s.isoformat(), e.isoformat()) if e <= cutoff else (None, 0)
             pri, _m = _metric_value(c, d, ps.isoformat(), pe.isoformat())
             out.append({"start": s.isoformat(), "end": e.isoformat(), "value": cur, "prior": pri})
     return {"metric_key": metric_key, "grain": grain, "compare": compare, "points": out}
@@ -2057,7 +2282,8 @@ def get_yoy(metric_key, end=None, days=7, offset_days=364):
         d = _one(c.execute("SELECT * FROM kpi_defs WHERE metric_key=?", (metric_key,)))
         if not d:
             raise DashboardError(f"unknown metric_key '{metric_key}'")
-        end_d = _d(_check_date(end)) if end else _latest_data_date(c)
+        end_d = _d(_check_date(end)) if end else _metric_end(d, _latest_by_metric(c), _latest_data_date(c))
+        end_d -= timedelta(days=d.get("mature_days") or 0)
         start_d = end_d - timedelta(days=days - 1)
         p_end, p_start = end_d - timedelta(days=offset_days), start_d - timedelta(days=offset_days)
         cur, cn = _metric_value(c, d, start_d.isoformat(), end_d.isoformat())
@@ -2945,7 +3171,7 @@ def usage_stats(start=None, end=None):
 
 # ------------------------------------------------------------------- loops, today
 
-def get_loop(loop, period="28d", compare="yoy", days=30):
+def get_loop(loop, period=DEFAULT_PERIOD, compare="yoy", days=30):
     """One loop's view: its metrics with comparison, open work and revenue-link gaps,
     and what recently moved it (finished tasks, closed tests)."""
     _check(loop, LOOPS, "loop", nullable=False)
@@ -2966,7 +3192,7 @@ def get_loop(loop, period="28d", compare="yoy", days=30):
             "recently_completed_tasks": done, "recently_closed_tests": closed}
 
 
-def get_today(day=None, period="28d", compare="yoy"):
+def get_today(day=None, period=DEFAULT_PERIOD, compare="yoy"):
     """One call that feeds the whole Today screen (and Claude's morning check-in)."""
     rollover()
     day = _check_date(day) or _today()
@@ -2995,6 +3221,7 @@ def get_today(day=None, period="28d", compare="yoy"):
         "open_tests": list_tests(open_only=True),
         "campaigns": [_campaign_brief(x) for x in list_campaigns() if x["status"] != "Closed"],
         "last_sync": last_sync,
+        "feeds": feed_status(),            # how fresh each automated feed is (stale / failed shows on Today)
         "wrapup": wrap,                    # prompt time, whether it's due, last night's note, tomorrow's plan
         "session": session,                # when you first opened the app today, active minutes
     }
@@ -3017,6 +3244,7 @@ def get_bootstrap():
             "people": list_people(include_archived=True),
             "groups": {"task": list_groups("task"), "test": list_groups("test")},
             "notebook": get_notebook(),     # the folder / note tree only; bodies load one note at a time
+            "feeds": feed_status(),
             "settings": get_settings()}
 
 
@@ -3677,7 +3905,7 @@ def prune_files(min_age_days=7):
 
 # ------------------------------------------------------------- export / backup
 
-EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "breakdown_tables",
+EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "data_feeds", "breakdown_tables",
                  "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
                  "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes",
                  "note_folders", "notes", "note_links", "files")

@@ -221,7 +221,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 12
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 13
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -273,7 +273,7 @@ PRAGMA user_version = 10;
 conn.close()
 db.init_db()
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
     have = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}
 assert {"note_folders", "notes", "note_links", "notes_fts", "idx_notes_folder"} <= have
 assert db.get_task(1)["title"] == "keep me"
@@ -293,10 +293,34 @@ conn.executescript("DROP TABLE files; PRAGMA user_version = 11;")
 conn.close()
 db.init_db()
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='files'").fetchone()
 assert db.get_note(keep["id"])["title"] == "Keep me" and db.list_files() == []
 db.init_db()   # second run is a no-op
 print("v11 -> latest migration passed")
+
+# ---- a version-12 database (before data feeds): KPI values are untouched, trial_to_paid reads 30 days back.
+path12 = os.path.join(tempfile.mkdtemp(), "v12.db")
+db.DB_PATH = path12
+db.init_db()
+db.upsert_kpi_def("free_trial_starts", "Free trial starts")
+db.upsert_kpi_def("paid_from_trials", "Paid")
+db.upsert_kpi_def("trial_to_paid", "Trial to paid", agg="ratio", numerator_key="paid_from_trials",
+                  denominator_key="free_trial_starts", fmt="pct")
+db.upsert_kpis([{"metric_key": "free_trial_starts", "date": "2026-10-07", "value": 200}])
+conn = sqlite3.connect(path12)
+conn.executescript("DROP TABLE data_feeds; ALTER TABLE kpi_defs DROP COLUMN mature_days; PRAGMA user_version = 12;")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert c.execute("SELECT 1 FROM sqlite_master WHERE name='data_feeds'").fetchone()
+defs = {d["metric_key"]: d for d in db.list_kpi_defs()}
+assert defs["trial_to_paid"]["mature_days"] == 30 and defs["free_trial_starts"]["mature_days"] == 0
+assert db.get_kpi_series("free_trial_starts", "2026-10-07", "2026-10-07")[0]["value"] == 200, "old values kept"
+assert db.feed_status("trials")["status"] == "never"
+assert os.listdir(os.path.join(os.path.dirname(path12), "backups")), "the database is copied before it is upgraded"
+db.init_db()   # second run is a no-op
+print("v12 -> latest migration passed")
 
 print("migration test passed")

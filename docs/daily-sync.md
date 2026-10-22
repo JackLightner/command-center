@@ -27,8 +27,8 @@ Draft. Items marked **CONFIRM** need Jack's decision before this runs unattended
 |---|---|---|---|
 | organic_clicks, organic_impressions | Search Console | site totals for the day | CONFIRM property |
 | ai_gsc_impressions | Search Console | **CONFIRM** how AI impressions are isolated | open |
-| free_trial_starts | Power BI, Eco - Healthcare workspace, "Free Trial Waterfall Chart" model | Overall table, CohortSize: Nursing School trials, non-renewal (per the mockup's data notes) | source known, **CONFIRM** measure name |
-| paid_from_trials | Same model | trials that have paid so far, counted at the same age (paid within N days of the cohort) for this year and last | source known, **CONFIRM** N |
+| free_trial_starts | Power BI "Free Trial Waterfall Chart" model | automatic: the morning routine, see docs/trial-feed.md. Don't write it here | live |
+| paid_from_trials | Same | automatic: trials that paid within 30 days (N = 30), see docs/trial-feed.md | live |
 | sales_usd | Power BI, "Simple Nursing Performance" model | the Sales measure: net sales in dollars (new, upgrades, cross-sell, renewals, physical) | source known, **CONFIRM** measure name |
 | fjp_signups, upsells, referral_signups, churn_saves | **CONFIRM** source | | open |
 | klaviyo_flow_revenue, klaviyo_campaign_revenue, klaviyo_flow_conv, klaviyo_campaign_ctr | Klaviyo | attributed revenue and rates | no connector yet |
@@ -45,6 +45,6 @@ history before it will say anything; backfill the AI series as far as the source
 ## Rules
 - GSC data lags about 2 days; sync the latest complete day and say which date was used.
 - Re-running is safe: upserts overwrite the same metric and day.
-- **Trial-to-paid is cohort-aged.** Recent trials have had less time to pay, so store
-  `paid_from_trials` as "paid within N days of the trial" for the same N in every year, otherwise
-  last year's rate (fully matured) will make this year look worse than it is. **CONFIRM N.**
+- **Trial-to-paid is cohort-aged** (decided: N = 30). `paid_from_trials` is "paid within 30 days of the
+  trial" and the rate reads the trials from 30 days back, so this year and last are compared at the same age.
+  Both come from the trials feed (docs/trial-feed.md), not this sync.

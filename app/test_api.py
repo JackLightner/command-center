@@ -144,8 +144,9 @@ assert call("delete", f"/api/attachments/{lk.json['id']}").status_code == 400
 
 # KPIs: csv in, summary / trend out, ratio metrics computed
 csv_text = ("metric_key,date,value\nfree_trial_starts,2026-10-07,200\nfree_trial_starts,2025-10-08,100\n"
-            "paid_from_trials,2026-10-07,20\npaid_from_trials,2025-10-08,15\n")
-assert call("post", "/api/import/csv", data=csv_text).json["written"] == 4
+            "paid_from_trials,2026-10-07,20\npaid_from_trials,2025-10-08,15\n"
+            "free_trial_starts,2026-09-07,200\npaid_from_trials,2026-09-07,20\n")   # trial_to_paid reads 30 days back
+assert call("post", "/api/import/csv", data=csv_text).json["written"] == 6
 assert call("post", "/api/import/csv", data="metric_key,date,value\nnope,2026-10-08,1\n").status_code == 400
 assert call("post", "/api/import/csv", data="metric_key,date,value\nupsells,2026-10-08,abc\n").status_code == 400
 assert call("post", "/api/kpis", json={"rows": [{"metric_key": "trial_to_paid", "date": "2026-10-07",
@@ -153,7 +154,8 @@ assert call("post", "/api/kpis", json={"rows": [{"metric_key": "trial_to_paid", 
 s = call("get", "/api/kpis/summary?period=yesterday&compare=yoy&headline=true").json
 m = {k["metric_key"]: k for k in s["metrics"]}
 assert m["free_trial_starts"]["delta"] == 100.0 and round(m["trial_to_paid"]["current"], 1) == 10.0
-assert m["trial_to_paid"]["delta_kind"] == "pt"
+assert m["trial_to_paid"]["delta_kind"] == "pt" and m["trial_to_paid"]["window"] == ["2026-09-07", "2026-09-07"]
+assert call("get", "/api/kpis/summary").json["period"] == "30d"
 assert call("get", "/api/kpis/summary?period=sem").status_code == 400          # needs semester_start
 assert call("put", "/api/settings/semester_start", json={"value": "2026-08-24"}).json["semester_start"]
 assert call("get", "/api/kpis/summary?period=sem&compare=prev").status_code == 200
@@ -192,6 +194,10 @@ w = call("put", "/api/weekly", json={"week_start": "2026-10-09", "summary": "s",
                                      "options": {"length": "Short"}}).json
 assert w["options"]["length"] == "Short" and call("get", "/api/weekly?week_start=2026-10-09").json["summary"] == "s"
 assert call("get", "/api/weekly/facts?week_start=2026-10-09").json["week_start"] == "2026-10-05"
+assert call("get", "/api/feeds").json[0]["feed"] == "trials"
+assert call("post", "/api/feeds/trials/ingest", json={"rows": [], "data_through": "2026-10-07"}).status_code == 400
+assert call("post", "/api/feeds/nope/error", json={"message": "x"}).status_code == 400
+assert call("post", "/api/feeds/trials/error", json={"message": "no refresh"}).json["last_error"] == "no refresh"
 e = call("get", "/api/enums").json
 assert "Won" in e["test_statuses"] and "sem" in e["periods"] and "High" in e["priorities"]
 assert "tasks" in call("get", "/api/export").json

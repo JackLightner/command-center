@@ -112,7 +112,7 @@ assert db.update_test(x["id"], status="Running")["closed_at"] is None           
 
 # ---- KPIs: sums, ratios, rates, YoY / previous / semester comparisons
 rows = []
-for i in range(28):   # 28 days ending 2026-10-07, plus the same days 364 days earlier
+for i in range(60):   # 60 days ending 2026-10-07 (trial_to_paid reads 30 days back), plus the same days 364 days earlier
     day = (db._d("2026-10-07") - db.timedelta(days=i)).isoformat()
     prev = (db._d("2026-10-07") - db.timedelta(days=i + 364)).isoformat()
     rows += [{"metric_key": "free_trial_starts", "date": day, "value": 200},
@@ -139,6 +139,11 @@ assert m["free_trial_starts"]["current"] == 200 * 28 and m["free_trial_starts"][
 assert m["free_trial_starts"]["delta_kind"] == "pct"
 assert round(m["trial_to_paid"]["current"], 1) == 10.0 and round(m["trial_to_paid"]["prior"], 1) == 15.0
 assert m["trial_to_paid"]["delta"] == -5.0 and m["trial_to_paid"]["delta_kind"] == "pt"
+assert m["trial_to_paid"]["window"] == ["2026-08-11", "2026-09-07"], "the trials that have had 30 days to pay"
+assert m["trial_to_paid"]["prior_window"] == ["2025-08-12", "2025-09-08"] and m["trial_to_paid"]["as_of"] == "2026-10-07"
+assert m["free_trial_starts"]["window"] == s["window"]
+s30 = db.kpi_summary()
+assert s30["period"] == "30d" and s30["window"] == ["2026-09-08", "2026-10-07"], "rolling 30 days is the default"
 assert m["organic_ctr"]["current"] == 5.0 and m["organic_ctr"]["delta"] == 1.0
 assert m["semrush_ai_score"]["current"] == 61 and m["semrush_ai_score"]["delta"] == 7.0
 assert m["sales_usd"]["current"] is None and m["sales_usd"]["delta"] is None       # no data, no guess
@@ -248,7 +253,8 @@ loop = db.get_loop("GL1")
 assert loop["loop"] == "GL1" and loop["open_tasks"] and "kpis" in loop
 today = db.get_today("2026-10-09")
 assert [t["top3_rank"] for t in today["top3"]] == [1, 2] and today["schedule"]
-assert today["kpis"]["period"] == "28d" and today["no_revenue_link"]
+assert today["kpis"]["period"] == "30d" and today["no_revenue_link"]
+assert [f["feed"] for f in today["feeds"]] == ["trials"]
 assert db.get_today("2026-10-09", period="7d", compare="prev")["kpis"]["compare"] == "prev"
 
 # ---- new task fields, revenue link toggle, today's finished Top 3
@@ -288,7 +294,7 @@ db.add_test("Grouped test", project="Trial to paid")
 assert [g["name"] for g in db.list_groups("test")] == ["Trial to paid"]
 assert raises(db.list_groups, "widget")
 bs = db.get_bootstrap()
-assert set(bs) == {"today", "wrapup", "tasks", "subtasks", "tests", "campaigns", "comments", "attachments", "people", "groups", "notebook", "settings"}
+assert set(bs) == {"today", "wrapup", "tasks", "subtasks", "tests", "campaigns", "comments", "attachments", "people", "groups", "notebook", "feeds", "settings"}
 assert any(t["status"] == "Completed" for t in bs["tasks"]), "bootstrap includes finished tasks"
 
 # ---- comments

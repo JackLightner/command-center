@@ -12,6 +12,7 @@ mimetypes.add_type("text/css", ".css")
 from flask import Flask, jsonify, request, send_file, send_from_directory  # noqa: E402
 
 import db  # noqa: E402
+import feeds  # noqa: E402
 
 WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))
 app = Flask(__name__, static_folder=None)
@@ -84,7 +85,7 @@ def qint(name, default=None):
 @app.get("/api/today")
 def today():
     a = request.args
-    return jsonify(db.get_today(a.get("date"), a.get("period", "28d"), a.get("compare", "yoy")))
+    return jsonify(db.get_today(a.get("date"), a.get("period", db.DEFAULT_PERIOD), a.get("compare", "yoy")))
 
 
 # --------------------------------------------------------------------- tasks
@@ -577,7 +578,8 @@ def kpi_def_put(key):
     return jsonify(db.upsert_kpi_def(
         key, b.get("label", key), b.get("group", "Owned"), b.get("loop"), b.get("unit"),
         b.get("target"), b.get("sort_order", 100), b.get("agg", "sum"), b.get("numerator_key"),
-        b.get("denominator_key"), b.get("fmt", "int"), b.get("panel"), bool(b.get("headline"))))
+        b.get("denominator_key"), b.get("fmt", "int"), b.get("panel"), bool(b.get("headline")),
+        b.get("mature_days", 0)))
 
 
 @app.delete("/api/kpis/defs/<key>")
@@ -588,7 +590,7 @@ def kpi_def_delete(key):
 @app.get("/api/kpis/summary")
 def kpi_summary():
     a = request.args
-    return jsonify(db.kpi_summary(a.get("period", "28d"), a.get("compare", "yoy"), a.get("end"),
+    return jsonify(db.kpi_summary(a.get("period", db.DEFAULT_PERIOD), a.get("compare", "yoy"), a.get("end"),
                                   a.get("panel"), qbool("headline"), a.get("loop")))
 
 
@@ -625,6 +627,30 @@ def kpi_yoy(key):
 def kpi_write():
     b = body()
     return jsonify(db.upsert_kpis(b.get("rows", []), b.get("source", "manual")))
+
+
+# ------------------------------------------------------------------ data feeds
+@app.get("/api/feeds")
+def feeds_status():
+    return jsonify(db.feed_status())
+
+
+@app.post("/api/feeds/<feed>/ingest")
+def feed_ingest(feed):
+    b = body()
+    return jsonify(db.ingest_feed(feed, b.get("rows"), b.get("data_through"), b.get("source_system", "powerbi"),
+                                  b.get("source_refreshed_at"), b.get("generated_at")))
+
+
+@app.post("/api/feeds/<feed>/error")
+def feed_error(feed):
+    b = body()
+    return jsonify(db.record_feed_error(feed, b.get("message"), b.get("source_system")))
+
+
+@app.post("/api/feeds/sync")
+def feeds_sync():
+    return jsonify(feeds.sync())
 
 
 @app.post("/api/import/csv")
@@ -711,7 +737,7 @@ def weekly_put():
 @app.get("/api/loops/<loop>")
 def loop_get(loop):
     a = request.args
-    return jsonify(db.get_loop(loop, a.get("period", "28d"), a.get("compare", "yoy")))
+    return jsonify(db.get_loop(loop, a.get("period", db.DEFAULT_PERIOD), a.get("compare", "yoy")))
 
 
 # ------------------------------------------------------------------- meta
@@ -763,4 +789,5 @@ if __name__ == "__main__":
     if os.environ.get("DASHBOARD_QUIET"):  # start-hidden.bat: keep the log to startup + errors
         import logging
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    feeds.start_poller()      # picks up the morning routine's files now and every 15 minutes
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)

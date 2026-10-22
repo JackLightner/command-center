@@ -35,3 +35,11 @@ body.live-loading #live-splash { display: flex; }
 .live-banner b { color: var(--text-2, #cfccc4); font-weight: 600; }
 .live-empty { color: var(--text-3, #a8a49c); padding: 14px 4px; font-size: 15px; }
 .live-note { color: var(--text-3, #a8a49c); font-size: 13px; margin-top: 8px; }
+
+/* At A Glance: the days each card covers, and a warning when its feed is stale or the last pull failed */
+.live-asof { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -8px 0 12px; font-size: 13px; color: var(--text-3, #a8a49c); }
+.live-asof[hidden] { display: none; }
+.live-feed { display: inline-flex; align-items: center; gap: 6px; }
+.live-feed::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.live-feed.warn { color: var(--warn, #d97757); }
+.live-feed.bad { color: var(--bad, #e98d8d); }

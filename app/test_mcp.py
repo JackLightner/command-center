@@ -35,7 +35,8 @@ async def main():
             tools = {t.name for t in (await s.list_tools()).tools}
             need = {"get_today", "add_task", "set_top3", "upsert_kpis", "get_kpi_summary",
                     "get_kpi_trend", "close_test", "replace_breakdown", "get_calendar",
-                    "add_calendar_item", "set_setting", "get_loop", "get_ai_predictiveness", "get_ai_revenue_link"}
+                    "add_calendar_item", "set_setting", "get_loop", "get_ai_predictiveness", "get_ai_revenue_link",
+                    "ingest_feed", "record_feed_error", "get_feed_status"}
             assert need <= tools, need - tools
 
             a = data(await s.call_tool("add_task", {"title": "A", "loop": "GL1",
@@ -104,13 +105,18 @@ async def main():
 
             w = await s.call_tool("upsert_kpis", {"rows": [
                 {"metric_key": "free_trial_starts", "date": "2026-10-07", "value": 200},
-                {"metric_key": "paid_from_trials", "date": "2026-10-07", "value": 20}]})
+                {"metric_key": "free_trial_starts", "date": "2026-09-07", "value": 200},
+                {"metric_key": "paid_from_trials", "date": "2026-09-07", "value": 20}]})
             assert not w.isError
             summ = data(await s.call_tool("get_kpi_summary", {"period": "yesterday"}))
             ttp = next(m for m in summ["metrics"] if m["metric_key"] == "trial_to_paid")
             assert round(ttp["current"], 1) == 10.0
             assert (await s.call_tool("upsert_kpis", {"rows": [
                 {"metric_key": "trial_to_paid", "date": "2026-10-07", "value": 1}]})).isError
+            assert data(await s.call_tool("get_feed_status", {"feed": "trials"}))["status"] == "never"
+            assert (await s.call_tool("ingest_feed", {"feed": "trials", "rows": [], "data_through": "2026-10-07"})).isError
+            fe = data(await s.call_tool("record_feed_error", {"feed": "trials", "message": "no refresh"}))
+            assert fe["last_error"] == "no refresh"
 
             camp = data(await s.call_tool("add_campaign", {"name": "BFCM", "ready_by": "2026-11-10",
                                                            "workstreams": ["Web", "Lifecycle"]}))

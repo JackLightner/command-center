@@ -27,6 +27,9 @@ mcp = FastMCP(
         "organic_ctr) are computed from their two series: write the inputs, never the ratio. "
         "Daily sync: pull yesterday's data from source MCPs, then upsert_kpis (source='claude_sync'), "
         "replace_breakdown for Reporting tables, and replace_schedule. Never invent numbers. "
+        "Free trials arrive as a feed (ingest_feed 'trials': trials and paid_30d per trial-start day, finished "
+        "days only; docs/trial-feed.md); trial_to_paid reads the trials from 30 days back. "
+        "Periods default to rolling 30 days ('30d'). "
         "Campaigns (e.g. BFCM) group tasks and milestones: tag a task with campaign_id (+ workstream), "
         "add milestones as calendar items with campaign_id; campaigns go Planning -> Open -> Closed. "
         "Notebook: Jack's notes in nested folders. Read with get_note (markdown), write with add_note / "
@@ -39,10 +42,10 @@ mcp = FastMCP(
 # ------------------------------------------------------------------- read
 
 @mcp.tool()
-def get_today(day: str | None = None, period: str = "28d", compare: str = "yoy") -> dict:
+def get_today(day: str | None = None, period: str = "30d", compare: str = "yoy") -> dict:
     """Everything for the Today screen: ranked Top 3, due tasks, tasks without a revenue link,
-    schedule, KPI summary with comparison, open tests, loop counts, last sync. Start here for
-    any 'what's going on' question. period: yesterday|7d|28d|mtd|sem. compare: yoy|sem|prev."""
+    schedule, KPI summary with comparison, open tests, loop counts, last sync, feed freshness. Start
+    here for any 'what's going on' question. period: yesterday|7d|28d|30d|mtd|sem. compare: yoy|sem|prev."""
     return db.get_today(day, period, compare)
 
 
@@ -82,13 +85,14 @@ def list_kpi_defs() -> list[dict]:
 
 
 @mcp.tool()
-def get_kpi_summary(period: str = "28d", compare: str = "yoy", end: str | None = None,
+def get_kpi_summary(period: str = "30d", compare: str = "yoy", end: str | None = None,
                     panel: str | None = None, headline: bool | None = None,
                     loop: str | None = None) -> dict:
-    """Metrics for a period with the comparison. period: yesterday|7d|28d|mtd|sem.
+    """Metrics for a period with the comparison. period: yesterday|7d|28d|30d|mtd|sem.
     compare: yoy (same weekdays last year) | sem (last year by semester week) | prev (previous
-    period). `end` defaults to the newest day with data. delta is percent for counts/money and
-    percentage points for rates/scores (see delta_kind). panel: organic|ai|klaviyo."""
+    period). Without `end` each metric ends on its own newest day (its as_of); a ratio with
+    mature_days (trial_to_paid: 30) reads that many days back (its window). delta is percent for
+    counts/money and percentage points for rates/scores (see delta_kind). panel: organic|ai|klaviyo."""
     return db.kpi_summary(period, compare, end, panel, headline, loop)
 
 
@@ -152,7 +156,7 @@ def get_schedule(day: str | None = None) -> list[dict]:
 
 
 @mcp.tool()
-def get_loop(loop: str, period: str = "28d", compare: str = "yoy") -> dict:
+def get_loop(loop: str, period: str = "30d", compare: str = "yoy") -> dict:
     """One growth loop: its metrics with comparison, open work, work with no revenue link,
     open tests, and what recently moved it."""
     return db.get_loop(loop, period, compare)
@@ -645,13 +649,15 @@ def delete_note_folder(folder_id: int) -> dict:
 def upsert_kpi_def(metric_key: str, label: str, group: str = "Owned", loop: str | None = None,
                    unit: str | None = None, target: float | None = None, agg: str = "sum",
                    numerator_key: str | None = None, denominator_key: str | None = None,
-                   fmt: str = "int", panel: str | None = None, headline: bool = False) -> dict:
+                   fmt: str = "int", panel: str | None = None, headline: bool = False,
+                   mature_days: int = 0) -> dict:
     """Define or edit a metric. group: Owned|Earned. agg: sum | avg | last (levels like a score)
     | ratio (needs numerator_key and denominator_key, shown as a percent). fmt:
-    int|k|pct|usd|score. panel: organic|ai|klaviyo. headline = shown on Today."""
+    int|k|pct|usd|score. panel: organic|ai|klaviyo. headline = shown on Today. mature_days (ratios):
+    read the ratio that many days back, for a cohort that needs time (trial_to_paid = 30)."""
     return db.upsert_kpi_def(metric_key, label, grp=group, loop=loop, unit=unit, target=target,
                              agg=agg, numerator_key=numerator_key, denominator_key=denominator_key,
-                             fmt=fmt, panel=panel, headline=headline)
+                             fmt=fmt, panel=panel, headline=headline, mature_days=mature_days)
 
 
 @mcp.tool()
@@ -660,6 +666,31 @@ def upsert_kpis(rows: list[dict], source: str = "claude_sync") -> dict:
     Idempotent (re-running overwrites the same day). Ratio metrics are computed, not written.
     Only write numbers you actually pulled."""
     return db.upsert_kpis(rows, source)
+
+
+@mcp.tool()
+def ingest_feed(feed: str, rows: list[dict], data_through: str, source_system: str = "powerbi",
+                source_refreshed_at: str | None = None, generated_at: str | None = None) -> dict:
+    """Write one pull of an automated feed. feed 'trials': rows [{"date":"YYYY-MM-DD", "trials":952,
+    "paid_30d":164}] by trial-start day (paid_30d = those trials that paid within 30 days so far), every
+    day up to data_through, which must be a finished day. Checked first (no gaps, whole numbers,
+    paid_30d <= trials, settled days not halved); a bad pull writes nothing and shows as the feed's
+    error on Today. source_system: powerbi|redshift|manual."""
+    return db.ingest_feed(feed, rows, data_through, source_system, source_refreshed_at, generated_at)
+
+
+@mcp.tool()
+def record_feed_error(feed: str, message: str, source_system: str | None = None) -> dict:
+    """Record that a feed pull could not happen (the source didn't refresh, a query failed), so
+    Today says so. Stored numbers are left alone."""
+    return db.record_feed_error(feed, message, source_system)
+
+
+@mcp.tool()
+def get_feed_status(feed: str | None = None) -> dict | list[dict]:
+    """Freshness of each automated feed: data_through, last success / attempt, last error, and
+    status ok | error | stale | never."""
+    return db.feed_status(feed)
 
 
 @mcp.tool()

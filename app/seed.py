@@ -7,7 +7,7 @@ import db
 METRICS = [
     # Today "at a glance"
     ("free_trial_starts", "Free trial starts",  "Owned",  "GL1", "trials",  10, "sum",   "int",   None, 1, None),
-    ("paid_from_trials",  "Trials that have paid so far", "Owned", "GL2", "trials", 11, "sum", "int", None, 0, None),
+    ("paid_from_trials",  "Trials that paid within 30 days", "Owned", "GL2", "trials", 11, "sum", "int", None, 0, None),
     ("trial_to_paid",     "Trial to paid",       "Owned",  "GL2", "%",       20, "ratio", "pct",   None, 1, ("paid_from_trials", "free_trial_starts")),
     ("sales_usd",         "Sales",               "Owned",  None,  "usd",     30, "sum",   "usd",   None, 1, None),
     # Reporting: organic search
@@ -35,6 +35,8 @@ METRICS = [
     ("referral_signups",  "Referral signups",    "Owned",  "GL4", "signups", 60, "sum",  "int",   None, 0, None),
     ("churn_saves",       "Churn saves",         "Owned",  "DL1", "saves",   70, "sum",  "int",   None, 0, None),
 ]
+
+MATURE_DAYS = {"trial_to_paid": 30}   # read the trials from 30 days back, which have all had 30 days to pay
 
 OBSOLETE = ["paid_signups", "bing_ai_impressions", "bing_ai_clicks"]   # paid_from_trials replaced the first; Bing only exports citations
 
@@ -77,7 +79,7 @@ def main():
     for m in sorted(METRICS, key=lambda m: m[6] == "ratio"):
         key, label, grp, loop, unit, sort, agg, fmt, panel, headline, ratio = m
         db.upsert_kpi_def(key, label, grp=grp, loop=loop, unit=unit, sort_order=sort, agg=agg,
-                          fmt=fmt, panel=panel, headline=bool(headline),
+                          fmt=fmt, panel=panel, headline=bool(headline), mature_days=MATURE_DAYS.get(key, 0),
                           numerator_key=ratio[0] if ratio else None,
                           denominator_key=ratio[1] if ratio else None)
     for n, (panel, key, title, wide, cols) in enumerate(BREAKDOWNS):

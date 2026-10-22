@@ -229,6 +229,26 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   in Ctrl K. No version chip in the sidebar: version info lives on the Changelog page. The menu is where later admin pages
   (backups, settings) go, and `#me/...` is reserved for a future user section.
 
+- Data feeds (schema v13): an automated fetcher sends whole days for one feed; today the only feed is
+  `trials` (fields `trials` -> free_trial_starts, `paid_30d` -> paid_from_trials, by trial-start day).
+  `db.ingest_feed` checks everything first (finished days only, no gaps, whole numbers, paid <= trials, a
+  settled day may not halve) and writes nothing on a bad pull; every attempt lands in `data_feeds`
+  (data_through, last success / attempt, last_error) and `feed_status()` says ok / error / stale / never
+  (stale = more than `stale_after_days` behind). `FEEDS` in db.py defines feeds. The fetcher is a Claude routine
+  in the cloud that pushes `trials.json` / `trials.error.json` to a private GitHub repo (template:
+  `tools/feeds-repo/`, saved query `queries/trials.dax`, checker `build_payload.py`, prompt `ROUTINE.md`);
+  `app/feeds.py` (no SQL) git-pulls the clone at `data/feeds` (or `DASHBOARD_FEEDS_DIR`) on start and every 15 min
+  from api.py, checks the totals and calls `db.ingest_feed`. The newer of the two files wins. Setup and the
+  Redshift path: docs/trial-feed.md. API `/api/feeds` (+ `/<feed>/ingest`, `/<feed>/error`, `/sync`); MCP
+  `ingest_feed`, `record_feed_error`, `get_feed_status`. Today shows each card's days ("Through Oct 20") and a
+  warning when the feed is stale or failed (live.js `cardNotes`, wraps `renderGlance`).
+- KPI windows (v13): the default period is rolling 30 days (`DEFAULT_PERIOD = "30d"`; `28d` still works for
+  callers). Without `end`, each metric's window ends on its own newest day (a ratio: its denominator's), returned
+  as per-metric `as_of` / `window` / `prior_window`. `kpi_defs.mature_days` (ratios only; trial_to_paid = 30)
+  shifts that ratio's window back so every trial counted has had 30 days to pay; daily trends end that much
+  earlier, weekly trends keep the shared weeks and leave maturing weeks None. live.js keeps `GLANCE['28d']` as an
+  alias of `30d` because the mockup still names it.
+
 ## Data model (schema version 2)
 - Tasks carry several `channels` (JSON list), `priority`, `owner`, `project`, `start_date`/`due_date`,
   free-text `est`, a one-line `comment`, and `top3_rank` (1-3, unique). Blank `revenue_note` = no
@@ -236,7 +256,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - Tests: Planned, Running, Won, Lost, Inconclusive (Won/Lost/Inconclusive = closed).
 - KPIs: `kpi_defs.agg` is sum | avg | last | ratio. Ratios (trial_to_paid, organic_ctr) are
   computed from two stored series and never written. Comparisons: yoy (364 days), sem (uses the
-  `semester_start` / `prior_semester_start` settings), prev. Periods: yesterday, 7d, 28d, mtd, sem.
+  `semester_start` / `prior_semester_start` settings), prev. Periods: yesterday, 7d, 28d, 30d (default), mtd, sem.
 - Reporting tables live in `breakdown_tables` / `breakdown_rows` (define, then replace per date).
 - Calendar: tests and projects appear automatically from their own dates; `calendar_items` holds
   manual one-offs. `schedule_events` is the timed meeting list for a single day.
@@ -263,7 +283,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - Run app: `start.bat` (seeds, rebuilds web/index.html, serves http://127.0.0.1:5000).
   `start-hidden.bat` runs the same server with no window (opens the browser; `stop.bat` stops it). Its
   log is `logs/server.log` (previous run: `server.old.log`), startup + errors only (`DASHBOARD_QUIET=1`).
-  Run all tests: `test.bat` (db, migration, wrapup, api, mcp, web; all use throwaway DBs).
+  Run all tests: `test.bat` (db, migration, feeds, wrapup, api, mcp, web; all use throwaway DBs).
 - To try the UI without touching real data: set `DASHBOARD_DB` to a scratch file and `PORT` to
   another port before `python app/api.py`. Never test edits against `data/dashboard.db`.
 - Python: `C:\Users\Jack.Lightner\AppData\Local\Programs\Python\Python313\python.exe`

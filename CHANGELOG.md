@@ -11,6 +11,20 @@ Every change to Command Center, newest first. The app reads this file for its Ch
 A date starting with `~` is approximate. Versions: a new feature bumps the middle number, a fix bumps
 the last one. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.18.0 — 2026-10-21 — Free trials arrive on their own
+Free trial starts and trial-to-paid now fill in every morning from Power BI, and Today shows the last 30 days.
+### Added
+- Free trial starts and trial-to-paid load automatically each morning from the Free Trial Waterfall model, with
+  history back to July 2024 so last-year comparisons work right away.
+- Under each At A Glance card: the days it covers ("Through Oct 20"; for trial-to-paid, which trials).
+- A warning on the trial cards when the morning pull failed or the numbers are more than 3 days old, with the reason
+  on hover.
+### Changed
+- Today and the Loops page default to the last 30 days (was 28); "Last 30 days" replaces "Last 28 days" in the menu.
+- Trial-to-paid counts trials that paid within 30 days, read from the trials that started 30 days earlier, so the
+  rate isn't dragged down by trials that haven't had time to convert.
+- Each card ends on its own latest day, so Sales running behind no longer cuts the trial numbers short.
+
 ## 0.17.1 — 2026-10-21 — Changelog polish
 ### Changed
 - The Changelog page drops its subtitle.

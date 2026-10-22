@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS kpi_defs (
     denominator_key TEXT,
     fmt             TEXT NOT NULL DEFAULT 'int' CHECK (fmt IN ('int','k','pct','usd','score')),
     panel           TEXT,                              -- Reporting panel: organic | ai | klaviyo
-    headline        INTEGER NOT NULL DEFAULT 0         -- 1 = shown in the Today "at a glance" block
+    headline        INTEGER NOT NULL DEFAULT 0,        -- 1 = shown in the Today "at a glance" block
+    mature_days     INTEGER NOT NULL DEFAULT 0         -- ratio of a cohort that needs time (trial_to_paid = 30): read that many days back
 );
 
 -- Long format: one row per metric per day. New metrics never need a migration.
@@ -265,6 +266,20 @@ CREATE TABLE IF NOT EXISTS day_closes (
 CREATE TABLE IF NOT EXISTS settings (
     key    TEXT PRIMARY KEY,
     value  TEXT
+);
+
+-- Automated data feeds (v13): one row per feed (e.g. 'trials'), so Today can say how fresh it is and
+-- why the last attempt failed. The numbers themselves go to kpi_snapshots.
+CREATE TABLE IF NOT EXISTS data_feeds (
+    feed                TEXT PRIMARY KEY,
+    source_system       TEXT,                  -- powerbi now, redshift later
+    data_through        TEXT,                  -- last complete day written
+    source_refreshed_at TEXT,                  -- when the source itself last refreshed, as it reports it
+    generated_at        TEXT,                  -- when the fetcher built the payload (a re-sent payload is skipped)
+    last_success_at     TEXT,
+    last_attempt_at     TEXT,
+    last_error          TEXT,                  -- NULL after a good run
+    rows                INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS sync_log (

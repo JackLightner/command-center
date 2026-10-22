@@ -25,7 +25,7 @@
     tasks: {}, tests: {}, events: {}, subs: {}, // server ids we know about -> true
     groups: { task: [], test: [] },            // last group lists the server confirmed [{id,name}]
     order: { task: {}, test: {}, sub: {} },    // last item order the server confirmed, per group / per parent task
-    delAt: {}, settings: {}, daily: {}, hasKpi: false, win: {}, offline: false, rendering: false,
+    delAt: {}, settings: {}, daily: {}, hasKpi: false, win: {}, offline: false, rendering: false, feeds: [], cardWin: {},
     campaigns: [], campComments: {}                 // read-only here; campaigns.js owns the Campaigns page
   };
   var FT = ['t', 'l', 'ch', 'pr', 'tl', 'due', 'est', 'col', 'link', 'g', 'owns', 'cid', 'ws'];   // tracked task fields (cid = campaign id, ws = workstream)
@@ -244,6 +244,7 @@
   function loadBoard(boot) {
     setPeople(boot.people);
     S.settings = boot.settings || {};
+    S.feeds = boot.feeds || [];                      // freshness of the automated feeds (the morning trials pull)
     S.campaigns = boot.campaigns || [];
     S.campComments = (boot.comments && boot.comments.campaign) || {};
     S.wrapup = boot.wrapup || null;                  // prompt time, last night's note, tomorrow's plan
@@ -327,7 +328,7 @@
     return iso2md(w[0]) + ' – ' + (w[0].slice(0, 7) === w[1].slice(0, 7) ? +w[1].slice(8) : iso2md(w[1]));
   }
   function loadKpis() {
-    var per = ['yesterday', '7d', '28d', 'mtd'], out = {}, jobs = [];
+    var per = ['yesterday', '7d', '30d', 'mtd'], out = {}, jobs = [];
     if (S.settings.semester_start) per.push('sem');
     per.forEach(function (p) {
       ['yoy', 'sem', 'prev'].forEach(function (c) {
@@ -373,10 +374,13 @@
     // 'x' = nothing to compare (shown as a dash); 'n' = still maturing (a cohort that hasn't had time to convert)
     function dPct(cur, pri) { return (cur == null || pri == null || pri === 0) ? 'x' : pctD(cur, pri); }
     function dPt(cur, pri) { return cur == null ? 'x' : pri == null ? 'n' : ptD(cur, pri); }
-    ['yesterday', '7d', '28d', 'mtd', 'sem'].forEach(function (p) {
+    ['yesterday', '7d', '30d', 'mtd', 'sem'].forEach(function (p) {
       var yo = out[p] && out[p].yoy;
       S.win[p] = yo ? yo.window : null;
       var t = metric(p, 'yoy', 'free_trial_starts'), s = metric(p, 'yoy', 'sales_usd'), r = metric(p, 'yoy', 'trial_to_paid');
+      // each card's own days: a source running behind ends earlier; trial to paid reads the trials from 30 days back
+      S.cardWin[p] = { trials: t && t.window, paid: r && r.window, sales: s && s.window,
+                       has: { trials: !!(t && t.days_with_data.current), paid: !!(r && r.days_with_data.current), sales: !!(s && s.days_with_data.current) } };
       var tS = metric(p, 'sem', 'free_trial_starts'), sS = metric(p, 'sem', 'sales_usd'), rS = metric(p, 'sem', 'trial_to_paid');
       var tP = metric(p, 'prev', 'free_trial_starts'), sP = metric(p, 'prev', 'sales_usd'), rP = metric(p, 'prev', 'trial_to_paid');
       var tc = t && t.current, sc = s && s.current, rc = r && r.current;
@@ -390,6 +394,7 @@
         }
       };
     });
+    GLANCE['28d'] = GLANCE['30d'];   // the mockup still names 28 days in a couple of places (scale base, custom range)
     S.hasKpi = any;
     setAi(k.ai);
 
@@ -403,6 +408,33 @@
       S.daily[n] = { v: val(pts, dm[n][1]), l: pts.map(function (p) { return iso2md(p.start); }) };
     });
   }
+
+  /* Under each At A Glance card: which days it covers, and a warning when its feed is stale or the last
+     pull failed (data_feeds, written by the morning routine's files). */
+  var FEED_OF = { trials: 'trials', paid: 'trials' };
+  function feedNote(n) {
+    var f = S.feeds.filter(function (x) { return x.feed === FEED_OF[n]; })[0];
+    if (!f || f.status === 'ok') return null;
+    if (f.status === 'never') return { cls: 'warn', txt: 'Waiting for the first automatic pull', tip: f.last_error || '' };
+    if (f.status === 'stale') return { cls: 'bad', txt: 'Stale: data is ' + f.days_behind + ' days old', tip: f.last_error || 'No pull has arrived recently' };
+    return { cls: 'warn', txt: 'Last pull failed; showing ' + iso2md(f.data_through), tip: f.last_error || '' };
+  }
+  function cardNotes() {
+    var cw = S.cardWin[curP];
+    $$('.sc[data-m]').forEach(function (el) {
+      var n = el.dataset.m, w = cw && cw[n], note = el.querySelector('.live-asof');
+      if (!note) { note = document.createElement('div'); note.className = 'live-asof'; el.insertBefore(note, el.querySelector('.yb')); }
+      var txt = '';
+      if (window.customOn || !w || !cw.has[n]) txt = '';
+      else if (n === 'paid') txt = 'Trials started ' + rangeShort(w);
+      else txt = 'Through ' + iso2md(w[1]);
+      var fn = feedNote(n);
+      note.innerHTML = (txt ? '<span>' + esc(txt) + '</span>' : '') +
+        (fn ? '<span class="live-feed ' + fn.cls + '" title="' + esc(fn.tip) + '">' + esc(fn.txt) + '</span>' : '');
+      note.hidden = !txt && !fn;
+    });
+  }
+  window.renderGlance = (function (orig) { return function () { var r = orig.apply(this, arguments); cardNotes(); return r; }; })(window.renderGlance);
 
   window.dailySeries = function (k) { return S.daily[k] || { v: [], l: [] }; };
   window.deltaOf = (function (orig) { return function (c) { return c === 'x' ? { up: null, txt: 'No comparison' } : orig(c); }; })(window.deltaOf);
@@ -420,7 +452,7 @@
       '<div class="dpop dPop" role="listbox" aria-label="Date range" hidden>' +
       '<button role="option" data-p="yesterday"><span>Latest day</span><small>' + lab('yesterday') + '</small></button>' +
       '<button role="option" data-p="7d"><span>Last 7 days</span><small>' + lab('7d') + '</small></button>' +
-      '<button role="option" data-p="28d"><span>Last 28 days</span><small>' + lab('28d') + '</small></button>' +
+      '<button role="option" data-p="30d"><span>Last 30 days</span><small>' + lab('30d') + '</small></button>' +
       '<button role="option" data-p="mtd"><span>Month to date</span><small>' + lab('mtd') + '</small></button>' +
       '<button role="option" data-p="sem"><span>Semester to date</span><small>' + (lab('sem') || 'not set') + '</small></button></div></div>' +
       '<div class="dsel"><button class="btn cBtn" aria-haspopup="listbox" aria-expanded="false"><span class="cLabel"></span><svg class="ic"><use href="#i-chd"/></svg></button>' +
@@ -461,7 +493,7 @@
 
   function renderKpiParts() {
     $$('.ctl').forEach(function (x) { x.innerHTML = ctlHTML(); });
-    window.curLabel = (GLANCE[curP] || GLANCE['28d']).l;
+    window.curLabel = (GLANCE[curP] || GLANCE['30d']).l;
     drawToday(); renderGlance();
     if ($('#v-metric').classList.contains('is-active')) renderMetric(curM);
   }
@@ -1064,6 +1096,7 @@
       loadBoard(res[0]); loadEvents(res[1]); S.lastBoot = JSON.stringify(res);
       return loadKpis().then(function (k) {
         buildGlance(k);
+        if (curP === '28d') curP = '30d';          // rolling 30 days is the default view
         window.TODAY = isoOf(new Date());
         renderKpiParts(); markChannels();
         renderBoards(); renderLive();
