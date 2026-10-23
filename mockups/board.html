@@ -469,8 +469,8 @@ details.test summary{grid-template-columns:20px 46px minmax(0,1.5fr) 70px 108px 
 .tv-bet{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);margin-top:22px;padding:34px 36px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.22);transition:border-color .2s}
 .tv-bet.ts-won{border-color:rgba(143,201,163,.5)}.tv-bet.ts-lost{border-color:rgba(233,141,141,.5)}.tv-bet.ts-flat{border-color:rgba(250,246,236,.26)}
 .tv-bet h2{margin:0;font-size:14px;font-weight:500;color:var(--text-3)}
-.tv-hyp{padding-right:36px;display:flex;flex-direction:column;gap:22px;min-width:0}
-p.tv-hyp-t{display:block;font:400 30px/1.32 var(--serif);color:var(--text);text-wrap:pretty}
+.tv-hyp{padding-right:36px;display:flex;flex-direction:column;gap:16px;min-width:0}
+p.tv-hyp-t{display:block;font:400 18px/1.55 var(--serif);max-width:70ch;color:var(--text);text-wrap:pretty}
 p.tv-hyp-t b{font-weight:700}
 .tv-hyp dt{font-size:13px;color:var(--text-3)}.tv-hyp dd{margin-top:2px;font-size:14px;color:var(--text)}
 .tv-worth{border-left:1px solid var(--line);padding-left:32px;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -544,7 +544,7 @@ p.tv-hyp-t b{font-weight:700}
 @keyframes tvGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes tvPing{0%{box-shadow:0 0 0 0 rgba(217,119,87,.5)}100%{box-shadow:0 0 0 12px rgba(217,119,87,0)}}
 @media (prefers-reduced-motion:reduce){.tv-trail,.tv-now i{animation:none}.tv-ann,.tv-mk i{transition:none}}
-@media (max-width:900px){.tv-bet,.tv-res{grid-template-columns:minmax(0,1fr)}.tv-bet{padding:24px 20px}.tv-hyp,.tv-res-n{padding-right:0}.tv-worth,.tv-res-d{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:22px;margin-top:24px}p.tv-hyp-t{font-size:24px}}
+@media (max-width:900px){.tv-bet,.tv-res{grid-template-columns:minmax(0,1fr)}.tv-bet{padding:24px 20px}.tv-hyp,.tv-res-n{padding-right:0}.tv-worth,.tv-res-d{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:22px;margin-top:24px}p.tv-hyp-t{font-size:17px}}
 @media (max-width:620px){.tv-lab .tv-lwk{display:none}.tv-tl{gap:18px}.tv-count.pk{padding-right:18px}.tv-count b{font-size:42px}.tv-tabs{gap:20px}}
 .live{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .tile-inner .live{position:static;width:auto;max-height:none}

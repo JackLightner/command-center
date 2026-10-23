@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.35.1 — 2026-10-22 — Smaller hypothesis text
+### Fixed
+- A test's hypothesis is set smaller, about 60% of its old size, so it no longer competes with the test's name.
+
 ## 0.35.0 — 2026-10-22 — A test page built around the hypothesis
 Each test now opens on what you're betting and what it's worth, with a calmer timeline and the details in tabs.
 ### Changed
