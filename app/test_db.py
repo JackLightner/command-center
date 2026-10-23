@@ -155,6 +155,16 @@ assert {k["metric_key"] for k in db.kpi_summary("7d", "yoy", headline=True)["met
 assert db.kpi_summary("7d", "yoy", panel="organic")["metrics"][0]["panel"] == "organic"
 mtd = db.kpi_summary("mtd", "yoy")
 assert mtd["window"] == ["2026-10-01", "2026-10-07"]
+# month to date compares the same dates (your example: Oct 1-21 vs Sep 1-21 and Oct 1-21 last year)
+assert mtd["prior_window"] == ["2025-10-01", "2025-10-07"] and not mtd["aligned"], "calendar dates, not weekdays"
+assert db.kpi_summary("mtd", "prev")["prior_window"] == ["2026-09-01", "2026-09-07"]
+assert db.kpi_summary("mtd", "prev", end="2026-10-21")["prior_window"] == ["2026-09-01", "2026-09-21"]
+assert db.kpi_summary("mtd", "yoy", end="2026-10-21")["prior_window"] == ["2025-10-01", "2025-10-21"]
+assert db.kpi_summary("mtd", "prev", end="2026-10-31")["window"] == ["2026-10-01", "2026-10-31"], "on Nov 1: all of October"
+assert db.kpi_summary("mtd", "prev", end="2026-03-31")["prior_window"] == ["2026-02-01", "2026-02-28"]
+assert db.kpi_summary("mtd", "prev", end="2027-01-15")["prior_window"] == ["2026-12-01", "2026-12-15"]
+assert db.kpi_summary("mtd", "yoy", end="2028-02-29")["prior_window"] == ["2027-02-01", "2027-02-28"]
+assert db.kpi_summary("mtd", "sem")["prior_window"] == ["2025-10-02", "2025-10-08"], "semester weeks keep their own rule"
 
 prev = {k["metric_key"]: k for k in db.kpi_summary("7d", "prev")["metrics"]}
 assert prev["free_trial_starts"]["delta"] == 0.0          # flat vs the 7 days before

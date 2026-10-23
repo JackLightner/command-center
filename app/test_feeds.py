@@ -136,6 +136,23 @@ assert db.kpi_bars("sales_usd", "7d")["bars"][-1]["start"] == "2026-10-13", "sal
 assert db.kpi_summary("90d")["window"] == ["2026-07-23", "2026-10-20"]
 assert db.kpi_summary("ytd")["window"] == ["2026-01-01", "2026-10-20"]
 assert raises(db.kpi_bars, "free_trial_starts", "bogus") and raises(db.kpi_bars, "nope")
+# month to date compares the same dates: last month's days for prev, a calendar year back for yoy
+sm = {m["metric_key"]: m for m in db.kpi_summary("mtd", "prev", headline=True)["metrics"]}
+assert sm["free_trial_starts"]["window"] == ["2026-10-01", "2026-10-20"]
+assert sm["free_trial_starts"]["prior_window"] == ["2026-09-01", "2026-09-20"]
+assert sm["sales_usd"]["window"] == ["2026-10-01", "2026-10-13"], "a source running behind keeps its own days"
+assert sm["trial_to_paid"]["window"] == ["2026-09-01", "2026-09-20"], "matured trials are still a month to date"
+assert sm["trial_to_paid"]["prior_window"] == ["2026-08-01", "2026-08-20"]
+sy = db.kpi_summary("mtd", "yoy", headline=True)
+assert not sy["aligned"] and {m["metric_key"]: m for m in sy["metrics"]}["trial_to_paid"]["prior_window"] ==     ["2025-09-01", "2025-09-20"]
+bm = db.kpi_bars("free_trial_starts", "mtd")
+assert bm["grain"] == "day" and len(bm["bars"]) == 20 and bm["window"] == sm["free_trial_starts"]["window"]
+assert bm["prior_windows"]["prev"] == ["2026-09-01", "2026-09-20"] and bm["prior_windows"]["yoy"] == ["2025-10-01", "2025-10-20"]
+assert [x["prior"]["prev"] for x in bm["bars"]] == [800.0] * 20 and all(x["prior"]["yoy"] is None for x in bm["bars"])
+assert db.kpi_bars("trial_to_paid", "mtd")["window"] == ["2026-09-01", "2026-09-20"]
+mar = db.kpi_bars("free_trial_starts", "mtd", end="2026-03-31")
+assert len(mar["bars"]) == 31 and mar["prior_windows"]["prev"] == ["2026-02-01", "2026-02-28"]
+assert mar["bars"][28]["start"] == "2026-03-29" and mar["bars"][28]["prior"]["prev"] is None, "Feb has no 29th: a gap"
 import api  # noqa: E402
 import mcp_server  # noqa: E402
 cl = api.app.test_client()

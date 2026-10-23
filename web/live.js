@@ -328,8 +328,8 @@
     if (w[0] === w[1]) return iso2md(w[1]);
     return iso2md(w[0]) + ' – ' + (w[0].slice(0, 7) === w[1].slice(0, 7) ? +w[1].slice(8) : iso2md(w[1]));
   }
-  var PERIODS = ['7d', '28d', '30d', '90d', 'ytd'];                 // the At A Glance date menu, in order
-  var PERIOD_NAMES = { '7d': 'Last 7 days', '28d': 'Last 28 days', '30d': 'Last 30 days', '90d': 'Last 90 days', ytd: 'This year' };
+  var PERIODS = ['7d', '28d', '30d', '90d', 'mtd', 'ytd'];          // the At A Glance date menu, in order
+  var PERIOD_NAMES = { '7d': 'Last 7 days', '28d': 'Last 28 days', '30d': 'Last 30 days', '90d': 'Last 90 days', mtd: 'Month to date', ytd: 'This year' };
   var CARD_KEYS = { trials: 'free_trial_starts', paid: 'trial_to_paid', sales: 'sales_usd' };
   function loadKpis() {
     var out = {}, jobs = [], bars = {};
@@ -599,6 +599,14 @@
       PERIODS.map(function (p) { return '<button role="option" data-p="' + p + '"><span>' + PERIOD_NAMES[p] + '</span><small>' + lab(p) + '</small></button>'; }).join('') +
       cmpHTML() + '</div></div>';
   };
+  // month to date compares calendar dates (Oct 1-21 last year), every other period the same weekdays
+  window.syncControls = (function (orig) {
+    return function () {
+      var r = orig.apply(this, arguments);
+      $$('.dPop>button[data-c="yoy"] small').forEach(function (x) { x.textContent = curP === 'mtd' ? 'same dates' : 'same weekdays'; });
+      return r;
+    };
+  })(window.syncControls);
 
   /* ============================================================ rendering */
   function editing() {

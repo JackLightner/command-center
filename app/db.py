@@ -2288,7 +2288,27 @@ def _shift_days(compare, settings):
     return 364, True
 
 
-def _compare_window(compare, s, e, settings):
+def _months_back(d, months):
+    """The same day `months` calendar months earlier, capped at that month's last day (Mar 31 -> Feb 28)."""
+    y, m = divmod(d.year * 12 + d.month - 1 - months, 12)
+    nxt = date(y + (m == 11), (m + 1) % 12 + 1, 1)
+    return date(y, m + 1, min(d.day, (nxt - timedelta(days=1)).day))
+
+
+# month to date compares the same dates: previous period = last month, last year = a calendar year back
+MTD_MONTHS = {"prev": 1, "yoy": 12}
+
+
+def _mtd_window(end_d, md):
+    """Month to date for a metric whose window reads `md` days back: the 1st through the end of the month
+    that day falls in, so trial-to-paid's matured trials are still a month to date (Sep 1-21, not Sep 2-22)."""
+    return _period_window("mtd", end_d - md, None)
+
+
+def _compare_window(compare, s, e, settings, period=None):
+    if period == "mtd" and compare in MTD_MONTHS:
+        n = MTD_MONTHS[compare]
+        return _months_back(s, n), _months_back(e, n), compare == "prev"
     if compare == "prev":
         n = (e - s).days + 1
         return s - timedelta(days=n), s - timedelta(days=1), True
@@ -2303,14 +2323,15 @@ def kpi_summary(period=DEFAULT_PERIOD, compare="yoy", end=None, panel=None, head
     behind doesn't shorten another's; the top-level window ends on the newest day of any metric. A ratio
     with mature_days reads that many days further back (its `window` says which days: for trial_to_paid,
     the trials that have all had 30 days to pay). delta is a percent for counts and money, and
-    percentage points for rates and scores (delta_kind tells which)."""
+    percentage points for rates and scores (delta_kind tells which). Month to date compares the same dates:
+    prev = those days of last month (capped at its end), yoy = a calendar year back (not weekday-aligned)."""
     _check(period, PERIODS, "period", nullable=False)
     _check(compare, COMPARES, "compare", nullable=False)
     with tx() as c:
         settings = _settings(c)
         end_d = _d(_check_date(end)) if end else _latest_data_date(c)
         s, e = _period_window(period, end_d, settings.get("semester_start"))
-        ps, pe, aligned = _compare_window(compare, s, e, settings)
+        ps, pe, aligned = _compare_window(compare, s, e, settings, period)
         q, args = ["SELECT * FROM kpi_defs WHERE 1=1"], []
         if panel:
             q.append("AND panel=?"); args.append(_check(panel, PANELS, "panel"))
@@ -2329,8 +2350,8 @@ def kpi_summary(period=DEFAULT_PERIOD, compare="yoy", end=None, panel=None, head
                 except DashboardError:
                     pass                        # semester starts after this metric's data: use the shared window
             md = timedelta(days=d.get("mature_days") or 0)
-            ms, me = ms - md, me - md
-            mps, mpe, _a = _compare_window(compare, ms, me, settings)
+            ms, me = _mtd_window(m_end, md) if period == "mtd" else (ms - md, me - md)
+            mps, mpe, _a = _compare_window(compare, ms, me, settings, period)
             cur, cn = _metric_value(c, d, ms.isoformat(), me.isoformat())
             pri, pn = _metric_value(c, d, mps.isoformat(), mpe.isoformat())
             delta, kind = _delta(d, cur, pri)
@@ -2394,7 +2415,7 @@ def kpi_bars(metric_key, period=DEFAULT_PERIOD, end=None):
         end_d = _d(_check_date(end)) if end else _metric_end(d, _latest_by_metric(c), _latest_data_date(c))
         s, e = _period_window(period, end_d, settings.get("semester_start"))
         md = timedelta(days=d.get("mature_days") or 0)
-        s, e = s - md, e - md
+        s, e = _mtd_window(end_d, md) if period == "mtd" else (s - md, e - md)
         days = (e - s).days + 1
         if days <= 31:
             spans, grain = [(s + timedelta(days=i), s + timedelta(days=i)) for i in range(days)], "day"
@@ -2418,14 +2439,21 @@ def kpi_bars(metric_key, period=DEFAULT_PERIOD, end=None):
                 v = v / n if n else None
             return v, n
 
+        def prior(k, a, b):
+            if period == "mtd" and k in MTD_MONTHS:      # the same date (a day bar); a day the month lacks is a gap
+                p = _months_back(a, MTD_MONTHS[k])
+                return value(p, p)[0] if p.day == a.day else None
+            return value(a - shifts[k], b - shifts[k])[0]
+
         bars = []
         for a, b in spans:
             v, n = value(a, b)
             bars.append({"start": a.isoformat(), "end": b.isoformat(), "value": v, "days_with_data": n,
-                         "prior": {k: value(a - sh, b - sh)[0] for k, sh in shifts.items()}})
+                         "prior": {k: prior(k, a, b) for k in COMPARES}})
+        windows = {k: _compare_window(k, s, e, settings, period)[:2] for k in COMPARES}
     return {"metric_key": metric_key, "period": period, "grain": grain, "per_day": per_day,
             "window": [s.isoformat(), e.isoformat()], "bars": bars,
-            "prior_windows": {k: [(s - sh).isoformat(), (e - sh).isoformat()] for k, sh in shifts.items()}}
+            "prior_windows": {k: [a.isoformat(), b.isoformat()] for k, (a, b) in windows.items()}}
 
 
 def get_yoy(metric_key, end=None, days=7, offset_days=364):

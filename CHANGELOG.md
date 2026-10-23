@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.33.0 — 2026-10-22 — Month to date in At A Glance
+### Added
+- "Month to date" in the At A Glance date menu, between Last 90 days and This year: the 1st of the month through yesterday.
+- Previous period compares the same days of last month (Oct 1–21 vs Sep 1–21; a shorter month stops at its last day).
+- Last year compares the same dates a year ago (Oct 1–21, 2025), and the menu says "same dates" while Month to date is picked.
+- Trial to paid shows the month to date of trials that have had 30 days to pay (on Oct 22: Sep 1–21).
+- The Organic search tab in Reporting gets Month to date too.
+
 ## 0.32.0 — 2026-10-22 — Boards show images in true colour
 Pictures on a board now look exactly like the original, and each board can be dark or white paper.
 ### Changed

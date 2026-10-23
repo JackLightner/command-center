@@ -90,7 +90,8 @@ def get_kpi_summary(period: str = "30d", compare: str = "yoy", end: str | None =
                     loop: str | None = None) -> dict:
     """Metrics for a period with the comparison. period: yesterday|7d|28d|30d|90d|mtd|ytd|sem.
     compare: yoy (same weekdays last year) | sem (last year by semester week) | prev (previous
-    period). Without `end` each metric ends on its own newest day (its as_of); a ratio with
+    period). mtd compares the same dates: prev = those days of last month, yoy = the calendar
+    dates a year back. Without `end` each metric ends on its own newest day (its as_of); a ratio with
     mature_days (trial_to_paid: 30) reads that many days back (its window). delta is percent for
     counts/money and percentage points for rates/scores (see delta_kind). panel: organic|ai|klaviyo."""
     return db.kpi_summary(period, compare, end, panel, headline, loop)
