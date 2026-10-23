@@ -684,7 +684,7 @@ def feeds_status():
 def feed_ingest(feed):
     b = body()
     return jsonify(db.ingest_feed(feed, b.get("rows"), b.get("data_through"), b.get("source_system", "powerbi"),
-                                  b.get("source_refreshed_at"), b.get("generated_at")))
+                                  b.get("source_refreshed_at"), b.get("generated_at"), bool(b.get("restate"))))
 
 
 @app.post("/api/feeds/<feed>/error")

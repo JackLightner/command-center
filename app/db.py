@@ -2126,11 +2126,12 @@ def _check_feed_drop(c, spec, clean, through):
 
 
 def ingest_feed(feed, rows, data_through, source_system="powerbi", source_refreshed_at=None,
-                generated_at=None):
+                generated_at=None, restate=False):
     """Write one pull of a feed. rows: [{date, <field>: whole number, ...}] for every day up to
     data_through (FEEDS lists each feed's fields). Re-sending the same days is safe: they're replaced.
     A payload with the same generated_at as the last good one is skipped. A refused pull writes nothing
-    and is recorded as the feed's last error."""
+    and is recorded as the feed's last error. restate=True is a deliberate re-pull under a new definition:
+    settled days may then fall by any amount (logged as restated)."""
     spec = _feed_spec(feed)
     try:
         _check(source_system, FEED_SYSTEMS, "source_system", nullable=False)
@@ -2140,7 +2141,8 @@ def ingest_feed(feed, rows, data_through, source_system="powerbi", source_refres
             if generated_at and prev and prev["generated_at"] == generated_at and not prev["last_error"]:
                 return {"feed": feed, "skipped": True, "reason": "already ingested",
                         "data_through": prev["data_through"]}
-            _check_feed_drop(c, spec, clean, data_through)
+            if not restate:
+                _check_feed_drop(c, spec, clean, data_through)
             now = _now()
             _write_kpis(c, [(key, d, float(clean[d][f]), "claude_sync", now)
                             for d in clean for f, key in spec["fields"].items()])
@@ -2155,7 +2157,7 @@ def ingest_feed(feed, rows, data_through, source_system="powerbi", source_refres
                       (feed, source_system, data_through, source_refreshed_at, generated_at, now, now, n))
             c.execute("INSERT INTO sync_log (source,detail,rows) VALUES (?,?,?)", ("claude_sync", f"feed:{feed}", n))
             _log(c, "feed_sync", None, None, None, feed=feed, source_system=source_system,
-                 days=len(clean), first=min(clean), data_through=data_through)
+                 days=len(clean), first=min(clean), data_through=data_through, **({"restated": True} if restate else {}))
     except DashboardError as e:
         record_feed_error(feed, str(e), source_system if source_system in FEED_SYSTEMS else None)
         raise
@@ -2225,6 +2227,12 @@ def _metric_value(c, d, start, end):
                       (d["metric_key"], start, end)).fetchone()[0]
         return (r[0] if r else None), n
     return _raw(c, d["metric_key"], start, end, agg)
+
+
+def _comparable(d, cn, pn):
+    """A total over fewer days than the window it is compared with (the data starts inside last year's
+    window) would make a fake change, so there is none."""
+    return d["agg"] != "sum" or pn >= cn
 
 
 def _delta(d, cur, prior):
@@ -2354,7 +2362,7 @@ def kpi_summary(period=DEFAULT_PERIOD, compare="yoy", end=None, panel=None, head
             mps, mpe, _a = _compare_window(compare, ms, me, settings, period)
             cur, cn = _metric_value(c, d, ms.isoformat(), me.isoformat())
             pri, pn = _metric_value(c, d, mps.isoformat(), mpe.isoformat())
-            delta, kind = _delta(d, cur, pri)
+            delta, kind = _delta(d, cur, pri if _comparable(d, cn, pn) else None)
             metrics.append({**d, "current": cur, "prior": pri, "delta": delta, "delta_kind": kind,
                             "days_with_data": {"current": cn, "prior": pn}, "as_of": m_end.isoformat(),
                             "window": [ms.isoformat(), me.isoformat()],
@@ -2468,7 +2476,7 @@ def get_yoy(metric_key, end=None, days=7, offset_days=364):
         p_end, p_start = end_d - timedelta(days=offset_days), start_d - timedelta(days=offset_days)
         cur, cn = _metric_value(c, d, start_d.isoformat(), end_d.isoformat())
         prior, pn = _metric_value(c, d, p_start.isoformat(), p_end.isoformat())
-    delta, kind = _delta(d, cur, prior)
+    delta, kind = _delta(d, cur, prior if _comparable(d, cn, pn) else None)
     return {"metric_key": metric_key, "window": [start_d.isoformat(), end_d.isoformat()],
             "current": cur, "prior": prior, "pct_change": delta if kind == "pct" else None,
             "delta": delta, "delta_kind": kind, "days_with_data": {"current": cn, "prior": pn}}

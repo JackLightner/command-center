@@ -334,7 +334,8 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   tools/morning-pull.md, queries in tools/feeds-repo/queries/) and sent straight to MCP `ingest_feed`; live.js `FEED_OF`
   maps a Today card to its feed.
   `db.ingest_feed` checks everything first (finished days only, no gaps, whole numbers, paid <= trials, a
-  settled day may not halve) and writes nothing on a bad pull; every attempt lands in `data_feeds`
+  settled day may not halve unless `restate=True`, a deliberate re-pull under a changed definition, logged `restated`)
+  and writes nothing on a bad pull; every attempt lands in `data_feeds`
   (data_through, last success / attempt, last_error) and `feed_status()` says ok / error / stale / never
   (stale = more than `stale_after_days` behind). `FEEDS` in db.py defines feeds. The fetcher is a Claude routine
   in the cloud that pushes `trials.json` / `trials.error.json` to the `feeds` branch on GitHub (template:
@@ -366,7 +367,8 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   revenue link (shown as a gap). Completing a task clears its rank.
 - Tests: Planned, Running, Won, Lost, Inconclusive (Won/Lost/Inconclusive = closed).
 - KPIs: `kpi_defs.agg` is sum | avg | last | ratio. Ratios (trial_to_paid, organic_ctr) are
-  computed from two stored series and never written. Comparisons: yoy (364 days), sem (uses the
+  computed from two stored series and never written. A sum whose comparison window has fewer days of data than the
+  current one gets no delta (`_comparable`: history starting inside last year's window). Comparisons: yoy (364 days), sem (uses the
   `semester_start` / `prior_semester_start` settings), prev. Periods: yesterday, 7d, 28d, 30d (default), mtd, sem.
 - Reporting tables live in `breakdown_tables` / `breakdown_rows` (define, then replace per date).
 - Calendar: tests and projects appear automatically from their own dates; `calendar_items` holds

@@ -77,9 +77,12 @@ C2. Call `ingest_feed` with feed `search`, source_system `gsc`, data_through END
 
 ## D. AI traffic (feed `ai_traffic`, source_system `ga4`)
 END = yesterday. Both reports use GA4 property `355859489` and date_ranges `[{"startDate": START, "endDate": END}]`.
-SOURCES = `{"filter": {"fieldName": "sessionSource", "inListFilter": {"caseSensitive": false, "values":
-["chatgpt.com", "ChatGPT", "gemini.google.com", "perplexity.ai", "copilot.com", "gemini", "perplexity", "claude.ai",
-"openai", "copilot.microsoft.com"]}}}`
+SOURCES = `{"andGroup": {"expressions": [{"filter": {"fieldName": "sessionSource", "inListFilter": {"caseSensitive":
+false, "values": ["chatgpt.com", "ChatGPT", "gemini.google.com", "perplexity.ai", "copilot.com", "gemini", "perplexity",
+"claude.ai", "openai", "copilot.microsoft.com", "grok.com"]}}}, {"notExpression": {"filter": {"fieldName":
+"sessionDefaultChannelGroup", "stringFilter": {"matchType": "BEGINS_WITH", "value": "Paid"}}}}]}}`
+(AI sources, minus paid traffic: ChatGPT ads arrive with source "ChatGPT" / medium cpc and are not AI referrals.
+GA4's own "AI Assistant" channel only exists from June 2026, so the source list keeps last year comparable.)
 
 D1. **Sessions.** Call the GA4 tool `run_report` with dimensions `["date"]`, metrics `["sessions"]`,
    dimension_filter SOURCES, limit 500.

@@ -748,7 +748,7 @@ def upsert_kpis(rows: list[dict], source: str = "claude_sync") -> dict:
 
 @mcp.tool()
 def ingest_feed(feed: str, rows: list[dict], data_through: str, source_system: str = "powerbi",
-                source_refreshed_at: str | None = None, generated_at: str | None = None) -> dict:
+                source_refreshed_at: str | None = None, generated_at: str | None = None, restate: bool = False) -> dict:
     """Write one pull of an automated feed: every day up to data_through (a finished day), at least 7.
     Feeds and row fields:
       trials     {"date", "trials", "paid_30d"} by trial-start day (paid within 30 days so far), powerbi
@@ -757,8 +757,9 @@ def ingest_feed(feed: str, rows: list[dict], data_through: str, source_system: s
       ai_traffic {"date", "sessions", "key_events"} GA4 sessions from AI assistants and their key events, ga4
     Checked first (no gaps, whole numbers except sales, clicks <= impressions, settled days not halved);
     a bad pull writes nothing and shows as the feed's error on Today. Re-sending days replaces them.
-    source_system: powerbi|redshift|gsc|ga4|manual."""
-    return db.ingest_feed(feed, rows, data_through, source_system, source_refreshed_at, generated_at)
+    source_system: powerbi|redshift|gsc|ga4|manual. restate=true only for a deliberate re-pull under a changed
+    definition (lets settled days fall); never in the daily pull."""
+    return db.ingest_feed(feed, rows, data_through, source_system, source_refreshed_at, generated_at, restate)
 
 
 @mcp.tool()

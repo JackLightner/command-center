@@ -147,6 +147,13 @@ assert s30["period"] == "30d" and s30["window"] == ["2026-09-08", "2026-10-07"],
 assert m["organic_ctr"]["current"] == 5.0 and m["organic_ctr"]["delta"] == 1.0
 assert m["semrush_ai_score"]["current"] == 61 and m["semrush_ai_score"]["delta"] == 7.0
 assert m["sales_usd"]["current"] is None and m["sales_usd"]["delta"] is None       # no data, no guess
+# a total whose data starts inside last year's window has no change (30 days vs 5 would be a fake jump)
+db.upsert_kpis([{"metric_key": "ai_referral_sessions", "date": (db._d("2026-10-07") - db.timedelta(days=i + o)).isoformat(),
+                 "value": 10} for i in range(28) for o in (0, 364) if o == 0 or i < 5])
+a = [k for k in db.kpi_summary("28d", "yoy")["metrics"] if k["metric_key"] == "ai_referral_sessions"][0]
+assert a["current"] == 280 and a["prior"] == 50 and a["delta"] is None and a["days_with_data"] == {"current": 28, "prior": 5}
+assert db.kpi_summary("7d", "yoy", panel="ai")["metrics"][0]["delta"] is None
+assert [k for k in db.kpi_summary("7d", "prev", panel="ai")["metrics"] if k["metric_key"] == "ai_referral_sessions"][0]["delta"] == 0.0
 
 y = db.kpi_summary("yesterday", "yoy")
 assert y["window"] == ["2026-10-07", "2026-10-07"]

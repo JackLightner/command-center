@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.34.1 — 2026-10-22 — AI traffic no longer counts ChatGPT ads
+### Fixed
+- AI referral sessions and their key events no longer include paid ChatGPT ad clicks (Aug 4 – Sep 19), which made AI traffic look down 57%. It is down about 6%, in line with GA4's AI Assistant channel.
+- The past year of AI traffic was re-pulled with the new rule so every comparison uses the same definition. Grok is now counted too.
+- A change is no longer shown against a period the data only partly covers. AI traffic starts Oct 13, 2025, so its change vs last year shows a dash until a full year exists.
+
 ## 0.34.0 — 2026-10-22 — AI Search on Today shows real GA4 traffic
 ### Changed
 - The AI Search view of the Channels block on Today now shows your real AI referral sessions from GA4, with the change vs last year or the previous period, for whichever dates you pick.

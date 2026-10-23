@@ -81,6 +81,11 @@ assert stored("paid_from_trials", "2026-10-20") == 130 and stored("paid_from_tri
 # a settled day halving means the source changed: refused, the old numbers stay
 assert raises(db.ingest_feed, "trials", days("2026-10-20", 30, trials=300, paid=10), "2026-10-20")
 assert stored("free_trial_starts", "2026-10-01") == 800 and db.feed_status("trials")["status"] == "error"
+# ...unless it's a deliberate restatement under a new definition
+r = db.ingest_feed("trials", days("2026-10-20", 30, trials=300, paid=10), "2026-10-20", restate=True)
+assert r["days"] == 30 and stored("free_trial_starts", "2026-10-01") == 300
+db.ingest_feed("trials", days("2026-10-20", 30), "2026-10-20", restate=True)
+assert stored("free_trial_starts", "2026-10-01") == 800
 # ...but a recent day may move a lot (it was still filling in)
 db.ingest_feed("trials", days("2026-10-20", 7, trials=300, paid=10), "2026-10-20")
 assert stored("free_trial_starts", "2026-10-20") == 300 and db.feed_status("trials")["status"] == "ok"
