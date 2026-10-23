@@ -204,4 +204,19 @@ assert len(db.get_activity("2026-10-12", "2026-10-12", limit=5)) == 5
 assert raises(db.usage_stats, "2026-10-16", "2026-10-12")
 assert len(db.list_wrapups()) == 2 and db.list_wrapups()[0]["day"] == "2026-10-16"
 assert db.export_all()["activity_log"] and db.export_all()["wrapups"]
+
+# ------------------------------------------------ focus sessions (Next action)
+ft = db.add_task(title="Focus on this")
+f1 = db.log_focus(ft["id"], 25, 1500, "done")
+assert f1["kind"] == "focus_session" and f1["entity_id"] == ft["id"] and f1["title"] == "Focus on this"
+assert f1["day"] == "2026-10-19" and f1["detail"] == {"planned_minutes": 25, "focused_seconds": 1500,
+                                                       "outcome": "done", "picked": "spin"}
+assert db.log_focus(ft["id"], 15, 0, "skipped", "chosen")["detail"]["picked"] == "chosen"
+before = len(db.get_activity(kind="focus_session"))
+for bad in ((999999, 25, 60, "done"), (ft["id"], 0, 60, "done"), (ft["id"], 241, 60, "done"),
+            (ft["id"], 25, -1, "done"), (ft["id"], 25, 86401, "done"), (ft["id"], 2.5, 60, "done"),
+            (ft["id"], "25", 60, "done"), (ft["id"], True, 60, "done"), (ft["id"], 25, 60, "abandoned")):
+    assert raises(db.log_focus, *bad), bad
+assert raises(db.log_focus, ft["id"], 25, 60, "done", "random")
+assert len(db.get_activity(kind="focus_session")) == before, "a refused session writes nothing"
 print("wrap-up and usage tests passed")

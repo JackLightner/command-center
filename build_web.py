@@ -18,7 +18,8 @@ HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="stylesheet" href="live.css">\n<link rel="stylesheet" href="wrapup.css">\n'
             '<link rel="stylesheet" href="reorder.css">\n<link rel="stylesheet" href="campaigns.css">\n'
             '<link rel="stylesheet" href="notebook.css">\n<link rel="stylesheet" href="boards.css">\n'
-            '<link rel="stylesheet" href="admin.css">\n<link rel="stylesheet" href="collapse.css">\n')
+            '<link rel="stylesheet" href="admin.css">\n<link rel="stylesheet" href="collapse.css">\n'
+            '<link rel="stylesheet" href="focus.css">\n')
 BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>\n'
             '<div id="live-fatal" role="alert"><b>Can’t reach the dashboard server</b>'
             '<p id="live-fatal-msg">Start it from the Command Center shortcut, then try again.</p>'
@@ -28,6 +29,7 @@ BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>
 SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script>\n'
               '<script src="reorder.js"></script>\n<script src="campaigns.js"></script>\n'
               '<script src="admin.js"></script>\n<script src="collapse.js"></script>\n'
+              '<script src="focus.js"></script>\n'
               '<script type="module" src="notebook.js"></script>\n')   # a module (imports vendor/tiptap); runs after the rest
 
 

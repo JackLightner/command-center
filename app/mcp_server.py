@@ -324,6 +324,15 @@ def get_usage_stats(start: str | None = None, end: str | None = None) -> dict:
 
 
 @mcp.tool()
+def log_focus(task_id: int, planned_minutes: int, focused_seconds: int, outcome: str,
+              picked: str = "spin") -> dict:
+    """Record a focus session on a task (the page does this itself when a Next action session
+    ends). outcome: done | skipped | stopped; picked: spin | chosen. Read them back with
+    get_activity(kind='focus_session')."""
+    return db.log_focus(task_id, planned_minutes, focused_seconds, outcome, picked)
+
+
+@mcp.tool()
 def get_activity(start: str | None = None, end: str | None = None, kind: str | None = None,
                  limit: int = 200) -> list[dict]:
     """The raw activity record, newest first (task_completed, test_started, wrapup_finished, ...),

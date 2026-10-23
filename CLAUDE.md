@@ -298,6 +298,18 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   tasks + campaigns not Closed, POSTs the link, then `L.pull(true)`); `hookLinks` wraps the mockup's `safeHref` so these
   links survive and opens them in place (closing the comment drawer); `hashCard()` + `NB.board.openCard` open a card from
   `#notebook/<id>/card/<card>` (boards.js waits for Excalidraw with `wantCard`).
+- Focus mode (Next action): `web/focus.js` + `focus.css` (classes `fo-`, injected after collapse.js). It clones the mockup's
+  `#nextBtn` (dropping its old handler) and removes `#focusbar`. Click = dim the page (`html.fo-on`, `.fo-veil`) and spin a
+  wheel of the open Top 3 (`TASKS` with `top3`, not Completed): one SVG slice per task, a marker eased over `SPIN_MS`, the
+  title rolling past; the pick is `pick(n)` (crypto random, rejection sampling). The winning slice grows into the timer
+  ring and the clock starts on landing. Shift+click = choose mode. Session state `F` lives in localStorage `focus.session`
+  and works from timestamps (`endAt`, `pausedLeft`, `focusedMs`), phases spin | choose | run | up (time's up) | over.
+  Esc / veil click = minimize to `.fo-bar`; the window owns the keyboard while open (capture listener on window). Every
+  animation end has a timeout fallback (`after`) because a hidden tab stalls rAF/WAAPI. Done calls the mockup's
+  `setStatus(id, 4)` then `FW.burst` on the row. Ends are recorded by `db.log_focus(task_id, planned_minutes,
+  focused_seconds, outcome done|skipped|stopped, picked spin|chosen)` -> activity_log kind `focus_session` (API
+  `POST /api/focus`, MCP `log_focus`). live.js's session ping counts `window.__focus.running()` as activity. It wraps
+  `renderTop3` to keep `.is-focus` on the row and listens to `live:render` for a task finished or deleted elsewhere.
 - Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
   Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.

@@ -182,6 +182,13 @@ def session_ping():
     return jsonify(db.session_ping(body().get("session_id")))
 
 
+@app.post("/api/focus")
+def focus_log():
+    b = body()
+    return jsonify(db.log_focus(b.get("task_id"), b.get("planned_minutes"), b.get("focused_seconds"),
+                                b.get("outcome"), b.get("picked", "spin"))), 201
+
+
 @app.get("/api/stats")
 def stats():
     a = request.args

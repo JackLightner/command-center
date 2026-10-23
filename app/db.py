@@ -3298,6 +3298,39 @@ def session_ping(session_id=None, source="ui"):
     return {**s, "new": new, "first_open_today": first}
 
 
+FOCUS_OUTCOMES = ("done", "skipped", "stopped")
+FOCUS_PICKS = ("spin", "chosen")
+
+
+def log_focus(task_id, planned_minutes, focused_seconds, outcome, picked="spin"):
+    """Record one focus session on a task (Next action). planned_minutes: what the clock was set to,
+    1-240. focused_seconds: time actually on the clock, pauses left out, 0-86400. outcome: done |
+    skipped | stopped. picked: spin (the wheel chose it) | chosen (picked by hand)."""
+    planned, focused = _whole(planned_minutes, "planned_minutes"), _whole(focused_seconds, "focused_seconds")
+    if not 1 <= planned <= 240:
+        raise DashboardError("planned_minutes must be between 1 and 240")
+    if not 0 <= focused <= 86400:
+        raise DashboardError("focused_seconds must be between 0 and 86400")
+    if outcome not in FOCUS_OUTCOMES:
+        raise DashboardError(f"outcome must be one of {', '.join(FOCUS_OUTCOMES)}")
+    if picked not in FOCUS_PICKS:
+        raise DashboardError(f"picked must be one of {', '.join(FOCUS_PICKS)}")
+    with tx() as c:
+        t = c.execute("SELECT title FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not t:
+            raise DashboardError(f"task {task_id} not found")
+        _log(c, "focus_session", "task", task_id, t[0], planned_minutes=planned,
+             focused_seconds=focused, outcome=outcome, picked=picked)
+        row = _one(c.execute("SELECT * FROM activity_log WHERE id=last_insert_rowid()"))
+    return {**row, "detail": json.loads(row["detail"])}
+
+
+def _whole(v, name):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or int(v) != v:
+        raise DashboardError(f"{name} must be a whole number")
+    return int(v)
+
+
 def get_activity(start=None, end=None, kind=None, limit=200):
     """The activity record, newest first."""
     end = _check_date(end) or _today()

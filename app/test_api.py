@@ -100,6 +100,11 @@ p1 = call("post", "/api/sessions/ping", json={}).json
 assert p1["new"] and call("post", "/api/sessions/ping", json={"session_id": p1["id"]}).json["id"] == p1["id"]
 w1 = call("post", "/api/tasks", json={"title": "Wrap A", "priority": "High", "due_date": "2999-01-01"}).json
 call("post", f"/api/tasks/{w1['id']}/complete")
+fs = call("post", "/api/focus", json={"task_id": w1["id"], "planned_minutes": 25, "focused_seconds": 1490,
+                                     "outcome": "done", "picked": "spin"})
+assert fs.status_code == 201 and fs.json["actor"] == "ui" and fs.json["detail"]["focused_seconds"] == 1490
+assert call("post", "/api/focus", json={"task_id": w1["id"], "planned_minutes": 25, "focused_seconds": 9,
+                                        "outcome": "nope"}).status_code == 400
 facts = call("get", "/api/wrapup/facts").json
 assert any(t["title"] == "Wrap A" for t in facts["completed"]["tasks"]) and facts["session"]["sessions"] == 1
 assert facts["next_day_label"] in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")

@@ -13,6 +13,27 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.31.0 — 2026-10-22 — Focus mode: spin for your next action
+Next action now picks one of your Top 3 for you and gives you a clock to focus on it.
+### Added
+- Next action dims the page and spins a wheel made of your open Top 3. Where it stops is what you work on; the
+  winning slice becomes the clock. Click or press Space to stop the wheel at once. Shift+click Next action to pick yourself.
+- Set the clock to 15, 25, 45 or 60 minutes, click the digits and type any length, or use −5 / +5 and the arrow keys.
+  The next session starts at the length you used last.
+- Pause, Skip (spins again across the rest), Spin again (once, in the first 15 seconds) and Done, which finishes the
+  task with sparks on its Top 3 row.
+- When time runs out the ring pulses and you choose: Done, 5 more minutes, or keep going (it counts the extra time).
+- Esc steps away to a bar at the bottom with the clock still running; click it to come back. The browser tab shows
+  the time left. A reload picks the session up where it was.
+- Optional sound (off to start): a tick as the wheel turns, a chime when time's up.
+- Every focus session is kept in the activity record (time on the clock, done / skipped / stopped, spun or picked).
+### Changed
+- Time spent in a running focus session counts as using the app, even with your hands off the keyboard.
+### Fixed
+- The highlight on the Top 3 task you're focusing on no longer disappears when the page refreshes its data.
+### Removed
+- The old fixed 25-minute bar at the bottom of the page.
+
 ## 0.30.2 — 2026-10-22 — No tips under the board toolbar
 ### Removed
 - The line of tips under a board's toolbar ("To move canvas, hold mouse wheel…" and the others) is gone.

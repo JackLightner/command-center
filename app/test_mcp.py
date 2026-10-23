@@ -85,6 +85,11 @@ async def main():
             assert (await s.call_tool("save_wrapup", {"next_top3": [999]})).isError
             stats = data(await s.call_tool("get_usage_stats", {}))
             assert stats["totals"]["wrapups"] == 1 and stats["days"][-1]["wrapup_done"]
+            fo = data(await s.call_tool("log_focus", {"task_id": a["id"], "planned_minutes": 45,
+                                                      "focused_seconds": 600, "outcome": "stopped"}))
+            assert fo["actor"] == "claude" and fo["detail"]["outcome"] == "stopped"
+            assert (await s.call_tool("log_focus", {"task_id": a["id"], "planned_minutes": 0,
+                                                    "focused_seconds": 1, "outcome": "done"})).isError
             acts = items(await s.call_tool("get_activity", {"kind": "task_created"}))
             assert acts and all(x["actor"] == "claude" for x in acts), "Claude's changes are recorded as Claude's"
             assert len(items(await s.call_tool("get_top3_candidates", {}))) >= 1

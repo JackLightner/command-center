@@ -650,7 +650,8 @@
   });
   function ping(force) {
     if (!S.ready && !force) return Promise.resolve();
-    if (!force && (document.hidden || Date.now() - lastInput > 5 * 60 * 1000)) return Promise.resolve();   // idle or in the background
+    var focusing = window.__focus && window.__focus.running();            // a running focus session is use, hands off or not
+    if (!force && !focusing && (document.hidden || Date.now() - lastInput > 5 * 60 * 1000)) return Promise.resolve();   // idle or in the background
     return api('POST', '/sessions/ping', { session_id: S.sessionId || null }).then(function (r) {
       S.sessionId = r.id; S.session = r;
     }, function () { });
