@@ -4674,8 +4674,12 @@ _STARTED_AT = _now()
 
 def get_changelog(limit=None):
     """Every release, newest first, plus what's running: {running, latest, restart_needed, started_at,
-    schema_version, releases[, error]}. A broken CHANGELOG.md comes back as `error`, never an exception."""
+    schema_version, releases[, error]}. A broken CHANGELOG.md comes back as `error`, never an exception.
+    Each release has `added`: lines added in its commit (from git log), None before Git or without git."""
     releases, err = _changelog_now()
+    added = changelog.git_lines_added()
+    for r in releases:
+        r["added"] = added.get(r["version"])
     latest = releases[0]["version"] if releases else None
     running = {"version": _RUNNING["version"], "date": _RUNNING["date"]} if _RUNNING else None
     out = {"running": running, "latest": latest, "started_at": _STARTED_AT, "schema_version": SCHEMA_VERSION,

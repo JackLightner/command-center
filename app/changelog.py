@@ -1,4 +1,5 @@
-"""CHANGELOG.md -> release list. Pure: no SQL, no clock (the caller passes `today` to check dates).
+"""CHANGELOG.md -> release list. Pure: no SQL, no clock (the caller passes `today` to check dates);
+git_lines_added() is the one helper that runs something (git log, for lines added per release).
 
 Format (see the top of CHANGELOG.md):
     ## 0.12.0 — 2026-10-21 — Notebook — milestone
@@ -71,6 +72,50 @@ def parse(text, today=None):
 def load(path=None, today=None):
     with open(path or PATH, encoding="utf-8") as f:
         return parse(f.read(), today=today)
+
+
+_SUBJ_VER = re.compile(r"\((\d+\.\d+\.\d+)\)\s*$")
+_INS = re.compile(r"(\d+) insertions?\(\+\)")
+
+
+def lines_added(log):
+    """`git log --format=@@%s --shortstat` output -> {version: lines added}, from commits whose subject
+    ends "(1.2.3)". Pure. Commits without a version (and releases from before Git) are simply absent."""
+    out, ver = {}, None
+    for line in log.splitlines():
+        if line.startswith("@@"):
+            m = _SUBJ_VER.search(line)
+            ver = m.group(1) if m else None
+            if ver:
+                out.setdefault(ver, 0)
+        elif ver and line.strip():
+            m = _INS.search(line)
+            out[ver] += int(m.group(1)) if m else 0
+    return out
+
+
+_GIT_CACHE = {}
+
+
+def git_lines_added(root=None):
+    """lines_added() for the repo beside CHANGELOG.md, cached until the next commit. The one impure helper
+    here: it runs git. {} when there is no git or no repo, so the page just leaves the numbers off."""
+    import subprocess
+    root = root or os.path.dirname(PATH)
+    try:
+        stamp = os.path.getmtime(os.path.join(root, ".git", "logs", "HEAD"))
+    except OSError:
+        return {}
+    if _GIT_CACHE.get("stamp") != (root, stamp):
+        try:
+            r = subprocess.run(["git", "-C", root, "log", "--format=@@%s", "--shortstat"], capture_output=True,
+                               text=True, encoding="utf-8", timeout=20,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            found = lines_added(r.stdout) if r.returncode == 0 else {}
+        except (OSError, subprocess.TimeoutExpired):
+            found = {}
+        _GIT_CACHE.update(stamp=(root, stamp), found=found)
+    return _GIT_CACHE["found"]
 
 
 def _fmt(v):

@@ -3,7 +3,7 @@
    Classes all start `adm-`. Later this menu grows into the user section (#me/...). */
 (function () {
   'use strict';
-  var ADM = { data: null, filter: 'all', loading: null };
+  var ADM = { data: null, loading: null, q: '', type: 'all', pick: null, open: {}, shut: {}, all: false };
   var MENU = [['Changelog', '#admin/changelog']];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -13,13 +13,6 @@
   function day(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function short(s) { var d = day(s); return MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear(); }
   function long(s) { var d = day(s); return DAYS[d.getDay()] + ', ' + MONTHS[d.getMonth()] + ' ' + d.getDate(); }
-  function clock(s) {                                   // "2026-10-21 09:30:12" -> "9:30 AM" today, else the date too
-    var m = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})/.exec(s || ''); if (!m) return '';
-    var hr = +m[2], t = ((hr + 11) % 12 + 1) + ':' + m[3] + (hr < 12 ? ' AM' : ' PM');
-    var now = new Date(), today = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
-    return m[1] === today ? t : short(m[1]) + ', ' + t;
-  }
-  function daysBetween(a, b) { return Math.round((day(b) - day(a)) / 864e5) + 1; }
 
   /* ---------------------------------------------------------------- sidebar footer and menu */
   var foot, btn, menu;
@@ -57,81 +50,164 @@
     if (refocus) btn.focus();
   }
 
-  /* ---------------------------------------------------------------- the Changelog page */
+  /* ---------------------------------------------------------------- the Changelog page
+     A year of releases as a day grid (click a day to see just it), then search, a type switch and
+     collapse-all over the list. The shell is drawn once so the search box keeps focus; paint() redraws
+     the grid and the list. Days start open, releases start folded to one line. */
   var view;
+  var TYPES = [['all', 'All'], ['milestone', 'Milestones'], ['feature', 'Features'], ['fix', 'Fixes']];
   function mountView() {
     if (document.getElementById('v-admin')) return;
     view = document.createElement('section');
     view.className = 'view'; view.id = 'v-admin'; view.setAttribute('data-view', 'admin'); view.setAttribute('aria-label', 'Admin');
-    view.innerHTML = '<div class="vhead"><div><h1>Changelog</h1></div></div><div class="adm-body"></div>';
+    view.innerHTML = '<div class="vhead"><div><h1>Changelog</h1></div><span class="adm-v"></span></div><div class="adm-body"></div>';
     document.getElementById('main').appendChild(view);
     view.addEventListener('click', function (e) {
-      var f = e.target.closest('[data-adm-filter]');
-      if (f) { ADM.filter = f.getAttribute('data-adm-filter'); render(); }
-      var r = e.target.closest('[data-adm-retry]');
-      if (r) load();
+      var t = e.target.closest('[data-adm]'); if (!t) return;
+      var act = t.getAttribute('data-adm'), val = t.getAttribute('data-v');
+      if (act === 'retry') return load();
+      if (act === 'type') { ADM.type = val; ADM.pick = null; }
+      else if (act === 'day') { ADM.pick = ADM.pick === val ? null : val; ADM.type = 'all'; ADM.q = ''; searchBox().value = ''; }
+      else if (act === 'unpick') ADM.pick = null;
+      else if (act === 'rel') ADM.open[val] = !isOpen(val);
+      else if (act === 'group') ADM.shut[val] = !ADM.shut[val];
+      else if (act === 'all') { ADM.all = !anyOpen(); ADM.open = {}; ADM.shut = {}; }
+      paint();
+    });
+    view.addEventListener('input', function (e) {
+      if (!e.target.matches('.adm-search input')) return;
+      ADM.q = e.target.value; ADM.pick = null; paint();
     });
   }
 
   function load() {
     if (ADM.loading) return ADM.loading;
-    if (!ADM.data) body().innerHTML = '<p class="adm-note" role="status">Loading the changelog…</p>';
+    if (!ADM.data) body().innerHTML = '<p class="adm-note" role="status">Loading…</p>';
     ADM.loading = fetch('/api/changelog', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) { ADM.data = d; render(); })
       .catch(function () {
-        if (!ADM.data) body().innerHTML = '<div class="adm-err" role="alert"><b>Couldn’t load the changelog.</b><p>Is the dashboard server running?</p><button class="btn" data-adm-retry>Try again</button></div>';
+        if (!ADM.data) body().innerHTML = '<div class="adm-err" role="alert"><b>Couldn’t load the changelog.</b><p>Is the dashboard server running?</p><button class="btn" data-adm="retry">Try again</button></div>';
       })
       .then(function () { ADM.loading = null; });
     return ADM.loading;
   }
   function body() { return view.querySelector('.adm-body'); }
+  function searchBox() { return view.querySelector('.adm-search input'); }
+  function rels() { return (ADM.data && ADM.data.releases) || []; }
+  function kindOf(r) { return r.milestone ? 'milestone' : (+r.version.split('.')[2] ? 'fix' : 'feature'); }
+  function isOpen(v) { return ADM.open[v] !== undefined ? ADM.open[v] : ADM.all; }
+  function anyOpen() { return rels().some(function (r) { return isOpen(r.version); }); }
 
-  function render() {
-    var d = ADM.data; if (!d) return;
-    var rel = d.releases || [], ms = rel.filter(function (r) { return r.milestone; });
-    var shown = ADM.filter === 'milestones' ? ms : rel, out = '';
+  function render() {                                   // the shell; paint() fills it
+    var d = ADM.data, out = '';
+    view.querySelector('.adm-v').textContent = d.running ? 'v' + d.running.version : '';
     if (d.error) out += '<div class="adm-err" role="alert"><b>CHANGELOG.md has a problem.</b><p>' + h(d.error) + '</p></div>';
-    if (d.running) {
-      out += '<div class="adm-now"><div class="adm-now-v"><small>Running now</small><b>v' + h(d.running.version) + '</b>' +
-        '<span>Released ' + h(short(d.running.date)) + '</span></div><dl class="adm-facts">' +
-        '<div><dt>Started</dt><dd>' + h(clock(d.started_at)) + '</dd></div>' +
-        '<div><dt>Database</dt><dd>Schema v' + h(d.schema_version) + '</dd></div>' +
-        (d.first_date ? '<div><dt>Since ' + h(short(d.first_date).replace(/, \d{4}$/, '')) + '</dt><dd>' + rel.length + ' releases in ' + daysBetween(d.first_date, rel[0].date) + ' days</dd></div>' : '') +
-        '</dl></div>';
-      if (d.restart_needed)
-        out += '<div class="adm-restart" role="status">' + ic('alert') + '<p><b>v' + h(d.latest) + ' is ready.</b> Restart the app to load it: run stop.bat, then start-hidden.bat.</p></div>';
-    }
-    out += '<div class="adm-seg" role="group" aria-label="Show">' +
-      seg('all', 'All releases', rel.length) + seg('milestones', 'Milestones', ms.length) + '</div>';
-    out += '<ol class="adm-tl">';
-    var lastDay = null;
-    shown.forEach(function (r) {
-      var dayKey = (r.approx ? '~' : '') + r.date;
-      if (dayKey !== lastDay) {
-        out += '<li class="adm-day"><h2>' + (r.approx ? 'Around ' + h(short(r.date).replace(/, \d{4}$/, '')) : h(long(r.date))) + '</h2></li>';
-        lastDay = dayKey;
-      }
-      var running = d.running && r.version === d.running.version;
-      out += '<li class="adm-rel' + (r.milestone ? ' is-ms' : '') + '"><article aria-label="Version ' + h(r.version) + '">' +
-        '<header><span class="adm-ver">v' + h(r.version) + '</span>' +
-        (r.milestone ? '<span class="adm-tag ms">Milestone</span>' : '') +
-        (running ? '<span class="adm-tag">Running</span>' : '') +
-        (d.restart_needed && r.version === d.latest ? '<span class="adm-tag new">Needs a restart</span>' : '') +
-        '<h3>' + h(r.title) + '</h3></header>' +
-        (r.summary ? '<p class="adm-sum">' + h(r.summary) + '</p>' : '') +
-        r.sections.map(function (s) {
-          return '<div class="adm-sec"><h4>' + h(s.kind) + '</h4><ul>' + s.items.map(function (i) { return '<li>' + h(i) + '</li>'; }).join('') + '</ul></div>';
-        }).join('') + '</article></li>';
-    });
-    out += '</ol>';
-    if (rel.some(function (r) { return r.approx; })) out += '<p class="adm-note">“Around” dates are approximate, pieced together from the build chats.</p>';
+    if (d.restart_needed)
+      out += '<div class="adm-restart" role="status">' + ic('alert') + '<p><b>v' + h(d.latest) + ' is ready.</b> Restart the app to load it: run stop.bat, then start-hidden.bat.</p></div>';
+    out += '<section class="adm-cal" aria-label="Releases per day"><h2></h2><div class="adm-grid-wrap"></div>' +
+      '<div class="adm-scale" aria-hidden="true"><span>Less</span><i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>More</span></div></section>';
+    out += '<div class="adm-bar"><label class="adm-search">' + ic('search') +
+      '<input type="search" placeholder="Search" aria-label="Search releases" value="' + h(ADM.q) + '"></label>' +
+      '<div class="adm-seg" role="group" aria-label="Show">' + TYPES.map(function (t) {
+        return '<button data-adm="type" data-v="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') + '</div><span class="adm-pick"></span>' +
+      '<button class="adm-all" data-adm="all"></button></div>';
+    out += '<div class="adm-list"></div>';
     body().innerHTML = out;
-  }
-  function seg(key, label, n) {
-    return '<button aria-pressed="' + (ADM.filter === key) + '" data-adm-filter="' + key + '">' + h(label) + '<small>' + n + '</small></button>';
+    paint();
   }
 
+  function paint() {
+    var rel = rels(), q = ADM.q.trim().toLowerCase();
+    var has = function (t) { return !!t && t.toLowerCase().indexOf(q) >= 0; };
+    var matches = function (r) { return has(r.title) || has(r.summary) || r.sections.some(function (s) { return s.items.some(has); }); };
+    var shown = rel.filter(function (r) {
+      return (ADM.type === 'all' || kindOf(r) === ADM.type) && (!ADM.pick || r.date === ADM.pick) && (!q || matches(r));
+    });
+
+    view.querySelector('.adm-cal h2').textContent = rel.length + (rel.length === 1 ? ' release' : ' releases') + ' in the last year';
+    var wrap = view.querySelector('.adm-grid-wrap');
+    wrap.innerHTML = grid(rel);
+    wrap.scrollLeft = wrap.scrollWidth;                 // narrow screens scroll it: start on this week
+    [].forEach.call(view.querySelectorAll('.adm-seg button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === ADM.type));
+    });
+    view.querySelector('.adm-pick').innerHTML = ADM.pick ? '<span class="adm-chip">' + h(short(ADM.pick).replace(/, \d{4}$/, '')) +
+      '<button data-adm="unpick" aria-label="Show every day">' + ic('x') + '</button></span>' : '';
+    var all = view.querySelector('.adm-all'), open = anyOpen(), lbl = open ? 'Collapse all' : 'Expand all';
+    all.setAttribute('aria-label', lbl); all.title = lbl;
+    all.innerHTML = '<svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="' + (open ? 'm7 20 5-5 5 5M7 4l5 5 5-5' : 'm7 15 5 5 5-5M7 9l5-5 5 5') + '"/></svg>';
+
+    var out = '', lastKey = null;
+    shown.forEach(function (r) {
+      var key = (r.approx ? '~' : '') + r.date;
+      if (key !== lastKey) {
+        if (lastKey !== null) out += '</div></section>';
+        var n = shown.filter(function (x) { return (x.approx ? '~' : '') + x.date === key; }).length;
+        var gOpen = !!q || !!ADM.pick || !ADM.shut[key];
+        out += '<section class="adm-day' + (gOpen ? '' : ' shut') + '"><button class="adm-day-h" data-adm="group" data-v="' + key + '" aria-expanded="' + gOpen + '">' +
+          '<svg class="ic adm-dchev" aria-hidden="true"><use href="#i-chev"/></svg><h2>' + (r.approx ? '~' + h(short(r.date).replace(/, \d{4}$/, '')) : h(long(r.date))) +
+          '</h2><small>' + n + '</small></button><div class="adm-rels"' + (gOpen ? '' : ' hidden') + '>';
+        lastKey = key;
+      }
+      var k = kindOf(r), rOpen = !!q || isOpen(r.version);
+      out += '<article class="adm-rel ' + k + (rOpen ? ' open' : '') + '" aria-label="Version ' + h(r.version) + '">' +
+        '<button class="adm-rel-h" data-adm="rel" data-v="' + h(r.version) + '" aria-expanded="' + rOpen + '">' +
+        '<span class="adm-pip" aria-hidden="true"></span><span class="adm-ver">v' + h(r.version) + '</span>' +
+        '<span class="adm-ttl">' + h(r.title) + '</span>' +
+        '<span class="adm-add">' + (r.added != null ? '+' + r.added.toLocaleString() : '') + '</span></button>';
+      if (rOpen) {
+        var whole = !q || has(r.title) || has(r.summary);
+        out += '<div class="adm-rel-b">' + (r.summary ? '<p class="adm-sum">' + mark(r.summary, q) + '</p>' : '') +
+          r.sections.map(function (s) {
+            var items = whole ? s.items : s.items.filter(has);
+            return items.length ? '<div class="adm-sec"><h4>' + h(s.kind) + '</h4><ul>' +
+              items.map(function (i) { return '<li>' + mark(i, q) + '</li>'; }).join('') + '</ul></div>' : '';
+          }).join('') + '</div>';
+      }
+      out += '</article>';
+    });
+    if (lastKey !== null) out += '</div></section>';
+    if (!shown.length && rel.length) out = '<p class="adm-note">No matches.</p>';
+    view.querySelector('.adm-list').innerHTML = out;
+  }
+
+  function mark(text, q) {                              // escape, then highlight every match of q
+    if (!q) return h(text);
+    var low = text.toLowerCase(), out = '', i = 0, j;
+    while ((j = low.indexOf(q, i)) >= 0) { out += h(text.slice(i, j)) + '<mark>' + h(text.slice(j, j + q.length)) + '</mark>'; i = j + q.length; }
+    return out + h(text.slice(i));
+  }
+
+  function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function grid(rel) {                                  // 53 week columns ending this week, Sunday on top
+    var per = {}, max = 1;
+    rel.forEach(function (r) { per[r.date] = (per[r.date] || 0) + 1; max = Math.max(max, per[r.date]); });
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var d = new Date(today); d.setDate(d.getDate() - d.getDay() - 52 * 7);
+    var months = '', weeks = '';
+    for (var w = 0; w < 53; w++) {
+      var col = '', label = '';
+      for (var i = 0; i < 7; i++) {
+        var k = iso(d), n = per[k] || 0;
+        if (i === 0 && w > 0 && d.getDate() <= 7) label = MONTHS[d.getMonth()];
+        if (d > today) col += '<i class="adm-c out"></i>';
+        else {
+          var tip = (n ? n + (n === 1 ? ' release' : ' releases') : 'No releases') + ' on ' + short(k).replace(/, \d{4}$/, '');
+          var cls = 'adm-c' + (n ? ' l' + Math.max(1, Math.ceil(n / max * 4)) : '') + (ADM.pick === k ? ' on' : '');
+          col += n ? '<button class="' + cls + '" data-adm="day" data-v="' + k + '" title="' + tip + '" aria-label="' + tip + '" aria-pressed="' + (ADM.pick === k) + '"></button>'
+            : '<i class="' + cls + '" title="' + tip + '"></i>';
+        }
+        d.setDate(d.getDate() + 1);
+      }
+      months += '<span>' + label + '</span>';
+      weeks += '<div class="adm-wk">' + col + '</div>';
+    }
+    return '<div class="adm-grid"><span></span><div class="adm-months" aria-hidden="true">' + months + '</div>' +
+      '<div class="adm-wdays" aria-hidden="true"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span></div>' +
+      '<div class="adm-weeks">' + weeks + '</div></div>';
+  }
   /* ---------------------------------------------------------------- routing and search */
   function onRoute() {
     var hash = location.hash || '', on = /^#admin(\/|$)/.test(hash);

@@ -13,6 +13,16 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.36.0 — 2026-10-22 — Changelog you can fold and search
+### Added
+- A year of releases at the top of the Changelog, one square per day like GitHub's contribution grid. Click a day to see just its releases.
+- Search the changelog: matches are highlighted, and only the changes that match are shown.
+- Show All, Milestones, Features or Fixes.
+- Each release is one line until you click it; each day folds, and one button opens or closes everything.
+- Each release shows how many lines of code it added.
+### Removed
+- The "Running now" panel. The version you're running sits next to the page title.
+
 ## 0.35.1 — 2026-10-22 — Smaller hypothesis text
 ### Fixed
 - A test's hypothesis is set smaller, about 60% of its old size, so it no longer competes with the test's name.

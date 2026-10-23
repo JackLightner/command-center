@@ -323,7 +323,11 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.
   `app/changelog.py` (pure) parses it and refuses anything off-format (versions must go down, dates back, none in the future).
   `db.get_changelog(limit)` returns `running` (the version this process started with), `latest` (on disk now),
-  `restart_needed`, `started_at`, `schema_version`, `releases`; a broken file comes back as `error`. API `GET /api/changelog`,
+  `restart_needed`, `started_at`, `schema_version`, `releases`; a broken file comes back as `error`. Each release has
+  `added` = lines added by the commit whose subject ends "(version)" (`changelog.git_lines_added`, runs `git log`, cached
+  until the next commit; None before Git). The page: a GitHub-style grid of releases per day for the last 53 weeks (click
+  a day = just that day), search with highlights, All/Milestones/Features/Fixes (fix = patch number not 0), days and
+  releases fold, one collapse-all button. `render()` draws the shell once (keeps the search box's focus), `paint()` the rest. API `GET /api/changelog`,
   MCP `get_changelog`. `web/admin.js` + `admin.css` (classes `adm-`, injected after campaigns.js) add the Admin button at
   the bottom of `.rail` (menu opens upward; under 860px it drops down) and `#v-admin` (`#admin/changelog`), plus "Changelog"
   in Ctrl K. No version chip in the sidebar: version info lives on the Changelog page. The menu is where later admin pages

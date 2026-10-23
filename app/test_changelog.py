@@ -56,6 +56,23 @@ refused(GOOD.replace("### Added\n- start\n", "### Added\n"), "lists no changes")
 refused("# Changelog\n", "no releases")
 refused(GOOD.replace("A summary line.\n", "A summary line.\nA second loose line.\n"), "unexpected")
 
+# lines added per release, from `git log --format=@@%s --shortstat`
+LOG = """@@Channels chart follows the date range (0.34.2)
+
+ 3 files changed, 65 insertions(+), 3 deletions(-)
+@@Changelog: write down what makes a release a milestone
+
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+@@Boards: hide the tips line (0.30.2)
+
+ 2 files changed, 5 insertions(+)
+@@Drop dead code (0.30.1)
+
+ 1 file changed, 9 deletions(-)
+"""
+assert changelog.lines_added(LOG) == {"0.34.2": 65, "0.30.2": 5, "0.30.1": 0}
+assert changelog.git_lines_added(tempfile.mkdtemp()) == {}                              # not a repo: nothing, no error
+
 # db.get_changelog: what's running vs. what's on disk; a broken file is reported, not raised
 out = db.get_changelog()
 assert out["running"]["version"] == out["latest"] == rel[0]["version"] and not out["restart_needed"]
