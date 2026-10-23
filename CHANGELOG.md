@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.33.1 — 2026-10-22 — Folded sidebar keeps its icons in place
+### Fixed
+- Folding the sidebar no longer pushes the icons down: every icon stays at the same height as when it's open.
+- The fold button no longer sits under the logo in the folded sidebar. Hover the logo to get it back in the same spot.
+
 ## 0.33.0 — 2026-10-22 — Month to date in At A Glance
 ### Added
 - "Month to date" in the At A Glance date menu, between Last 90 days and This year: the 1st of the month through yesterday.
