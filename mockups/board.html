@@ -448,24 +448,8 @@ details.test summary{grid-template-columns:20px 46px minmax(0,1.5fr) 70px 108px 
 .wu:hover{color:var(--text);background:rgba(250,246,236,.06)}
 .wu .ic{width:14px;height:14px}
 .wu-meta{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px;color:var(--text-3)}
-.wu-time{position:relative;margin:0 0 32px;background:var(--surface);border:1px solid var(--line);border-radius:12px;transition:border-color .15s}
-.wu-time:hover{border-color:var(--line-2)}
-.tl-pick.pk{display:block;width:100%;border-radius:12px;padding:18px 20px 16px;color:inherit}
-.tl-pick.pk:hover{background:none}
-.tl-head{display:flex;align-items:baseline;gap:12px;margin-bottom:14px;min-height:30px}
-.tl-head b{font-size:22px;font-weight:600;line-height:1.2;color:var(--text)}
-.tl-head span{font-size:15px;color:var(--text-3)}
-.tl-head.late b{color:var(--warn)}
-.tl-bar{display:block;position:relative;height:10px;border-radius:9px;background:var(--surface-3)}
-.tl-bar i{position:absolute;left:0;top:0;bottom:0;width:var(--p);border-radius:9px;background:var(--c,var(--text-2))}
-.tl-bar.done i{background:var(--text-3)}
-.tl-bar em{position:absolute;top:-4px;bottom:-4px;left:var(--p);width:2px;margin-left:-1px;border-radius:2px;background:var(--text)}
-.tl-dates{display:flex;justify-content:space-between;margin-top:10px;font-size:15px;color:var(--text-2);min-height:22px}
-.tl-act{position:absolute;top:16px;right:20px}
-.wu-grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:34px;align-items:start}
 .wu-main section{margin-bottom:30px}
 .wu-main h2,.wu-side h2{font-size:14px;font-weight:600;color:var(--text-3);margin-bottom:10px}
-.wu-main .hyp h2,.wu-main .rev h2,.wu-main .out h2{font-size:18px;color:var(--text);margin-bottom:12px}
 .wu-main p{font-size:16px;line-height:1.65;color:var(--text-2);max-width:68ch}
 .wu-main p b{color:var(--text);font-weight:500}
 .wu-main .rn{margin-top:12px}
@@ -478,10 +462,90 @@ details.test summary{grid-template-columns:20px 46px minmax(0,1.5fr) 70px 108px 
 .log>div{display:grid;grid-template-columns:70px minmax(0,1fr);gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}
 .log span{font-size:15px;color:var(--text-3)}
 .log p{font-size:15px}
-.wu-side{position:static}
 .facts{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px 14px;font-size:15px}
 .facts dt{color:var(--text-3)}.facts dd{color:var(--text)}
-@media (max-width:1180px){.wu-grid,.vars{grid-template-columns:1fr}.wu-side{position:static}}
+@media (max-width:1180px){.vars{grid-template-columns:1fr}}
+/* Test page: the bet (hypothesis + worth, then the result once closed), the day ruler, tabs, quiet footer */
+.tv-bet{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);margin-top:22px;padding:34px 36px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.22);transition:border-color .2s}
+.tv-bet.ts-won{border-color:rgba(143,201,163,.5)}.tv-bet.ts-lost{border-color:rgba(233,141,141,.5)}.tv-bet.ts-flat{border-color:rgba(250,246,236,.26)}
+.tv-bet h2{margin:0;font-size:14px;font-weight:500;color:var(--text-3)}
+.tv-hyp{padding-right:36px;display:flex;flex-direction:column;gap:22px;min-width:0}
+p.tv-hyp-t{display:block;font:400 30px/1.32 var(--serif);color:var(--text);text-wrap:pretty}
+p.tv-hyp-t b{font-weight:700}
+.tv-hyp dt{font-size:13px;color:var(--text-3)}.tv-hyp dd{margin-top:2px;font-size:14px;color:var(--text)}
+.tv-worth{border-left:1px solid var(--line);padding-left:32px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.tv-worth .rev-gap{display:inline-flex;align-items:center;gap:6px;margin-left:10px;font-size:13px;color:var(--warn)}
+.tv-worth .rev-gap .ic{width:14px;height:14px}
+.tv-size{display:flex;align-items:flex-end;gap:14px}
+.tv-bars{display:inline-flex;align-items:flex-end;gap:0;margin-left:-3px}
+.tv-bars button{width:14px;height:34px;padding:0;display:flex;align-items:flex-end;justify-content:center;border-radius:4px}
+.tv-bars i{width:8px;border-radius:2px;background:var(--surface-3);transition:background .15s}
+.tv-bars button:hover i{background:var(--text-3)}
+.tv-bars button.on i{background:var(--accent)}
+.tv-size b{display:block;font-size:20px;font-weight:600;line-height:1.15}
+.tv-size .ef{font-size:14px;color:var(--text-2)}
+.tv-worth p.ef{display:block;font-size:14px;line-height:1.5;color:var(--text-2)}
+.tv-res{grid-column:1/-1;margin-top:32px;padding-top:28px;border-top:1px solid var(--line-2);display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr)}
+.tv-res h2{margin-bottom:14px}
+.tv-res-n{padding-right:36px;min-width:0}
+.tv-res-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 22px}
+.tv-big{font:400 52px/.95 var(--serif);letter-spacing:-.02em;color:var(--text-2)}
+.ts-won .tv-big{color:var(--good)}.ts-lost .tv-big{color:var(--bad)}
+.tv-res-row p{font-size:15px;color:var(--text-2)}.tv-res-row p span{font-size:14px;color:var(--text-3)}
+.tv-res-d{border-left:1px solid var(--line);padding-left:32px;min-width:0}
+.tv-res-d p.ef{display:block;font-size:15px;line-height:1.5;color:var(--text)}
+.tv-tl{display:flex;align-items:flex-start;gap:34px;margin-top:36px}
+.tv-count.pk{flex:none;display:flex;flex-direction:column;align-items:flex-start;margin:10px 0 0;padding:2px 34px 2px 0;border-right:1px solid var(--line);border-radius:0;text-align:left}
+.tv-count.pk:hover{background:none}.tv-count.pk:hover span{color:var(--text-2)}
+.tv-count b{font:400 56px/.9 var(--serif);letter-spacing:-.02em;color:var(--text)}
+.tv-count b.late{color:var(--warn)}
+.tv-count span{margin-top:8px;font-size:13px;color:var(--text-3);white-space:nowrap;transition:color .15s}
+.tv-rl{position:relative;flex:1 1 auto;min-width:0;height:104px;margin:0 6px}
+.tv-base{position:absolute;left:0;right:0;top:48px;height:1px;background:var(--line-2)}
+.tv-rl-none .tv-base{background:none;border-top:1px dashed var(--line-2)}
+.tv-trail{position:absolute;left:0;top:47px;height:3px;border-radius:3px;background:linear-gradient(90deg,rgba(188,185,174,.25),var(--text-2));transform-origin:left;animation:tvGrow .9s var(--ease) .1s both}
+.tv-rl .tk{position:absolute;top:48px;width:1px;height:7px;margin-left:-.5px;background:rgba(250,246,236,.16)}
+.tv-rl .tk.mon{height:14px}
+.tv-rl .tk.lit{background:var(--text-2)}
+.tv-now{position:absolute;top:22px;height:48px;width:2px;margin-left:-1px;border-radius:2px;background:var(--accent)}
+.tv-now i{position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--accent);animation:tvPing 1.6s var(--ease) .9s 1 both}
+.tv-lab span{position:absolute;top:76px;transform:translateX(-50%);font-size:12px;color:var(--text-3);white-space:nowrap}
+.tv-lab .tv-l0{transform:none}.tv-lab .tv-l1{transform:translateX(-100%)}
+.tv-lab .tv-lnow{font-weight:600;color:var(--accent);background:var(--bg);padding:0 6px}
+.tv-mkw{position:absolute;top:6px;width:0;height:44px;z-index:2}
+.tv-mk{position:absolute;left:-14px;top:0;width:28px;height:44px;padding:0;cursor:default}
+.tv-mk::before{content:"";position:absolute;left:13.5px;top:14px;bottom:2px;width:1px;background:var(--text-3);transition:background .2s}
+.tv-mk i{position:absolute;left:8px;top:2px;width:12px;height:12px;border-radius:3px 6px 6px 6px;transform:rotate(45deg);background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--text-2);transition:transform .25s var(--ease),background .2s,box-shadow .2s}
+.tv-mkw:hover .tv-mk i,.tv-mk:focus-visible i{transform:rotate(45deg) scale(1.2);background:var(--text);box-shadow:inset 0 0 0 1.5px var(--text)}
+.tv-mkw:hover .tv-mk::before,.tv-mk:focus-visible::before{background:var(--text-2)}
+.tv-mk:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+.tv-ann{position:absolute;left:0;bottom:48px;z-index:6;width:max-content;max-width:260px;padding:10px 13px 11px;border-radius:10px;background:var(--surface-3);border:1px solid var(--line-2);box-shadow:0 10px 28px rgba(0,0,0,.42);font-size:13px;line-height:1.4;color:var(--text-2);pointer-events:none;opacity:0;transform:translate(-18px,6px) scale(.98);transform-origin:18px 100%;transition:opacity .16s ease-out,transform .22s var(--ease)}
+.tv-ann::after{content:"";position:absolute;left:13px;bottom:-6px;width:10px;height:10px;background:var(--surface-3);border-right:1px solid var(--line-2);border-bottom:1px solid var(--line-2);transform:rotate(45deg)}
+.tv-ann b{display:block;font-size:12px;font-weight:600;color:var(--text);margin-bottom:2px}
+.tv-mkw:hover .tv-ann,.tv-mk:focus-visible+.tv-ann{opacity:1;transform:translate(-18px,0) scale(1)}
+.tv-mkw.end .tv-ann{transform:translate(calc(-100% + 18px),6px) scale(.98);transform-origin:calc(100% - 18px) 100%}
+.tv-mkw.end:hover .tv-ann,.tv-mkw.end .tv-mk:focus-visible+.tv-ann{transform:translate(calc(-100% + 18px),0) scale(1)}
+.tv-mkw.end .tv-ann::after{left:auto;right:13px}
+.tv-tabs{display:flex;flex-wrap:wrap;gap:28px;margin-top:36px;border-bottom:1px solid var(--line)}
+.tv-tabs button{height:44px;margin-bottom:-1px;padding:0 2px;display:inline-flex;align-items:center;gap:8px;font-size:15px;color:var(--text-3);border-bottom:2px solid transparent;transition:color .15s}
+.tv-tabs button:hover{color:var(--text)}
+.tv-tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--accent)}
+.tv-tabs em{font-style:normal;font-size:12px;line-height:20px;padding:0 7px;border-radius:99px;background:var(--surface-2);color:var(--text-3)}
+.tv-panel{padding-top:28px;min-height:280px}
+.wu-main.tv-panel h2{font-size:16px;font-weight:600;color:var(--text);margin-bottom:12px}
+.tv-panel>section,.tv-cols{margin-bottom:32px}
+.tv-cols{display:flex;flex-wrap:wrap;gap:40px}.tv-cols>section{margin:0}
+.tv-main{flex:999 1 460px;min-width:0}.tv-side{flex:1 1 280px;min-width:0}
+.tv-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:40px;padding-top:18px;border-top:1px solid var(--line)}
+.tv-whisper{height:36px;padding:0 2px;font-size:14px;color:var(--text-3);text-decoration:underline;text-decoration-color:transparent;text-underline-offset:4px;transition:color .15s,text-decoration-color .15s}
+.tv-whisper:hover{color:var(--text-2);text-decoration-color:var(--line-2)}
+.tv-foot .hold{width:auto;height:36px;margin-top:0;padding:0 14px;border-color:transparent;font-size:14px}
+.tv-foot .hold:hover{border-color:var(--line-2)}
+@keyframes tvGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes tvPing{0%{box-shadow:0 0 0 0 rgba(217,119,87,.5)}100%{box-shadow:0 0 0 12px rgba(217,119,87,0)}}
+@media (prefers-reduced-motion:reduce){.tv-trail,.tv-now i{animation:none}.tv-ann,.tv-mk i{transition:none}}
+@media (max-width:900px){.tv-bet,.tv-res{grid-template-columns:minmax(0,1fr)}.tv-bet{padding:24px 20px}.tv-hyp,.tv-res-n{padding-right:0}.tv-worth,.tv-res-d{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:22px;margin-top:24px}p.tv-hyp-t{font-size:24px}}
+@media (max-width:620px){.tv-lab .tv-lwk{display:none}.tv-tl{gap:18px}.tv-count.pk{padding-right:18px}.tv-count b{font-size:42px}.tv-tabs{gap:20px}}
 .live{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .tile-inner .live{position:static;width:auto;max-height:none}
 .live-h{display:flex;align-items:center;gap:10px;padding:16px 18px 12px}
@@ -2369,12 +2433,70 @@ function ef(path,val,ph,o){
 }
 function rmBtn(path){return '<button class="rm" data-rm="'+path+'" aria-label="Remove" title="Remove"><svg class="ic"><use href="#i-x"/></svg></button>'}
 function addBtn(path,label){return '<button class="addln" data-add="'+path+'"><svg class="ic"><use href="#i-plus"/></svg>'+label+'</button>'}
+var tvTab={id:null,k:''};
+function tvRuler(t,ti){
+  /* the day ruler: one tick per day (per week past 9 weeks), brighter toward today, log entries as hover notes */
+  var s=ti.s,e=ti.e;if(!s||!e||e<s)return '<div class="tv-rl tv-rl-none" aria-hidden="true"><span class="tv-base"></span></div>';
+  var total=dd(s,e)+1,span=Math.max(1,total-1),run=t.s==='run',done=ti.done||ti.late;
+  var day=run?Math.max(1,Math.min(total,dd(s,TODAY)+1)):done?total:0,pos=function(i){return Math.max(0,Math.min(100,i/span*100))};
+  var step=total>63?7:1,ticks='',i,lit;
+  for(i=0;i<total;i+=step){
+    var iso=new Date(Date.parse(s)+i*864e5).toISOString().slice(0,10),mon=new Date(iso+'T12:00:00').getDay()===1;
+    lit=i<day-(run&&!done?1:0);
+    ticks+='<i class="tk'+(mon||step>1?' mon':'')+(lit?' lit':'')+'" style="left:'+pos(i)+'%'+(lit?';opacity:'+(0.35+0.6*(i+1)/Math.max(1,day)).toFixed(2):'')+'"></i>';
+  }
+  var now=run&&!ti.late?pos(day-1):null,trail=done?100:now!=null?now:0,labels='',seen={},marks='';
+  var lab=function(p,txt,cls){labels+='<span class="'+(cls||'')+'" style="left:'+p+'%">'+esc(txt)+'</span>'};
+  lab(0,iso2md(s),'tv-l0');lab(100,iso2md(e),'tv-l1');
+  if(now!=null)lab(now,'Today','tv-lnow');
+  for(i=7;i<total-3;i+=7){var p=pos(i);if(now!=null&&Math.abs(p-now)<7)continue;if(p<7||p>93)continue;lab(p,iso2md(new Date(Date.parse(s)+i*864e5).toISOString().slice(0,10)),'tv-lwk')}
+  (t.w.log||[]).forEach(function(l){
+    var iso=md2iso(l[0]);if(!iso||iso<s||iso>e||!(l[1]||'').trim())return;
+    (seen[iso]=seen[iso]||[]).push(l[1]);
+  });
+  Object.keys(seen).sort().forEach(function(iso){
+    var p=pos(dd(s,iso)),txt=seen[iso].join(' ');
+    marks+='<span class="tv-mkw'+(p>70?' end':'')+'" style="left:'+p+'%"><button class="tv-mk" aria-label="Log, '+esc(iso2md(iso))+': '+esc(txt)+'"><i></i></button>'+
+      '<span class="tv-ann" role="tooltip"><b>'+esc(iso2md(iso))+'</b>'+seen[iso].map(esc).join('<br>')+'</span></span>';
+  });
+  return '<div class="tv-rl"><span class="tv-base" aria-hidden="true"></span>'+(trail?'<span class="tv-trail" style="width:'+trail+'%" aria-hidden="true"></span>':'')+
+    '<div aria-hidden="true">'+ticks+'</div>'+marks+
+    (now!=null?'<span class="tv-now" style="left:'+now+'%" aria-hidden="true"><i></i></span>':'')+
+    '<div class="tv-lab" aria-hidden="true">'+labels+'</div></div>';
+}
+function tvCount(t,ti){
+  var s=ti.s,e=ti.e;
+  if(ti.done)return s&&e?[dd(s,e)+1,'days run']:['—','closed'];
+  if(!s)return ['—','set dates'];
+  if(t.s==='plan'){var a=dd(TODAY,s);return a>0?[a,a===1?'day to start':'days to start']:['0','starts today']}
+  var over=e?dd(e,TODAY):0;
+  if(over>0)return [over,over===1?'day over':'days over'];
+  var left=e?dd(TODAY,e):0;return left===0?['0','days left']:[left,left===1?'day left':'days left'];
+}
 function renderTest(id){
   var t=testById(id);if(!t)return;curTest=id;
-  var w=t.w,tm=timing(t),v=$('#v-test'),n=(t.cm||[]).length;
+  var w=t.w,v=$('#v-test'),n=(t.cm||[]).length,closed=isClosed(t);
   var lift=function(s){return /^\+/.test(s)?'<span class="dl up">'+esc(s)+'</span>':/^[−-]/.test(s)?'<span class="dl down">'+esc(s)+'</span>':esc(s)};
-  var ti=tlInfo(t),rv=w.rev||{};
-  var tact=ti.act==='start'?'<button class="btn tl-act" id="tvStart">'+ic('play')+'Start test</button>':ti.act==='close'?'<button class="btn tl-act" id="tvClose" aria-haspopup="dialog">Close test…</button>':'';
+  var ti=tlInfo(t),rv=w.rev||{},cnt=tvCount(t,ti),sz=['Small','Medium','Large'],si=sz.indexOf(rv.size);
+  if(tvTab.id!==id)tvTab={id:id,k:closed?'results':'design'};
+  var tab=tvTab.k,r0=w.results[0]||[];
+  var resLine=[t.m,r0[1]&&r0[2]?r0[1]+' → '+r0[2]:''].filter(Boolean).join(', '),resSub=[r0[4]?r0[4]+' confident':'',ti.s&&ti.e?plural(dd(ti.s,ti.e)+1,'day')+' of data':''].filter(Boolean).join(' · ');
+  var tabs=[['design','Design',0],['results','Results',w.results.length],['evidence','Evidence',w.bg.length],['log','Log',w.log.length]];
+  if(closed)tabs.unshift(tabs.splice(1,1)[0]);
+  var table=(w.results.length?'<table class="tbl"><thead><tr><th>Metric</th><th class="n">Control</th><th class="n">Variant</th><th class="n">Lift</th><th class="n">Confidence</th><th></th></tr></thead><tbody>'+w.results.map(function(r,i){var c=function(j,cls){return '<td class="'+cls+'">'+ef('w.results.'+i+'.'+j,r[j],'—',{html:j===3?lift(r[3]):null})+'</td>'};return '<tr>'+c(0,'')+c(1,'n')+c(2,'n')+c(3,'n')+c(4,'n')+'<td class="rmc">'+rmBtn('w.results.'+i)+'</td></tr>'}).join('')+'</tbody></table>':'')+addBtn('w.results','Add result');
+  var panels={
+    design:'<div class="tv-cols"><section class="tv-main"><h2>Variants</h2><div class="vars">'+w.variants.map(function(x,i){return '<div class="var">'+ef('w.variants.'+i+'.0',x[0],'Variant name',{tag:'b'})+ef('w.variants.'+i+'.1',x[1],'Describe it',{ml:1})+rmBtn('w.variants.'+i)+'</div>'}).join('')+'</div>'+addBtn('w.variants','Add variant')+'</section>'+
+      '<section class="tv-side"><h2>Setup</h2><dl class="facts">'+
+      '<dt>Audience</dt><dd>'+ef('w.aud',w.aud,'Who is in it?',{ml:1})+'</dd>'+
+      '<dt>Split</dt><dd>'+ef('w.split',w.split,'For example 50/50')+'</dd>'+
+      '<dt>Sample</dt><dd>'+ef('w.sample',w.sample,'Sample needed',{ml:1})+'</dd></dl></section></div>',
+    results:'<section><h2>'+(closed?'Final results':t.s==='run'?'Results so far':'Results')+'</h2>'+table+'</section>'+
+      (closed?'<section><h2>What we learned</h2>'+ef('w.resultNote',w.resultNote,'What did this teach you?',{tag:'p',ml:1})+'</section>'
+        :ef('w.resultNote',w.resultNote,'Add a note on how to read these results',{tag:'p',ml:1,cls:'rn'})+'<section><h2>Decision and next steps</h2>'+ef('w.next',w.next,'What happens next?',{tag:'p',ml:1})+'</section>'),
+    evidence:'<section><h2>Why we think so</h2>'+ef('w.summary',w.summary,'Add a summary',{tag:'p',ml:1})+'<div class="inf2" style="margin-top:12px">'+w.bg.map(function(b,i){return '<div>'+ef('w.bg.'+i+'.0',b[0],'Source',{tag:'b'})+ef('w.bg.'+i+'.1',b[1],'What it showed',{ml:1})+rmBtn('w.bg.'+i)+'</div>'}).join('')+'</div>'+addBtn('w.bg','Add source')+'</section>',
+    log:'<section><div class="log">'+w.log.map(function(l,i){return '<div>'+ef('w.log.'+i+'.0',l[0],'Date',{})+'<p>'+ef('w.log.'+i+'.1',l[1],'What happened',{ml:1})+'</p>'+rmBtn('w.log.'+i)+'</div>'}).join('')+'</div>'+addBtn('w.log','Add entry')+'</section>'
+  };
+  var foot=t.s==='plan'?'<button class="tv-whisper" id="tvStart">Start test</button>':t.s==='run'?'<button class="tv-whisper" id="tvClose" aria-haspopup="dialog">Close test…</button>':'<button class="tv-whisper" id="tvReopen">Reopen test</button>';
   v.innerHTML='<a class="back" href="'+(backTo||'#tests')+'"><svg class="ic" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>'+(backTo?'Calendar':'Tests')+'</a>'+
   '<div class="vhead"><div>'+ef('n',t.n,'Name this test',{tag:'h1',cls:'ef-h'})+
     '<div class="wu-meta"><button class="stp pk ts-'+t.s+'" data-pk="tst" aria-haspopup="dialog">'+testIcon(t.s)+'<span>'+t.sl+'</span><svg class="ic sm"><use href="#i-chd"/></svg></button>'+
@@ -2382,29 +2504,24 @@ function renderTest(id){
     '<button class="pk pkl" data-pk="own" aria-haspopup="dialog">'+avatars(t)+'<span>'+esc(ownsOf(t).map(firstName).join(', ')||'No owner')+'</span></button>'+
     '</div></div>'+
     '<div class="acts"><button class="btn" id="tvComments">'+ic('msg')+'Comments'+(n?' '+n:'')+'</button></div></div>'+
-  '<div class="wu-time" data-l="'+esc(t.l)+'"><button class="tl-pick pk" data-pk="tl" aria-haspopup="dialog" aria-label="Change the dates. '+esc(ti.head+(ti.note?'. '+ti.note:''))+'">'+
-    '<span class="tl-head'+(ti.late?' late':'')+'"><b>'+esc(ti.head)+'</b>'+(ti.note?'<span>'+esc(ti.note)+'</span>':'')+'</span>'+
-    '<span class="tl-bar'+(ti.done?' done':'')+'" style="--p:'+ti.pct+'%"><i></i>'+(!ti.done&&ti.s&&t.s==='run'&&!ti.late?'<em></em>':'')+'</span>'+
-    '<span class="tl-dates"><span>'+(ti.s?iso2md(ti.s):'')+'</span><span>'+(ti.e&&ti.e!==ti.s?iso2md(ti.e):'')+'</span></span></button>'+tact+'</div>'+
-  '<div class="wu-grid"><div class="wu-main">'+
-   '<section class="hyp"><h2>Hypothesis</h2>'+ef('h',t.h,'If we ___, then ___, because ___. Wrap the expected outcome in ** to bold it.',{tag:'p',ml:1,cls:'hyp-t',html:md(t.h)})+'</section>'+
-   '<section class="rev"><h2>How this could move revenue'+((rv.how&&rv.how.trim())||rv.size?'':'<span class="rev-gap">'+ic('alert')+'No revenue link yet</span>')+'</h2>'+
-    ef('w.rev.how',rv.how,'Which step in the loop gets better, and why does that turn into revenue?',{tag:'p',ml:1})+
-    '<div class="rev-row"><span>How much</span><span class="seg" role="group" aria-label="How much revenue">'+['Small','Medium','Large'].map(function(z){return '<button data-rvsize="'+z+'" aria-pressed="'+(rv.size===z)+'">'+z+'</button>'}).join('')+'</span>'+
-    ef('w.rev.est',rv.est,'Estimate, optional. For example ~$4k a month')+'</div></section>'+
-   '<section><h2>Background</h2>'+ef('w.summary',w.summary,'Add a summary',{tag:'p',ml:1})+'<div class="inf2" style="margin-top:12px">'+w.bg.map(function(b,i){return '<div>'+ef('w.bg.'+i+'.0',b[0],'Source',{tag:'b'})+ef('w.bg.'+i+'.1',b[1],'What it showed',{ml:1})+rmBtn('w.bg.'+i)+'</div>'}).join('')+'</div>'+addBtn('w.bg','Add source')+'</section>'+
-   '<section><h2>Variants</h2><div class="vars">'+w.variants.map(function(x,i){return '<div class="var">'+ef('w.variants.'+i+'.0',x[0],'Variant name',{tag:'b'})+ef('w.variants.'+i+'.1',x[1],'Describe it',{ml:1})+rmBtn('w.variants.'+i)+'</div>'}).join('')+'</div>'+addBtn('w.variants','Add variant')+'</section>'+
-   '<section class="out"><h2>Results</h2>'+(w.results.length?'<table class="tbl"><thead><tr><th>Metric</th><th class="n">Control</th><th class="n">Variant</th><th class="n">Lift</th><th class="n">Confidence</th><th></th></tr></thead><tbody>'+w.results.map(function(r,i){var c=function(j,cls){return '<td class="'+cls+'">'+ef('w.results.'+i+'.'+j,r[j],'—',{html:j===3?lift(r[3]):null})+'</td>'};return '<tr>'+c(0,'')+c(1,'n')+c(2,'n')+c(3,'n')+c(4,'n')+'<td class="rmc">'+rmBtn('w.results.'+i)+'</td></tr>'}).join('')+'</tbody></table>':'')+addBtn('w.results','Add result')+ef('w.resultNote',w.resultNote,'Add a note on how to read these results',{tag:'p',ml:1,cls:'rn'})+'</section>'+
-   '<section class="out"><h2>Decision and next steps</h2>'+ef('w.next',w.next,'What happens next?',{tag:'p',ml:1})+'</section>'+
-   '<section><h2>Log</h2><div class="log">'+w.log.map(function(l,i){return '<div>'+ef('w.log.'+i+'.0',l[0],'Date',{})+'<p>'+ef('w.log.'+i+'.1',l[1],'What happened',{ml:1})+'</p>'+rmBtn('w.log.'+i)+'</div>'}).join('')+'</div>'+addBtn('w.log','Add entry')+'</section>'+
-   '<button class="hold" id="tvDel" aria-label="Delete this test. Press and hold to confirm"><i></i><span>'+ic('trash')+'<em style="font-style:normal">Hold to delete this test</em></span></button>'+
-  '</div><aside class="wu-side"><div class="panel"><h2>Setup</h2><dl class="facts">'+
-   '<dt>Audience</dt><dd>'+ef('w.aud',w.aud,'Who is in it?',{ml:1})+'</dd>'+
-   '<dt>Split</dt><dd>'+ef('w.split',w.split,'For example 50/50')+'</dd>'+
-   '<dt>Sample</dt><dd>'+ef('w.sample',w.sample,'Sample needed',{ml:1})+'</dd>'+
-   '<dt>Primary metric</dt><dd>'+ef('m',t.m,'Primary metric',{ml:1})+'</dd>'+
-   '<dt>Guardrail</dt><dd>'+ef('w.guard',w.guard,'Guardrail metric',{ml:1})+'</dd>'+
-   (isClosed(t)?'<dt>Result</dt><dd>'+ef('r',t.r==='—'?'':t.r,'For example +0.9 pt')+'</dd>':'')+'</dl></div></aside></div>';
+  '<section class="tv-bet ts-'+t.s+'" aria-label="The bet">'+
+    '<div class="tv-hyp"><h2>Hypothesis</h2>'+ef('h',t.h,'If we ___, then ___, because ___. Wrap the expected outcome in ** to bold it.',{tag:'p',ml:1,cls:'tv-hyp-t',html:md(t.h)})+
+      '<dl><dt>Primary metric</dt><dd>'+ef('m',t.m,'Primary metric',{ml:1})+'</dd></dl></div>'+
+    '<div class="tv-worth"><h2>What it\'s worth'+((rv.how&&rv.how.trim())||rv.size?'':'<span class="rev-gap">'+ic('alert')+'No revenue link yet</span>')+'</h2>'+
+      '<div class="tv-size"><span class="tv-bars" role="group" aria-label="How much revenue">'+sz.map(function(z,i){return '<button data-rvsize="'+z+'" aria-pressed="'+(rv.size===z)+'" aria-label="'+z+'" title="'+z+'" class="'+(i<=si?'on':'')+'"><i style="height:'+(12+i*8)+'px"></i></button>'}).join('')+'</span>'+
+      '<span><b>'+(rv.size||'How much?')+'</b>'+ef('w.rev.est',rv.est,'Estimate, e.g. ~$4k a month')+'</span></div>'+
+      ef('w.rev.how',rv.how,'Which step in the loop gets better, and why does that turn into revenue?',{tag:'p',ml:1})+'</div>'+
+    (closed?'<div class="tv-res" role="group" aria-label="Result"><div class="tv-res-n"><h2>Result</h2><div class="tv-res-row">'+ef('r',t.r==='—'?'':t.r,'+0.9 pt',{tag:'b',cls:'tv-big'})+
+      '<p>'+esc(resLine)+(resSub?'<br><span>'+esc(resSub)+'</span>':'')+'</p></div></div>'+
+      '<div class="tv-res-d"><h2>Decision</h2>'+ef('w.next',w.next,'What happens next?',{tag:'p',ml:1})+'</div></div>':'')+
+  '</section>'+
+  '<section class="tv-tl" aria-label="Timeline">'+
+    '<button class="tv-count pk" data-pk="tl" aria-haspopup="dialog" aria-label="'+esc(cnt[0]+' '+cnt[1]+'. Change the dates')+'"><b class="'+(ti.late?'late':'')+'">'+cnt[0]+'</b><span>'+cnt[1]+'</span></button>'+
+    tvRuler(t,ti)+'</section>'+
+  '<div class="tv-tabs" role="tablist" aria-label="Test details">'+tabs.map(function(x){return '<button role="tab" data-tvtab="'+x[0]+'" aria-selected="'+(tab===x[0])+'">'+x[1]+(x[2]?'<em>'+x[2]+'</em>':'')+'</button>'}).join('')+'</div>'+
+  '<div class="tv-panel wu-main" role="tabpanel">'+panels[tab]+'</div>'+
+  '<div class="tv-foot">'+foot+
+    '<button class="hold" id="tvDel" aria-label="Delete this test. Press and hold to confirm"><i></i><span>'+ic('trash')+'<em style="font-style:normal">Hold to delete this test</em></span></button></div>';
   if(pendingEdit){pendingEdit=false;var h=v.querySelector('.ef-h');if(h)setTimeout(function(){editField(h)},30)}
 }
 function editField(el){
@@ -2438,6 +2555,8 @@ $('#v-test').addEventListener('click',function(e){
   if(e.target.closest('#tvComments')){openThread(t.id);return}
   if(e.target.closest('#tvStart')){tlSetStatus(t,'run');return}
   var tc=e.target.closest('#tvClose');if(tc){e.stopPropagation();cpOpen(tc,t,'tclose');return}
+  var tb=e.target.closest('[data-tvtab]');if(tb){tvTab.k=tb.dataset.tvtab;renderTest(curTest);var nb=$('#v-test [data-tvtab="'+tvTab.k+'"]');if(nb)nb.focus();return}
+  if(e.target.closest('#tvReopen')){setTestStatus(t,'run');commit();return}
   var rs=e.target.closest('[data-rvsize]');
   if(rs){var rev=t.w.rev||(t.w.rev={how:'',size:'',est:''});rev.size=rev.size===rs.dataset.rvsize?'':rs.dataset.rvsize;commit();return}
   if(e.target.closest('#tvDel'))return;

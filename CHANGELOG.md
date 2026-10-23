@@ -13,6 +13,18 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.35.0 — 2026-10-22 — A test page built around the hypothesis
+Each test now opens on what you're betting and what it's worth, with a calmer timeline and the details in tabs.
+### Changed
+- The hypothesis is the biggest thing on a test's page, in one panel with what it's worth: click a bar to set Small, Medium or Large, and add the estimate and how it moves revenue.
+- When a test is closed, the result and the decision sit at the bottom of that panel, and the panel's border turns green for Won, red for Lost and grey for Inconclusive.
+- The timeline is a day-by-day ruler with a large count beside it (days left, days to start, or days run). Click the count to change the dates.
+- Log entries show as small markers on the timeline; hover one to read it.
+- Variants and setup, results, evidence and the log are now tabs. A closed test opens on Results.
+- Start test, Close test and Reopen test are quiet links at the bottom of the page, next to Hold to delete.
+### Removed
+- The guardrail metric no longer shows on the test page.
+
 ## 0.34.2 — 2026-10-22 — Channels chart follows the date range
 ### Fixed
 - The chart in Today's Channels block now covers the period you pick, like the At A Glance cards: a point per day up to a month, then weeks, then months, with dates to match. It used to always show the same 12 weeks.
