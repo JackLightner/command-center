@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.34.2 — 2026-10-22 — Channels chart follows the date range
+### Fixed
+- The chart in Today's Channels block now covers the period you pick, like the At A Glance cards: a point per day up to a month, then weeks, then months, with dates to match. It used to always show the same 12 weeks.
+- When there's nothing to compare with, the change shows just a dash, without an up arrow.
+
 ## 0.34.1 — 2026-10-22 — AI traffic no longer counts ChatGPT ads
 ### Fixed
 - AI referral sessions and their key events no longer include paid ChatGPT ad clicks (Aug 4 – Sep 19), which made AI traffic look down 57%. It is down about 6%, in line with GA4's AI Assistant channel.

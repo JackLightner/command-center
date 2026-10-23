@@ -357,8 +357,13 @@
     jobs.push(api('GET', '/breakdowns/ai').then(function (r) { ai.bd = r; }, function () { }));
     // Organic search (Reporting tab and Today's Channels block): totals per period, and the tables
     // and AI search (GA4) for the AI Search view of the Channels block
-    var org = { sum: {}, tr: {}, bd: null }, aich = { sum: {}, tr: {} };
+    var org = { sum: {}, tr: {}, bars: {}, bd: null }, aich = { sum: {}, tr: {}, bars: {} };
     PERIODS.forEach(function (p) {
+      // the Channels chart: the headline metric over exactly the chosen period, like the At A Glance cards
+      [[CH_LEAD.organic, org], [CH_LEAD.ai, aich]].forEach(function (g) {
+        jobs.push(api('GET', '/kpis/' + g[0] + '/bars?period=' + p)
+          .then(function (r) { (g[1].bars[g[0]] = g[1].bars[g[0]] || {})[p] = r; }, function () { }));
+      });
       ['yoy', 'prev'].forEach(function (c) {
         jobs.push(api('GET', '/kpis/summary?period=' + p + '&compare=' + c + '&panel=organic')
           .then(function (r) { (org.sum[p] = org.sum[p] || {})[c] = r; }, function () { }));
@@ -391,6 +396,7 @@
   // AI Search on Today: the GA4 metrics only (the rest of REPORT.ai stays sample; the Reporting tab draws from AI_LIVE)
   var AICH_KEYS = ['ai_referral_sessions', 'ai_key_events'];
   var AICH_MAP = { a_sess: 'ai_referral_sessions', a_keys: 'ai_key_events' };
+  var CH_LEAD = { organic: 'organic_clicks', ai: 'ai_referral_sessions' };   // each channel's headline on Today
   // marks R's metrics named in map live, with each period's value / change and the real weekly line
   function setLivePanel(R, org, map) {
     var keys = Object.keys(map).map(function (k) { return map[k]; });
@@ -411,6 +417,7 @@
       var t = org.tr[key] || {}, vals = function (pts, f) { return (pts || []).map(function (x) { return x[f] == null ? 0 : x[f]; }); };
       m.series = vals(t.yoy, 'value');
       m.prior = { yoy: vals(t.yoy, 'prior'), prev: vals(t.prev, 'prior') };
+      m.bars = org.bars && org.bars[key] || null;
       m.priorRaw = { yoy: (t.yoy || []).map(function (x) { return x.prior; }), prev: (t.prev || []).map(function (x) { return x.prior; }) };
       if (m.series.length !== 12) m.series = null;     // the chart needs 12 weeks; fall back to the sample line
     });
@@ -452,6 +459,8 @@
   // a comparison week with no data (GA4 AI history starts Oct 2025) is a gap in the dotted line, not a zero
   window.drawLine = (function (orig) {
     return function (box, m, Hh) {
+      var b = m && m.live && m.bars && m.bars[curP];
+      if (b && b.bars.length) return drawSpan(box, m, Hh, b);
       var r = orig.apply(this, arguments), raw = m && m.live && m.series && m.priorRaw && m.priorRaw[curC === 'prev' ? 'prev' : 'yoy'];
       if (!raw || raw.every(function (v) { return v != null; })) return r;
       var svg = box.querySelector('svg'), W = +svg.getAttribute('viewBox').split(' ')[2], H = +svg.getAttribute('height');
@@ -470,12 +479,58 @@
       return r;
     };
   })(window.drawLine);
+  /* The mockup's drawLine for any number of points: the chosen period's bars (a day each up to a month, then weeks,
+     then months, as per-day averages), the comparison dotted behind, a missing value a gap. */
+  function drawSpan(box, m, Hh, b) {
+    var cur = b.bars.map(function (x) { return x.value; }), n = cur.length;
+    var prev = b.bars.map(function (x) { var v = x.prior && x.prior[curC]; return v == null ? null : v; });
+    var labels = b.bars.map(function (x) { return b.grain === 'day' ? iso2md(x.start) : rangeShort([x.start, x.end]); });
+    var fmt = function (v) { return v == null ? '—' : rFmt(m, v) + (b.per_day ? ' a day' : ''); };
+    var svg = box.querySelector('svg'), W = Math.max(box.clientWidth || 420, 260), H = Hh || 176, L = 48, R = 10, T = 10, B = 28;
+    var all = cur.concat(prev).filter(function (v) { return v != null; });
+    if (!all.length) all = [0];
+    var ticks = niceTicks(m.rate ? Math.min.apply(null, all) : 0, Math.max.apply(null, all)), y0 = ticks[0], y1 = ticks[ticks.length - 1];
+    var X = function (i) { return n > 1 ? L + i * (W - L - R) / (n - 1) : (L + W - R) / 2; };
+    var Y = function (v) { return T + (1 - (v - y0) / ((y1 - y0) || 1)) * (H - T - B); };
+    function line(vs) {             // one smooth path per unbroken run
+      var d = '', run = [];
+      function flush() { if (run.length > 1) d += smoothPath(run); run = []; }
+      vs.forEach(function (v, i) { if (v == null) flush(); else run.push([X(i), Y(v)]); });
+      flush();
+      return d;
+    }
+    var at = [0, Math.round((n - 1) / 3), Math.round(2 * (n - 1) / 3), n - 1].filter(function (v, i, a) { return a.indexOf(v) === i; });
+    var last = -1; cur.forEach(function (v, i) { if (v != null) last = i; });
+    var s = '';
+    ticks.forEach(function (v) { s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/><text x="' + (L - 10) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end">' + tickFmt(m, v) + '</text>'; });
+    at.forEach(function (i) { s += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle') + '">' + labels[i] + '</text>'; });
+    s += '<path class="prev" d="' + line(prev) + '"/><path class="cur" d="' + line(cur) + '"/>';
+    if (last >= 0) s += '<circle class="end" cx="' + X(last).toFixed(1) + '" cy="' + Y(cur[last]).toFixed(1) + '" r="4"/>';
+    s += '<line class="xh" y1="' + T + '" y2="' + (H - B) + '" hidden/><circle class="hc" r="4.5" hidden/><circle class="hp" r="3.5" hidden/><rect class="hit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + H + '" fill="transparent"/>';
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('height', H); svg.innerHTML = s;
+    var tip = box.querySelector('.ltip'), xh = svg.querySelector('.xh'), hc = svg.querySelector('.hc'), hp = svg.querySelector('.hp'), hit = svg.querySelector('.hit');
+    function show(e) {
+      var r = svg.getBoundingClientRect(), px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+      var i = n > 1 ? Math.max(0, Math.min(n - 1, Math.round((px - L) / ((W - L - R) / (n - 1))))) : 0;
+      xh.setAttribute('x1', X(i)); xh.setAttribute('x2', X(i)); xh.hidden = false;
+      hc.hidden = cur[i] == null; if (cur[i] != null) { hc.setAttribute('cx', X(i)); hc.setAttribute('cy', Y(cur[i])); }
+      hp.hidden = prev[i] == null; if (prev[i] != null) { hp.setAttribute('cx', X(i)); hp.setAttribute('cy', Y(prev[i])); }
+      tip.innerHTML = '<b>' + labels[i] + '</b><span>This year<em>' + fmt(cur[i]) + '</em></span><span>' + CMPNAME[curC].split(',')[0] + '<em>' + fmt(prev[i]) + '</em></span>';
+      tip.hidden = false; var tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(X(i) + 14, W - tw)) + 'px';
+    }
+    function hide() { xh.hidden = hc.hidden = hp.hidden = true; tip.hidden = true; }
+    hit.addEventListener('mousemove', show); hit.addEventListener('mouseleave', hide); hit.addEventListener('touchstart', show, { passive: true });
+  }
   window.rPanel = (function (orig) { return function (p, f) { return orig(p, p.live ? 1 : f); }; })(window.rPanel);
   window.rFmt = (function (orig) {          // real impressions run to millions: 15.3M, not 15267k
     return function (m, x) { return m.f === 'k' && x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : orig(m, x); };
   })(window.rFmt);
   window.renderKpis = (function (orig) {
-    return function () { applyOrganic(); var r = orig.apply(this, arguments); markChannels(); return r; };
+    return function () {
+      applyOrganic(); var r = orig.apply(this, arguments); markChannels();
+      $$('#kpis .khead .dl').forEach(function (d) { if (d.textContent.trim() === '—') d.className = 'dl'; var i = d.textContent.trim() === '—' && d.querySelector('svg'); if (i) i.remove(); });
+      return r;
+    };
   })(window.renderKpis);
 
   /* AI search report (aiModel / aiBodyHTML in the mockup read these): real weekly series once the sync has
