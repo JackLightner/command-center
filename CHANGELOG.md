@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.34.0 — 2026-10-22 — AI Search on Today shows real GA4 traffic
+### Changed
+- The AI Search view of the Channels block on Today now shows your real AI referral sessions from GA4, with the change vs last year or the previous period, for whichever dates you pick.
+- Its 12-week chart is the real weekly line. Last year's line starts in mid-October 2025, when the GA4 data begins, instead of dropping to zero before that.
+
 ## 0.33.1 — 2026-10-22 — Folded sidebar keeps its icons in place
 ### Fixed
 - Folding the sidebar no longer pushes the icons down: every icon stays at the same height as when it's open.

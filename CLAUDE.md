@@ -31,7 +31,10 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `db.ingest_search_tables`, which works out CTR, share and change, checks them (order, clicks <= impressions,
   brand + non-brand <= the site's clicks) and writes all three tables or nothing (a refusal is the `search` feed's
   error). `BRAND_REGEX` in db.py says what a brand search is. API `POST /api/search-tables`, MCP `ingest_search_tables`.
-- Still sample data (labeled in the UI): Channels block on Today (AI Search, Lifecycle), Reporting (Klaviyo), Loops, the metric
+- AI Search on Today's Channels block is real too: live.js `setAiChannel` runs the same `setLivePanel` as Organic
+  over `REPORT.ai` with `AICH_MAP` (a_sess / a_keys = the GA4 feed's ai_referral_sessions / ai_key_events); the other
+  REPORT.ai metrics stay sample. A comparison week with no data is a gap in the dotted line (`drawLine` wrapper, `priorRaw`).
+- Still sample data (labeled in the UI): Channels block on Today (Lifecycle), Reporting (Klaviyo), Loops, the metric
   page splits. No UI yet to pick the Top 3 (Claude can via MCP).
 - Wrap-up and usage record (schema v6): `activity_log` is an append-only record of everything
   (task/subtask/test created, completed, reopened, deleted; comments; Top 3 changes; syncs; wrap-ups;

@@ -356,25 +356,30 @@
     jobs.push(api('GET', '/ai/revenue-link?weeks=26').then(function (r) { ai.rev = r; }, function () { }));
     jobs.push(api('GET', '/breakdowns/ai').then(function (r) { ai.bd = r; }, function () { }));
     // Organic search (Reporting tab and Today's Channels block): totals per period, and the tables
-    var org = { sum: {}, tr: {}, bd: null };
+    // and AI search (GA4) for the AI Search view of the Channels block
+    var org = { sum: {}, tr: {}, bd: null }, aich = { sum: {}, tr: {} };
     PERIODS.forEach(function (p) {
       ['yoy', 'prev'].forEach(function (c) {
         jobs.push(api('GET', '/kpis/summary?period=' + p + '&compare=' + c + '&panel=organic')
           .then(function (r) { (org.sum[p] = org.sum[p] || {})[c] = r; }, function () { }));
+        jobs.push(api('GET', '/kpis/summary?period=' + p + '&compare=' + c + '&panel=ai')
+          .then(function (r) { (aich.sum[p] = aich.sum[p] || {})[c] = r; }, function () { }));
       });
     });
     jobs.push(api('GET', '/breakdowns/organic').then(function (r) { org.bd = r; }, function () { }));
     return Promise.all(jobs).then(function () {
       // the weekly line uses the same 12 weeks as the rest of the page (WEEKS comes from the trials trend)
       var wk = tr.weekly.free_trial_starts || [], end = wk.length ? '&end=' + wk[wk.length - 1].end : '', more = [];
-      ORG_KEYS.forEach(function (k) {
-        ['yoy', 'prev'].forEach(function (c) {
-          more.push(api('GET', '/kpis/' + k + '/trend?grain=weekly&buckets=12&compare=' + c + end)
-            .then(function (r) { (org.tr[k] = org.tr[k] || {})[c] = r.points; }, function () { }));
+      [[ORG_KEYS, org], [AICH_KEYS, aich]].forEach(function (g) {
+        g[0].forEach(function (k) {
+          ['yoy', 'prev'].forEach(function (c) {
+            more.push(api('GET', '/kpis/' + k + '/trend?grain=weekly&buckets=12&compare=' + c + end)
+              .then(function (r) { (g[1].tr[k] = g[1].tr[k] || {})[c] = r.points; }, function () { }));
+          });
         });
       });
       return Promise.all(more);
-    }).then(function () { return { out: out, tr: tr, ai: ai, bars: bars, org: org }; });
+    }).then(function () { return { out: out, tr: tr, ai: ai, bars: bars, org: org, aich: aich }; });
   }
 
   /* Organic search: the mockup's REPORT.organic metrics and RPAN.organic tables are sample data. Once the morning
@@ -383,17 +388,19 @@
      once the pull has written them. rVal / rSeries / cmpSeries / rDelta / rPanel below read the live values. */
   var ORG_KEYS = ['organic_impressions', 'organic_clicks', 'organic_ctr'];
   var ORG_MAP = { o_impr: 'organic_impressions', o_clicks: 'organic_clicks', o_ctr: 'organic_ctr' };
-  function setOrganic(org) {
-    var R = window.REPORT && REPORT.organic;
-    S.orgLive = S.orgTables = false;
-    if (!R || !org) return;
+  // AI Search on Today: the GA4 metrics only (the rest of REPORT.ai stays sample; the Reporting tab draws from AI_LIVE)
+  var AICH_KEYS = ['ai_referral_sessions', 'ai_key_events'];
+  var AICH_MAP = { a_sess: 'ai_referral_sessions', a_keys: 'ai_key_events' };
+  // marks R's metrics named in map live, with each period's value / change and the real weekly line
+  function setLivePanel(R, org, map) {
+    var keys = Object.keys(map).map(function (k) { return map[k]; });
     var has = PERIODS.some(function (p) {
       var r = org.sum[p] && org.sum[p].yoy;
-      return r && r.metrics.some(function (m) { return m.days_with_data.current > 0; });
+      return r && r.metrics.some(function (m) { return keys.indexOf(m.metric_key) >= 0 && m.days_with_data.current > 0; });
     });
-    if (!has) return;
+    if (!has) return false;
     R.metrics.forEach(function (m) {
-      var key = ORG_MAP[m.k];
+      var key = map[m.k];
       if (!key) return;
       var pick = function (p, c) { var r = org.sum[p] && org.sum[p][c]; return r ? r.metrics.filter(function (x) { return x.metric_key === key; })[0] : null; };
       m.live = true; m.byP = {};
@@ -404,8 +411,18 @@
       var t = org.tr[key] || {}, vals = function (pts, f) { return (pts || []).map(function (x) { return x[f] == null ? 0 : x[f]; }); };
       m.series = vals(t.yoy, 'value');
       m.prior = { yoy: vals(t.yoy, 'prior'), prev: vals(t.prev, 'prior') };
+      m.priorRaw = { yoy: (t.yoy || []).map(function (x) { return x.prior; }), prev: (t.prev || []).map(function (x) { return x.prior; }) };
       if (m.series.length !== 12) m.series = null;     // the chart needs 12 weeks; fall back to the sample line
     });
+    return true;
+  }
+  function setAiChannel(aich) {
+    S.aiChLive = !!(window.REPORT && REPORT.ai && aich) && setLivePanel(REPORT.ai, aich, AICH_MAP);
+  }
+  function setOrganic(org) {
+    var R = window.REPORT && REPORT.organic;
+    S.orgLive = S.orgTables = false;
+    if (!R || !org || !setLivePanel(R, org, ORG_MAP)) return;
     S.orgLive = true;
     var bd = org.bd, panels = [];
     if (bd) bd.tables.forEach(function (t) {
@@ -417,8 +434,9 @@
     if (bd && panels.length && panels.length === bd.tables.length) { RPAN.organic = panels; S.orgTables = true; }
   }
   function applyOrganic() {
-    if (!S.orgLive) return;
-    REPORT.organic.metrics.forEach(function (m) { var b = m.live && m.byP[curP]; if (b) { m.v = b.v; m.d = b.d; } });
+    var put = function (m) { var b = m.live && m.byP[curP]; if (b) { m.v = b.v; m.d = b.d; } };
+    if (S.aiChLive) REPORT.ai.metrics.forEach(put);
+    if (S.orgLive) REPORT.organic.metrics.forEach(put);
   }
   window.rVal = (function (orig) { return function (m) { return m.live ? m.v : orig(m); }; })(window.rVal);
   window.rSeries = (function (orig) { return function (m) { return m.live && m.series ? m.series : orig(m); }; })(window.rSeries);
@@ -431,6 +449,27 @@
       return orig(m);
     };
   })(window.rDelta);
+  // a comparison week with no data (GA4 AI history starts Oct 2025) is a gap in the dotted line, not a zero
+  window.drawLine = (function (orig) {
+    return function (box, m, Hh) {
+      var r = orig.apply(this, arguments), raw = m && m.live && m.series && m.priorRaw && m.priorRaw[curC === 'prev' ? 'prev' : 'yoy'];
+      if (!raw || raw.every(function (v) { return v != null; })) return r;
+      var svg = box.querySelector('svg'), W = +svg.getAttribute('viewBox').split(' ')[2], H = +svg.getAttribute('height');
+      var all = m.series.concat(raw.map(function (v) { return v || 0; })), lo = m.rate ? Math.min.apply(null, all) : 0;
+      var ticks = niceTicks(lo, Math.max.apply(null, all)), y0 = ticks[0], y1 = ticks[ticks.length - 1];
+      var X = function (i) { return 48 + i * (W - 58) / 11; }, Y = function (v) { return 10 + (1 - (v - y0) / (y1 - y0)) * (H - 38); };
+      var pts = raw.map(function (v, i) { return v == null ? null : [X(i), Y(v)]; }).filter(Boolean);
+      svg.querySelector('path.prev').setAttribute('d', pts.length > 1 ? smoothPath(pts) : '');
+      var hit = svg.querySelector('.hit'), hp = svg.querySelector('.hp'), tip = box.querySelector('.ltip');
+      function fix(e) {
+        var b = svg.getBoundingClientRect(), px = (e.touches ? e.touches[0].clientX : e.clientX) - b.left;
+        var i = Math.max(0, Math.min(11, Math.round((px - 48) / ((W - 58) / 11)))), ems = tip.querySelectorAll('em');
+        if (raw[i] == null) { hp.hidden = true; if (ems.length) ems[ems.length - 1].textContent = '—'; }
+      }
+      hit.addEventListener('mousemove', fix); hit.addEventListener('touchstart', fix, { passive: true });
+      return r;
+    };
+  })(window.drawLine);
   window.rPanel = (function (orig) { return function (p, f) { return orig(p, p.live ? 1 : f); }; })(window.rPanel);
   window.rFmt = (function (orig) {          // real impressions run to millions: 15.3M, not 15267k
     return function (m, x) { return m.f === 'k' && x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : orig(m, x); };
@@ -484,6 +523,7 @@
     S.hasKpi = any;
     setAi(k.ai);
     setOrganic(k.org);
+    setAiChannel(k.aich);
 
     var wk = k.tr.weekly, dl = k.tr.daily, first = wk.free_trial_starts || [];
     WEEKS.length = 0; first.forEach(function (p) { WEEKS.push(iso2md(p.start)); });
@@ -755,7 +795,7 @@
     };
   })(window.renderLoop);
   function markChannels() {      // Today's Channels block: only the channels without a real source say "Sample data"
-    var sample = !(window.curK === 'organic' && S.orgLive);
+    var sample = !(window.curK === 'organic' && S.orgLive || window.curK === 'ai' && S.aiChLive);
     $$('.sec-h h2').forEach(function (h) {
       if (h.textContent.trim().indexOf('Channels') !== 0) return;
       var chip = h.querySelector('.sample');
