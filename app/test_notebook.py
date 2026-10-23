@@ -347,7 +347,7 @@ assert els["a"]["link"] == "#notebook/%d" % target["id"] and els["b"]["link"] is
 assert els["web"]["link"] is None, "an embed shows a web page, nothing else"
 assert els["img"]["status"] == "saved" and v["doc"]["files"] == {f2["name"]: {"mimeType": "image/png"}}
 assert v["doc"]["background"] == "#fffce8" and v["version"] == 2
-assert db.update_note(b["id"], doc=dict(scene, background="url(x)"))["doc"]["background"] == "#ffffff"
+assert db.update_note(b["id"], doc=dict(scene, background="url(x)"))["doc"]["background"] == "#1f1e1c"
 for bad in ({"type": "doc", "content": []}, {"type": "board", "elements": [{"id": "x", "type": "script"}]},
             {"type": "board", "elements": [{"type": "rectangle"}]}, {"type": "board", "elements": "nope"},
             {"type": "board", "elements": [box("n", x=float("nan"))]}):

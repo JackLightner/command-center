@@ -20,10 +20,23 @@ const ZOOM_MIN = 0.1, ZOOM_MAX = 30, ZOOM_STEP = 1.1;
 const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
 const FONT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128];
 const BOUND_PAD = 5;                                                     // Excalidraw's gap between a shape and the text in it
+/* Excalidraw runs in its light theme, so nothing on the board is colour-inverted and images show their true colours.
+   The paper is the app's dark background unless a board is set to white; the pen follows the paper. */
+const DARK_PAPER = '#1f1e1c', WHITE_PAPER = '#ffffff';
+const inkFor = dark => (dark ? '#f3f1ea' : '#1e1e1e');
 const CardFrame = makeCardFrame(React);
-const CODE_ICON = h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' }));
+const PAPER_ICON = h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinejoin: 'round' },
+  h('path', { d: 'M6 3h9l4 4v14H6z' }), h('path', { d: 'M15 3v4h4' }));
+const CODE_ICON =h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' }));
 
 function remember(key, val) { try { if (val === undefined) return localStorage.getItem(key); localStorage.setItem(key, val); } catch (e) { } return null; }
+
+function isDarkPaper(c) {
+  const m = /^#([0-9a-f]{3,8})$/i.exec(c || ''); if (!m) return false;
+  const x = m[1].length < 6 ? m[1].split('').map(d => d + d).join('') : m[1];
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+}
 
 /* a mouse wheel notch (whole-number steps, nothing sideways) zooms; a trackpad's small, fractional, two-axis scroll pans */
 function isWheelNotch(e) { return e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50; }
@@ -33,7 +46,7 @@ function looksLikeHtml(t) { return /^\s*<(!doctype|html|head|body|style|script|d
 
 export function mountBoard(host, note, hooks) {
   const viewKey = 'bd.view.' + note.id;
-  let api = null, root = null, baseline = null, pointer = false, viewTimer = null;
+  let api = null, root = null, baseline = null, pointer = false, viewTimer = null, paper = null;
   let saved = null; try { saved = JSON.parse(remember(viewKey) || 'null'); } catch (e) { }
 
   const doc = note.doc || {};
@@ -110,6 +123,9 @@ export function mountBoard(host, note, hooks) {
   function onChange(els, st) {
     const key = sceneKey(els, st);
     if (wantCard) { const id = wantCard; wantCard = null; setTimeout(() => openCard(id)); }
+    const dark = isDarkPaper(st.viewBackgroundColor);                    // paper changed: a pen still in the old default swaps too
+    if (paper !== null && dark !== paper && st.currentItemStrokeColor === inkFor(paper)) setTimeout(() => api && api.updateScene({ appState: { currentItemStrokeColor: inkFor(dark) } }));
+    paper = dark;
     if (baseline === null) baseline = key;                              // the first call is the board as loaded
     else if (key !== baseline) { baseline = key; hooks.onChange(); editor.sync(); }
     const sel = editor.current() && selectedCard(st);
@@ -246,6 +262,11 @@ export function mountBoard(host, note, hooks) {
   }
 
   const D = MainMenu.DefaultItems;
+  function PaperItem() {                                               // drawn each time the menu opens, so it names the other paper
+    const dark = !api || isDarkPaper(api.getAppState().viewBackgroundColor);
+    return h(MainMenu.Item, { icon: PAPER_ICON, onSelect: () => api.updateScene({ appState: { viewBackgroundColor: dark ? WHITE_PAPER : DARK_PAPER } }) }, dark ? 'White paper' : 'Dark paper');
+  }
+  const startPaper = doc.background || DARK_PAPER;
   function Board() {
     return h(Excalidraw, {
       excalidrawAPI: a => { api = a; },
@@ -253,12 +274,12 @@ export function mountBoard(host, note, hooks) {
         elements: doc.elements || [],
         files: Object.fromEntries(filesOf(doc).map(f => [f.id, f])),
         appState: Object.assign({
-          viewBackgroundColor: doc.background || '#ffffff', currentItemRoughness: 0, currentItemFontFamily: FONT_FAMILY.Nunito,
+          viewBackgroundColor: startPaper, currentItemStrokeColor: inkFor(isDarkPaper(startPaper)), currentItemRoughness: 0, currentItemFontFamily: FONT_FAMILY.Nunito,
           currentItemRoundness: 'round', currentItemStrokeWidth: 1
         }, saved ? { scrollX: saved.scrollX, scrollY: saved.scrollY, zoom: { value: saved.zoom } } : {}),
         scrollToContent: !saved
       },
-      theme: 'dark', langCode: 'en', autoFocus: false, handleKeyboardGlobally: false,
+      theme: 'light', langCode: 'en', autoFocus: false, handleKeyboardGlobally: false,
       UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: false } },
       onChange, onPaste, generateIdForFile,
       onLinkOpen: (el, ev) => { if (isCard(el)) { ev.preventDefault(); openCard(el.id); } },   // a card's link icon opens its code
@@ -268,7 +289,7 @@ export function mountBoard(host, note, hooks) {
       onPointerDown: () => { pointer = true; },
       onPointerUp: () => { pointer = false; }
     }, h(MainMenu, null, D.SaveAsImage && h(D.SaveAsImage), D.SearchMenu && h(D.SearchMenu), D.Help && h(D.Help),
-      D.ClearCanvas && h(D.ClearCanvas), h(MainMenu.Separator), D.ChangeCanvasBackground && h(D.ChangeCanvasBackground)));
+      D.ClearCanvas && h(D.ClearCanvas), h(MainMenu.Separator), h(PaperItem), D.ChangeCanvasBackground && h(D.ChangeCanvasBackground)));
   }
 
   const box = document.createElement('div');
@@ -300,7 +321,7 @@ export function mountBoard(host, note, hooks) {
       if (!api) return;
       baseline = null;
       api.addFiles(filesOf(next));                                        // restore: elements Claude added get every field Excalidraw expects
-      api.updateScene({ elements: restoreElements(next.elements || [], api.getSceneElementsIncludingDeleted()), appState: { viewBackgroundColor: next.background || '#ffffff' } });
+      api.updateScene({ elements: restoreElements(next.elements || [], api.getSceneElementsIncludingDeleted()), appState: { viewBackgroundColor: next.background || DARK_PAPER } });
       editor.sync();
     },
     focus() { const c = box.querySelector('.excalidraw'); if (c) c.focus(); },

@@ -267,7 +267,10 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Images upload on arrival (`generateIdForFile` -> `/api/files`, the upload name IS the fileId, loaded from
   `/api/files/<name>`). The mouse wheel zooms toward the pointer (capture listener; a trackpad's fractional scroll still
   pans), the wheel button pans (Excalidraw's own), Ctrl K goes to the app search. The view (scroll + zoom) is kept per
-  board in localStorage `bd.view.<id>`, never saved to the server. Dark theme tinted with the app tokens in boards.css.
+  board in localStorage `bd.view.<id>`, never saved to the server. Excalidraw runs in its LIGHT theme (its dark theme colour-inverts the canvas and
+  dulls images); boards.css gives that theme Excalidraw's dark toolbar/menu values tinted with the app tokens. The paper is
+  `doc.background`: new boards get `boarddoc.DARK_PAPER` (#1f1e1c), the main menu's White paper / Dark paper switches it, and
+  the default pen colour follows the paper (`inkFor`).
   Live code cards (`web/cards.js`, imported by boards.js): an `embeddable` element whose link starts with `CARD_LINK`
   (`https://card.invalid/`, same constant in boarddoc.py) and whose `customData.card` = `{name, html, css, js, width}`
   (boarddoc `_clean_card`: strings up to 1 MB each, width 200-4000, default 1440; outline line `Code card "name" (W px wide,

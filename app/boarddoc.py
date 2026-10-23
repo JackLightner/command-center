@@ -23,7 +23,8 @@ from notedoc import NOTE_HREF, DocError, safe_href
 
 MAX_DOC_BYTES = 8_000_000
 MAX_ELEMENTS = 20_000
-EMPTY_DOC = {"type": "board", "elements": [], "files": {}, "background": "#ffffff"}
+DARK_PAPER = "#1f1e1c"                  # the app's own background; "#ffffff" is white paper (boards.js has both)
+EMPTY_DOC = {"type": "board", "elements": [], "files": {}, "background": DARK_PAPER}
 
 TYPES = {"rectangle", "diamond", "ellipse", "arrow", "line", "freedraw", "text", "image", "frame", "magicframe",
          "embeddable", "iframe"}

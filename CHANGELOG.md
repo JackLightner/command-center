@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.32.0 — 2026-10-22 — Boards show images in true colour
+Pictures on a board now look exactly like the original, and each board can be dark or white paper.
+### Changed
+- Boards no longer wash out images: whites stay white, blacks stay black and colours keep their punch.
+- New boards start on the app's warm dark background, with the toolbar and menus in the app's colours.
+### Added
+- White paper / Dark paper in a board's menu switches that board's paper; the pen colour switches with it.
+
 ## 0.31.0 — 2026-10-22 — Focus mode: spin for your next action
 Next action now picks one of your Top 3 for you and gives you a clock to focus on it.
 ### Added
