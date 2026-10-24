@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.37.1 — 2026-10-23 — Claude no longer stalls reading the changelog
+### Fixed
+- Asking Claude for the changelog could freeze its connection to the dashboard until restarted. It now answers right away.
+
 ## 0.37.0 — 2026-10-23 — Calendar views from a day to a year
 The calendar opens on this month, and the same timeline zooms from a week out to a whole year.
 ### Added

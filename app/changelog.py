@@ -108,8 +108,9 @@ def git_lines_added(root=None):
         return {}
     if _GIT_CACHE.get("stamp") != (root, stamp):
         try:
+            # stdin=DEVNULL: under the MCP server, stdin is the protocol pipe and git must not inherit it
             r = subprocess.run(["git", "-C", root, "log", "--format=@@%s", "--shortstat"], capture_output=True,
-                               text=True, encoding="utf-8", timeout=20,
+                               stdin=subprocess.DEVNULL, text=True, encoding="utf-8", timeout=20,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             found = lines_added(r.stdout) if r.returncode == 0 else {}
         except (OSError, subprocess.TimeoutExpired):
