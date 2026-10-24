@@ -754,6 +754,38 @@ a.tl-l:hover b{color:var(--text)}
 .tl-today{position:absolute;top:0;bottom:0;left:calc(var(--lw) + (100% - var(--lw)) * var(--p));width:0;border-left:1.5px solid var(--accent);pointer-events:none;z-index:3}
 .tl-today{font-style:normal}
 .tl-today b{position:absolute;top:46px;left:6px;font-size:13px;font-weight:600;color:var(--accent)}
+/* 6 months / year: thinner rows, no dates in the bars, events as markers; the year adds quarters above the months */
+.tl.tight .tl-r{min-height:36px}
+.tl.tight .tl-r>.tl-l{flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;padding:0 16px}
+.tl.tight .tl-l b{font-size:14px;flex:0 1 auto}
+.tl.tight .tl-l small{flex:1 1 0;min-width:0}
+.tl.tight .tl-b{top:9px;height:18px;padding:0;border-radius:5px}
+.tl.tight .tl-h .tl-a span{font-size:13px}
+.tl-r>.tl-a{overflow:hidden}
+.tl-b.task{background:rgba(250,246,236,.08)}
+.tl-g.wk{border-left-color:rgba(250,246,236,.035)}
+.tl-g.q{border-left-color:var(--line-2)}
+.tl.yr .tl-h{min-height:58px}
+.tl.yr .tl-h .tl-a span{padding-top:30px}
+.tl.yr .tl-h .tl-a span.tl-q{padding-top:8px;font-weight:600;color:var(--text-2)}
+.tl.yr .tl-g{top:58px}
+.tl.yr .tl-today b{top:64px}
+.tl-mk{z-index:1;position:absolute;height:14px;min-width:12px;padding:0;border-radius:0}
+.tl-mk::before{content:"";position:absolute;left:0;top:2px;width:10px;height:10px;border-radius:2px;background:var(--text-2);transform:rotate(45deg);transition:background .15s}
+.tl-mk i{position:absolute;left:6px;right:0;top:6px;height:2px;border-radius:2px;background:rgba(250,246,236,.22)}
+.tl-mk:hover::before{background:var(--text)}
+.tl-mk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* day view and the narrow month list */
+.cal-ag .tl-sec.now{color:var(--accent)}
+.cal-ag-r{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:18px;align-items:center;width:100%;padding:10px 16px;border-bottom:1px solid var(--line);text-align:left;text-decoration:none;color:var(--text);transition:background .15s}
+.cal-ag-r:hover{background:rgba(250,246,236,.025)}
+.cal-ag-r:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.cal-ag-r b{grid-column:1;font-weight:500;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-ag-r small{grid-column:1;font-size:13px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-ag-r.dim{opacity:.55}
+.cal-ag-p{grid-column:2;grid-row:1/span 2;position:relative;width:120px;height:6px;border-radius:99px;background:rgba(250,246,236,.08);overflow:hidden}
+.cal-ag-p i{position:absolute;left:0;top:0;bottom:0;background:var(--text-3);border-radius:inherit}
+@media (max-width:620px){.cal-ag-p{width:64px}}
 .cal-scrim{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
 .cal-m{width:min(460px,100%);background:var(--surface);border:1px solid var(--line-2);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
 .cal-m h3{font:400 22px/1.2 var(--serif)}
@@ -2619,14 +2651,42 @@ var EVENTS=[
  {id:'E5',t:'Black Friday',s:'2026-11-27',e:'2026-11-27'}
 ];
 var newE=10,CAL_K=[['test','Tests','i-flask'],['proj','Projects','i-kanban'],['event','Events','i-cal'],['closed','Closed','i-check']];
-var calF={test:true,proj:true,event:true,closed:false},calDays=56,calP='56',backTo=null,calNav=false;
-var CAL_PER=[['14','2 weeks'],['28','4 weeks'],['56','8 weeks'],['84','12 weeks'],['182','6 months']];
+var calF={test:true,proj:true,event:true,closed:false},backTo=null,calNav=false;
+/* views in menu order; picking one shows the period with today in it, the arrows step by its unit */
+var CAL_V=[['day','Today'],['week','This week'],['month','This month'],['6m','6 months'],['year','This year']],CAL_N={month:1,'6m':6,year:12};
+var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'],WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+var calV='month',calA=null,calCust=null;   // calA = first day of the period shown (null = the current one), calCust = [from,to] of a custom range
 function cf(){return calF}
 function weekStart(iso){return addDays(iso,-new Date(iso+'T00:00:00Z').getUTCDay())}
-function calDefStart(){return addDays(weekStart(TODAY),calDays>=28?-7:0)}
-var calS=calDefStart();
 function addDays(iso,n){var d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+function addMonths(iso,n){var y=+iso.slice(0,4),m=+iso.slice(5,7)-1+n;y+=Math.floor(m/12);m=(m%12+12)%12;return y+'-'+pad2(m+1)+'-01'}
 function pad2(n){return ('0'+n).slice(-2)}
+function calDay(iso){return WD[new Date(iso+'T00:00:00Z').getUTCDay()]+', '+iso2md(iso)}
+function calStartOf(v,iso){return v==='day'?iso:v==='week'?weekStart(iso):v==='year'?iso.slice(0,4)+'-01-01':iso.slice(0,7)+'-01'}
+function calRange(){
+  if(calCust)return {s:calCust[0],e:calCust[1]};
+  var s=calA||calStartOf(calV,TODAY),n=CAL_N[calV];
+  return {s:s,e:n?addDays(addMonths(s,n),-1):addDays(s,calV==='week'?6:0)};
+}
+function calStep(dir){
+  var r=calRange(),n;
+  if(calCust){n=dd(r.s,r.e)+1;calCust=[addDays(r.s,dir*n),addDays(r.e,dir*n)];return}
+  n=CAL_N[calV];calA=n?addMonths(r.s,dir*n):addDays(r.s,dir*(calV==='week'?7:1));
+}
+function calTitle(r){
+  var m=+r.s.slice(5,7)-1,y=r.s.slice(0,4),oy=y!==TODAY.slice(0,4)||r.e.slice(0,4)!==y?', '+r.e.slice(0,4):'';   // a day or week in another year names it
+  if(calV==='day'||r.s===r.e)return calDay(r.s)+oy;
+  if(calCust)return iso2md(r.s)+' – '+iso2md(r.e)+oy;
+  if(calV==='week')return tlFmt(r.s,r.e)+oy;
+  if(calV==='month')return MONTHS[m]+' '+y;
+  if(calV==='year')return y;
+  return MON[m]+' '+y+' – '+MON[+r.e.slice(5,7)-1]+' '+r.e.slice(0,4);
+}
+/* a day is a list; every longer period is the same timeline, tighter past 100 days (a month on a phone is a list) */
+function calLayout(r){
+  if(calCust)return r.s===r.e?'day':'tl';
+  return calV==='day'?'day':calV==='month'&&innerWidth<720?'list':'tl';
+}
 function projSpan(g){
   var s=g.s||'',e=g.e||'';
   TASKS.filter(function(x){return x.g===g.id}).forEach(function(x){
@@ -2642,64 +2702,126 @@ function calItems(){
   var ord={event:0,proj:1,test:2};
   return out.filter(function(i){var f=cf();return f[i.k]&&(f.closed||!i.dim)}).sort(function(a,b){return a.s.localeCompare(b.s)||(dd(b.s,b.e)-dd(a.s,a.e))||(ord[a.k]-ord[b.k])});
 }
+/* tasks due between s and e (day and week views only; they follow the Projects chip) */
+function calTasks(s,e){
+  if(!calF.proj)return [];
+  return TASKS.map(function(x){
+    var d=md2iso(x.due),g=GROUPS.filter(function(g){return g.id===x.g})[0];
+    return d&&d>=s&&d<=e&&(calF.closed||x.col!==4)?{k:'task',id:x.id,t:x.t,s:d,e:d,dim:x.col===4,href:'#projects/'+x.id,sub:g?g.name:'',pct:x.col===4?100:0}:null;
+  }).filter(Boolean).sort(function(a,b){return a.s.localeCompare(b.s)||(a.dim-b.dim)});
+}
 function renderCalTb(){
-  var per=CAL_PER.filter(function(p){return p[0]===calP})[0],label=per?per[1]:'Custom';
+  var cur=CAL_V.filter(function(v){return v[0]===calV})[0],label=calCust?'Custom':cur[1],r=calRange();
   $('#calTb').innerHTML=
    '<button class="tb cal-nav" id="calPrev" aria-label="Previous period"><svg class="ic" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>'+
    '<button class="tb cal-nav" id="calNext" aria-label="Next period"><svg class="ic"><use href="#i-chev"/></svg></button>'+
-   '<b class="cal-tb-title" id="calTitle"></b><button class="tb view" id="calToday">Today</button><span class="tbd"></span>'+
+   '<b class="cal-tb-title" id="calTitle"></b><span class="tbd"></span>'+
    '<div class="tbw"><button class="tb view dBtn" id="calPer" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-clock"/></svg>'+label+'<svg class="ic"><use href="#i-chd"/></svg></button>'+
-   '<div class="dpop tpop wide" role="menu" hidden>'+CAL_PER.map(function(p){return optBtn('data-per="'+p[0]+'"',p[1],calP===p[0])}).join('')+
-   '<div class="tps">Custom range</div><div class="cal-cust"><label>From<input type="date" id="calFrom" value="'+calS+'"></label><label>To<input type="date" id="calTo" value="'+addDays(calS,calDays-1)+'"></label><button class="btn primary" id="calApply">Apply</button></div></div></div><span class="tbd"></span>'+
+   '<div class="dpop tpop wide" role="menu" hidden>'+CAL_V.map(function(v){return optBtn('data-cv="'+v[0]+'"',v[1],!calCust&&calV===v[0])}).join('')+
+   '<div class="tps">Custom range</div><div class="cal-cust"><label>From<input type="date" id="calFrom" value="'+r.s+'"></label><label>To<input type="date" id="calTo" value="'+r.e+'"></label><button class="btn primary" id="calApply">Apply</button></div></div></div><span class="tbd"></span>'+
    CAL_K.map(function(k){return '<button class="cchip" data-ck="'+k[0]+'" aria-pressed="'+!!calF[k[0]]+'"><svg class="ic"><use href="#'+k[2]+'"/></svg>'+k[1]+'</button>'}).join('')+
    '<span class="cal-sp"></span>'+
    '<div class="split"><button class="btn primary" id="calAdd">Add</button><span class="tbw"><button class="btn primary caret dBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Add options"><svg class="ic"><use href="#i-chd"/></svg></button><div class="dpop tpop" role="menu" hidden><button class="opt" data-add-k="event">New event</button><button class="opt" data-add-k="test">New test</button><button class="opt" data-add-k="proj">New project</button></div></span></div>';
 }
 function calTicks(start,days){
   var end=addDays(start,days-1),out=[],d;
-  if(days>100){d=addDays(start.slice(0,7)+'-01',32);d=d.slice(0,7)+'-01';if(dd(start,d)>=12)out.push(start);while(d<=end){out.push(d);d=addDays(d,32);d=d.slice(0,7)+'-01'}}
+  if(days<=14){for(d=start;d<=end;d=addDays(d,1))out.push(d)}
+  else if(days>100){d=addDays(start.slice(0,7)+'-01',32);d=d.slice(0,7)+'-01';if(dd(start,d)>=12)out.push(start);while(d<=end){out.push(d);d=addDays(d,32);d=d.slice(0,7)+'-01'}}
   else{d=weekStart(start);if(d<start)d=addDays(d,7);if(d>start&&dd(start,d)>=4)out.push(start);while(d<=end){out.push(d);d=addDays(d,7)}}
   return out;
 }
-function renderTimeline(){
-  var g=$('#calGrid'),days=calDays,start=calS,end=addDays(start,days-1),items=calItems().filter(function(i){return i.s<=end&&i.e>=start});
-  $('#calTitle').textContent=iso2md(start)+' – '+iso2md(end);
+function calTick(t,start,days){
+  if(days<=14)return WD[new Date(t+'T00:00:00Z').getUTCDay()]+' '+(+t.slice(8));
+  if(days<=100||t.slice(8)!=='01')return iso2md(t);
+  var m=MON[+t.slice(5,7)-1];return t.slice(5,7)==='01'&&t!==start?m+' '+t.slice(0,4):m;
+}
+function renderTimeline(g,r){
+  var start=r.s,end=r.e,days=dd(start,end)+1,tight=days>100,yr=!calCust&&calV==='year';
+  var items=calItems().filter(function(i){return i.s<=end&&i.e>=start});
+  if(days<=14)items=items.concat(calTasks(start,end));
   var areaPx=Math.max(500,(g.clientWidth||1100)-260);
   function pos(i){var cs=i.s<start?start:i.s,ce=i.e>end?end:i.e;return {l:dd(start,cs)/days*100,w:(dd(cs,ce)+1)/days*100,cl:i.s<start,cr:i.e>end}}
-  var ticks=calTicks(start,days),head='<div class="tl-r tl-h"><div class="tl-l"></div><div class="tl-a">',grid='';
-  ticks.forEach(function(t,k){
-    var p=dd(start,t)/days*100;
-    head+='<span style="left:'+p+'%">'+iso2md(t)+'</span>';
-    if(t!==start)grid+='<i class="tl-g" style="--p:'+(p/100)+'"></i>';
+  var head='<div class="tl-r tl-h"><div class="tl-l"></div><div class="tl-a">',grid='',ticks=calTicks(start,days);
+  function line(d,cls){var p=dd(start,d)/days;grid+='<i class="tl-g'+(cls||'')+'" data-p="'+p+'" style="--p:'+p+'"></i>'}
+  ticks.forEach(function(t){
+    head+='<span style="left:'+(dd(start,t)/days*100)+'%">'+calTick(t,start,days)+'</span>';
+    if(t!==start)line(t,yr&&+t.slice(5,7)%3===1?' q':'');
   });
+  if(yr)[0,3,6,9].forEach(function(m,q){head+='<span class="tl-q" style="left:'+(dd(start,addMonths(start,m))/days*100)+'%">Q'+(q+1)+'</span>'});
+  /* up to two months: a faint line per day under the weekly ones, so every day is a column */
+  if(days>14&&days<=62)for(var d=addDays(start,1);d<=end;d=addDays(d,1))if(ticks.indexOf(d)<0)line(d,' wk');
   head+='</div></div>';
-  var out=head,secs=[['test','Tests','i-flask'],['proj','Projects','i-kanban']];
+  var out=head,secs=[['test','Tests','i-flask'],['proj','Projects','i-kanban'],['task','Tasks due','i-check']];
   secs.forEach(function(sc){
     var rows=items.filter(function(i){return i.k===sc[0]});if(!rows.length)return;
-    if(sc[0]==='test')rows.sort(function(a,b){return (a.dim-b.dim)||(b.run-a.run)||a.s.localeCompare(b.s)});else rows.sort(function(a,b){return a.s.localeCompare(b.s)});
+    if(sc[0]==='test')rows.sort(function(a,b){return (a.dim-b.dim)||(b.run-a.run)||a.s.localeCompare(b.s)});else if(sc[0]==='proj')rows.sort(function(a,b){return a.s.localeCompare(b.s)});
     out+='<div class="tl-sec"><svg class="ic"><use href="#'+sc[2]+'"/></svg>'+sc[1]+'</div>';
     rows.forEach(function(i){
-      var p=pos(i),rng=iso2md(i.s)+(i.e!==i.s?' – '+iso2md(i.e):''),narrow=p.w/100*areaPx<(rng.length*7+24);
-      out+='<div class="tl-r"><a class="tl-l" href="'+i.href+'"><b>'+esc(i.t)+'</b><small>'+esc(i.sub)+'</small></a><div class="tl-a"><a class="tl-b '+i.k+(i.dim?' dim':'')+(p.cl?' capl':'')+(p.cr?' capr':'')+'" href="'+i.href+'" title="'+esc(i.t)+' · '+rng+'" style="left:'+p.l+'%;width:'+p.w+'%"><i style="width:'+i.pct+'%"></i>'+(narrow?'':'<span>'+rng+'</span>')+'</a>'+(narrow?'<a class="tl-o" href="'+i.href+'" style="left:calc('+(p.l+p.w)+'% + 8px)">'+rng+'</a>':'')+'</div></div>';
+      var p=pos(i),rng=iso2md(i.s)+(i.e!==i.s?' – '+iso2md(i.e):''),narrow=tight||p.w/100*areaPx<(rng.length*7+24);
+      out+='<div class="tl-r"><a class="tl-l" href="'+i.href+'"><b>'+esc(i.t)+'</b><small>'+esc(i.sub)+'</small></a><div class="tl-a"><a class="tl-b '+i.k+(i.dim?' dim':'')+(p.cl?' capl':'')+(p.cr?' capr':'')+'" href="'+i.href+'" title="'+esc(i.t)+' · '+rng+'" style="left:'+p.l+'%;width:'+p.w+'%"><i style="width:'+i.pct+'%"></i>'+(narrow?'':'<span>'+rng+'</span>')+'</a>'+(narrow&&!tight?'<a class="tl-o" href="'+i.href+'" style="left:calc('+(p.l+p.w)+'% + 8px)">'+rng+'</a>':'')+'</div></div>';
     });
   });
   if(calF.event){
-    var ev=items.filter(function(i){return i.k==='event'}),lanes=[],pills='';
+    /* long periods show events as markers (name on hover) so they don't crowd each other */
+    var ev=items.filter(function(i){return i.k==='event'}),lanes=[],pills='',LH=tight?22:32;
     ev.forEach(function(i){
-      var p=pos(i),lw=Math.max(p.w,(i.t.length*7+44)/areaPx*100),lane=0;
+      var p=pos(i),lw=Math.max(p.w,(tight?14:i.t.length*7+44)/areaPx*100),lane=0,tip=esc(i.t)+' · '+iso2md(i.s)+(i.e!==i.s?' – '+iso2md(i.e):'');
       while(lanes[lane]!==undefined&&lanes[lane]>p.l)lane++;
       lanes[lane]=p.l+lw+.6;
-      pills+='<button class="tl-ev'+(p.cl?' capl':'')+'" data-ev="'+i.id+'" title="'+esc(i.t)+' · '+iso2md(i.s)+(i.e!==i.s?' – '+iso2md(i.e):'')+'" style="left:'+p.l+'%;width:'+lw+'%;top:'+(10+lane*32)+'px"><svg class="ic"><use href="#i-cal"/></svg><span>'+esc(i.t)+'</span></button>';
+      var st='left:'+p.l+'%;width:'+lw+'%;top:'+((tight?8:10)+lane*LH)+'px';
+      pills+=tight?'<button class="tl-mk" data-ev="'+i.id+'" title="'+tip+'" aria-label="'+tip+'" style="'+st+'"><i></i></button>'
+        :'<button class="tl-ev'+(p.cl?' capl':'')+'" data-ev="'+i.id+'" title="'+tip+'" style="'+st+'"><svg class="ic"><use href="#i-cal"/></svg><span>'+esc(i.t)+'</span></button>';
     });
-    out+='<div class="tl-sec"><svg class="ic"><use href="#i-cal"/></svg>Events</div><div class="tl-r tl-evr"><div class="tl-l"></div><div class="tl-a tl-evl" data-lane style="height:'+(20+Math.max(1,lanes.length)*32)+'px">'+pills+'</div></div>';
+    out+='<div class="tl-sec"><svg class="ic"><use href="#i-cal"/></svg>Events</div><div class="tl-r tl-evr"><div class="tl-l"></div><div class="tl-a tl-evl" data-lane style="height:'+((tight?16:20)+Math.max(1,lanes.length)*LH)+'px">'+pills+'</div></div>';
   }
   if(!items.length)out+='<p class="live-empty">Nothing in this range.</p>';
-  if(TODAY>=start&&TODAY<=end)out+='<i class="tl-today" style="--p:'+((dd(start,TODAY)+.5)/days)+'"><b>Today</b></i>';
-  g.innerHTML='<div class="tl">'+out+grid+'</div>';
+  if(TODAY>=start&&TODAY<=end){var tp=(dd(start,TODAY)+.5)/days;out+='<i class="tl-today" data-p="'+tp+'" style="--p:'+tp+'"><b>Today</b></i>'}
+  g.innerHTML='<div class="tl'+(tight?' tight':'')+(yr?' yr':'')+'">'+out+grid+'</div>';
+  calSnap();
 }
-function renderCalendar(){if($('#calGrid'))renderTimeline()}
+/* lines sit on whole pixels; at fractional positions the browser blurs some more than others and the grid looks uneven */
+function calSnap(){
+  var tl=$('#calGrid .tl');if(!tl||!tl.clientWidth)return;   // hidden: keep the percentage positions
+  var lw=parseFloat(getComputedStyle(tl).getPropertyValue('--lw'))||260,aw=tl.clientWidth-lw;
+  $$('[data-p]',tl).forEach(function(x){x.style.left=Math.round(lw+aw*x.dataset.p)+'px'});
+}
+function agRow(i){
+  var sub=i.k==='event'?(i.e!==i.s?iso2md(i.s)+' – '+iso2md(i.e):''):i.sub,
+      inner='<b>'+esc(i.t)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+(i.k==='test'||i.k==='proj'?'<span class="cal-ag-p"><i style="width:'+i.pct+'%"></i></span>':'');
+  return i.k==='event'?'<button class="cal-ag-r" data-ev="'+i.id+'">'+inner+'</button>':'<a class="cal-ag-r'+(i.dim?' dim':'')+'" href="'+i.href+'">'+inner+'</a>';
+}
+/* one day: what's on, what's due, what's running */
+function renderDay(g,d){
+  var items=calItems().filter(function(i){return i.s<=d&&i.e>=d}).concat(calTasks(d,d)),out='';
+  [['event','Events','i-cal'],['task','Tasks due','i-check'],['test','Tests','i-flask'],['proj','Projects','i-kanban']].forEach(function(sc){
+    var rows=items.filter(function(i){return i.k===sc[0]});if(!rows.length)return;
+    out+='<div class="tl-sec"><svg class="ic"><use href="#'+sc[2]+'"/></svg>'+sc[1]+'</div>'+rows.map(agRow).join('');
+  });
+  g.innerHTML='<div class="cal-ag">'+(out||'<p class="live-empty">Nothing on this day.</p>')+'</div>';
+}
+/* narrow screens: the month as a list by day */
+function renderList(g,r){
+  var by={},keys=[],out='';
+  calItems().filter(function(i){return i.s<=r.e&&i.e>=r.s}).forEach(function(i){var k=i.s<r.s?r.s:i.s;if(!by[k]){by[k]=[];keys.push(k)}by[k].push(i)});
+  keys.sort().forEach(function(k){out+='<div class="tl-sec'+(k===TODAY?' now':'')+'">'+calDay(k)+'</div>'+by[k].map(agRow).join('')});
+  g.innerHTML='<div class="cal-ag">'+(out||'<p class="live-empty">Nothing in this range.</p>')+'</div>';
+}
+function renderCalendar(){
+  var g=$('#calGrid');if(!g)return;
+  var r=calRange(),lay=calLayout(r),f=$('#calFrom'),t=$('#calTo');
+  $('#calTitle').textContent=calTitle(r);
+  g.classList.toggle('is-tl',lay==='tl');
+  if(lay==='day')renderDay(g,r.s);else if(lay==='list')renderList(g,r);else renderTimeline(g,r);
+  if(f&&t&&document.activeElement!==f&&document.activeElement!==t){f.value=r.s;t.value=r.e}
+}
 function refreshCal(){var v=$('#v-calendar');if(v&&v.classList.contains('is-active'))renderCalendar()}
-function calGoto(iso){if(iso<calS||iso>addDays(calS,calDays-1))calS=addDays(weekStart(iso),calDays>=28?-7:0);renderCalendar()}
+function calGoto(iso){
+  var r=calRange();
+  if(iso<r.s||iso>r.e){if(calCust){var s=weekStart(iso);calCust=[s,addDays(s,dd(r.s,r.e))]}else calA=calStartOf(calV,iso)}
+  renderCalendar();
+}
+var calNarrow=innerWidth<720;
+addEventListener('resize',function(){var n=innerWidth<720;if(n!==calNarrow){calNarrow=n;refreshCal()}else calSnap()});
 /* ----- add / edit form ----- */
 var calEsc=null;
 function closeCalForm(){var m=$('#calModal');if(m)m.remove();if(calEsc){document.removeEventListener('keydown',calEsc,true);calEsc=null}}
@@ -2747,13 +2869,12 @@ function openCalForm(kind,iso,ev){
 renderCalTb();
 $('#calTb').addEventListener('click',function(e){
   if(e.target.closest('.tpop'))e.stopPropagation();
-  if(e.target.closest('#calPrev')){calS=addDays(calS,-calDays);renderCalendar();return}
-  if(e.target.closest('#calNext')){calS=addDays(calS,calDays);renderCalendar();return}
-  if(e.target.closest('#calToday')){calS=calDefStart();renderCalendar();return}
-  var pp=e.target.closest('[data-per]');if(pp){calP=pp.dataset.per;calDays=+calP;calS=calDefStart();closePop();renderCalTb();renderCalendar();return}
+  if(e.target.closest('#calPrev')){calStep(-1);renderCalendar();return}
+  if(e.target.closest('#calNext')){calStep(1);renderCalendar();return}
+  var cv=e.target.closest('[data-cv]');if(cv){calV=cv.dataset.cv;calA=null;calCust=null;closePop();renderCalTb();renderCalendar();return}
   if(e.target.closest('#calApply')){
     var f=$('#calFrom').value,t=$('#calTo').value;if(!f||!t)return;if(t<f)t=f;
-    calS=f;calDays=Math.min(400,dd(f,t)+1);calP='custom';closePop();renderCalTb();renderCalendar();return;
+    calCust=[f,dd(f,t)>399?addDays(f,399):t];closePop();renderCalTb();renderCalendar();return;
   }
   var ck=e.target.closest('[data-ck]');if(ck){calF[ck.dataset.ck]=!calF[ck.dataset.ck];renderCalTb();renderCalendar();return}
   if(e.target.closest('#calAdd')){openCalForm('event',TODAY);return}
@@ -2763,7 +2884,7 @@ $('#calGrid').addEventListener('click',function(e){
   if(e.target.closest('a[href]')){calNav=true;return}
   var ev=e.target.closest('[data-ev]');if(ev){openCalForm('event',null,EVENTS.filter(function(x){return x.id===ev.dataset.ev})[0]);return}
   var ln=e.target.closest('[data-lane]');
-  if(ln){var r=ln.getBoundingClientRect(),i=Math.min(calDays-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*calDays)));openCalForm('event',addDays(calS,i))}
+  if(ln){var cr=calRange(),n=dd(cr.s,cr.e)+1,r=ln.getBoundingClientRect(),i=Math.min(n-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*n)));openCalForm('event',addDays(cr.s,i))}
 });
 renderCalendar();
 
@@ -3695,7 +3816,7 @@ var TILES=[
  ['today','Today','The one screen to open every morning.',['Scoreboard follows the funnel: trials, trial to paid, sales','Top 3 with its revenue reason, then channel KPIs','Live tests roll up from the Tests board']],
  ['projects','Projects','Custom groups, subtasks and a Monday-style toolbar.',['Edit every field in place','Comment threads, resize and delete','Finished projects roll up into Archive']],
  ['tests','Tests','The same board model, built for experiments.',['Groups, toolbar and inline editing like Projects','Click a test for its full, editable page','Closed tests roll up out of the way']],
- ['calendar','Calendar','Tests, projects and events on one timeline.',['Updates from the Tests and Projects boards','Choose the period, from 2 weeks to a custom range','Add an event, test or project, then jump back']],
+ ['calendar','Calendar','Tests, projects and events on one timeline.',['Updates from the Tests and Projects boards','Today, this week, this month, 6 months or the year','Add an event, test or project, then jump back']],
  ['loops','Reporting: by loop','A tab inside Reporting.',['Funnel, trend, and the chain from work to revenue','Gap box lists work with no revenue link','Same layout for every loop']],
  ['weekly','Weekly update','The email to Chad, drafted for you.',['Pulls finished tasks, KPIs, tests, priorities','Editable in place, draft-only to Outlook','Weekly recap sits beside it']]
 ];

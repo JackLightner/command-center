@@ -13,6 +13,21 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.37.0 — 2026-10-23 — Calendar views from a day to a year
+The calendar opens on this month, and the same timeline zooms from a week out to a whole year.
+### Added
+- The range menu offers Today, This week, This month, 6 months and This year. Picking one shows the current period; the arrows move a day, week, month, 6 months or year at a time.
+- Today is a list of the day's events, tasks due, running tests and active projects.
+- This week has a column per day and shows tasks due as well as tests, projects and events.
+- This month has a column per day, with the weeks marked.
+- 6 months and This year use slimmer rows and show events as markers (hover for the name). The year also shows its quarters.
+### Changed
+- The calendar opens on the current month instead of 8 weeks.
+- The calendar's lines are evenly drawn: 6 months shows one line per month instead of mixing week and month lines.
+- On a phone-sized screen the month is a list by day.
+### Removed
+- The Today button. Picking a view takes you back to the current period.
+
 ## 0.36.0 — 2026-10-22 — Changelog you can fold and search
 ### Added
 - A year of releases at the top of the Changelog, one square per day like GitHub's contribution grid. Click a day to see just its releases.

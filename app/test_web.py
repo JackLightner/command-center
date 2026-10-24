@@ -167,6 +167,15 @@ needed = ["TASKS", "TESTS", "GROUPS", "TG", "EVENTS", "SUBS", "GLANCE", "WEEKLY"
 missing = [n for n in needed if ("function " + n + "(") not in html and ("var " + n + "=") not in html
            and ("var " + n + " =") not in html and (", " + n + "=") not in html and ("," + n + "=") not in html]
 assert not missing, "mockup no longer defines: " + ", ".join(missing)
+# calendar: the range menu lists the views in this order and opens on This month; picking a view returns to the
+# current period, so there is no Today button
+assert "var CAL_V=[['day','Today'],['week','This week'],['month','This month'],['6m','6 months'],['year','This year']]" in mock, \
+    "the calendar's range menu must list Today, This week, This month, 6 months, This year in that order"
+assert "var calV='month'" in mock, "the calendar must open on This month"
+assert 'id="calToday"' not in mock, "the calendar's Today button was removed; picking a view goes back to the current period"
+for fn in ("calRange", "calStep", "calStartOf", "calLayout", "calTasks", "calSnap", "renderDay", "renderList",
+           "renderTimeline", "renderCalendar", "refreshCal", "calGoto", "openCalForm"):
+    assert ("function " + fn + "(") in mock, "the calendar needs the mockup function " + fn
 # completion moment + Hide completed: campaigns.js carries P.hideDone per board, and the counters, the exit
 # animation and the filter all live in the mockup
 for fn in ("scopeTasks", "hiddenDoneCount", "cntHTML", "lvAttr", "celebrate", "settleLinger", "fwAnchor", "showDone"):

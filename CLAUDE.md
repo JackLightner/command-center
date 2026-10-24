@@ -379,6 +379,13 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - Reporting tables live in `breakdown_tables` / `breakdown_rows` (define, then replace per date).
 - Calendar: tests and projects appear automatically from their own dates; `calendar_items` holds
   manual one-offs. `schedule_events` is the timed meeting list for a single day.
+  Calendar page (mockup only, no server change): the range menu is `CAL_V` (Today, This week, This month, 6 months,
+  This year) plus a custom range; it opens on This month (`calV`), picking a view shows the period with today in it
+  (`calA` = null), and the arrows step by the view's unit (`calStep`; `calRange` gives the dates). `calLayout` picks the
+  shape: a day is an agenda list (`renderDay`, with tasks due from `calTasks`), everything longer the one timeline
+  (`renderTimeline`: daily ticks up to 14 days, faint day lines up to 62, `tight` rows, month lines only and event markers
+  past 100 days, quarters in the year view); under 720px the month is the list `renderList`. `calSnap` moves every line
+  (`[data-p]`) to a whole pixel after each draw and on resize. Weeks start Sunday.
 - Schema changes: bump `SCHEMA_VERSION`, add a `_migrate_vN_to_vM` in db.py, and a test like
   `test_migration.py`. Back up first (`db.backup()`).
 
