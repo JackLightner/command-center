@@ -404,15 +404,76 @@
     toast(ids.length ? 'Top ' + ids.length + ' saved.' : 'Top 3 cleared.');
   }
 
+  /* ============================================ suggestions in Today's Top 3
+     Empty Top 3 slots fill with the best candidates (wrapup_candidates for today). Add puts one in,
+     Add all takes every one shown, Skip hides one for the rest of the day and the next takes its place. */
+  var G = { cands: null, at: 0, loading: false };
+  var SUGG_TTL = 60000;
+
+  function skipped() { try { return JSON.parse(remember(dismissKey('skip')) || '[]'); } catch (e) { return []; } }
+  function inTop3() { return TASKS.filter(function (x) { return x.top3; }); }       // done today still holds its slot
+  function openTop3() { return inTop3().filter(function (x) { return x.col !== 4; }); }
+  function suggestions() {
+    var room = MAX - inTop3().length, skip = skipped();
+    if (room <= 0 || !G.cands) return [];
+    return G.cands.filter(function (c) {
+      var t = taskBySid(c.id);
+      return t && t.col !== 4 && !t.top3 && skip.indexOf(c.id) < 0;
+    }).slice(0, room);
+  }
+  function loadSuggestions(force) {
+    if (G.loading || (!force && G.cands && Date.now() - G.at < SUGG_TTL)) return;
+    G.loading = true;
+    api('GET', '/top3/candidates?for=' + today() + '&limit=12').then(function (c) { G.cands = c; G.at = Date.now(); drawSuggestions(); },
+      function () { G.at = Date.now(); }).then(function () { G.loading = false; });
+  }
+  function drawSuggestions() {
+    var box = document.getElementById('top3'); if (!box) return;
+    var host = document.getElementById('wuSugg');
+    if (!host) {
+      host = el('<div class="wr-t3s" id="wuSugg" role="list" aria-label="Suggested for your top 3"></div>');
+      box.parentNode.insertBefore(host, box.nextSibling);
+      host.addEventListener('click', onSuggClick);
+    }
+    var list = suggestions(), start = inTop3().length;
+    var empty = box.querySelector('.live-empty');
+    if (empty) empty.hidden = !!list.length;
+    host.hidden = !list.length;
+    host.innerHTML = list.map(function (c, n) {
+      var t = esc(c.title), why = (c.reasons || []).slice(0, 3);
+      return '<div class="wr-t3s-row" role="listitem"><span class="wr-rank" aria-hidden="true">' + (start + n + 1) + '</span>' +
+        '<div><div class="wr-t">' + t + '</div>' + (why.length ? '<div class="wr-meta">' + esc(why.join(' · ')) + '</div>' : '') + '</div>' +
+        '<span class="wr-t3s-ctl"><button class="btn sm" data-sact="add" data-id="' + c.id + '" aria-label="Add ' + t + ' to your top 3">' + icon('plus') + 'Add</button>' +
+        '<button class="btn ghost sm" data-sact="skip" data-id="' + c.id + '" aria-label="Skip ' + t + ' today">Skip</button></span></div>';
+    }).join('') + (list.length > 1 ? '<div class="wr-t3s-all"><button class="btn primary sm" data-sact="all">Add all ' + list.length + '</button></div>' : '');
+  }
+  function addToTop3(ids) {
+    var rank = openTop3().reduce(function (m, x) { return Math.max(m, x.top3); }, 0);
+    ids.forEach(function (id) { var t = taskBySid(id); if (t && !t.top3 && t.col !== 4) t.top3 = ++rank; });
+    commit();                                                          // the connector saves the new ranks within a moment
+  }
+  function onSuggClick(e) {
+    var b = e.target.closest('[data-sact]'); if (!b) return;
+    var act = b.dataset.sact, id = +b.dataset.id, list = suggestions();
+    if (act === 'add') { addToTop3([id]); toast('Added to your top 3.'); }
+    else if (act === 'all') { addToTop3(list.map(function (c) { return c.id; })); toast('Top 3 set.'); }
+    else if (act === 'skip') { var s = skipped(); s.push(id); remember(dismissKey('skip'), JSON.stringify(s)); drawSuggestions(); }
+    var next = document.querySelector('#wuSugg [data-sact="add"]');   // keep the keyboard in the list
+    if (next) next.focus();
+  }
+  window.renderTop3 = (function (orig) {
+    return function () { orig.apply(this, arguments); drawSuggestions(); };
+  })(window.renderTop3);
+
   /* ================================================================ start */
   function onHash() { if (/^#wrapup/.test(location.hash) && S.ready) enter(); }
   window.addEventListener('hashchange', onHash);
   document.addEventListener('live:ready', function () {
-    mountView(); todayExtras();
+    mountView(); todayExtras(); loadSuggestions(true);
     if (/^#wrapup/.test(location.hash)) route();          // the router ran before this view existed (a reload on #wrapup)
     onHash();
   });
-  document.addEventListener('live:render', function () { todayExtras(); });
+  document.addEventListener('live:render', function () { todayExtras(); drawSuggestions(); loadSuggestions(); });
   setInterval(function () { if (S.ready) todayExtras(); }, 60000);        // the prompt appears on its own at the set time
-  if (S.ready) { mountView(); todayExtras(); onHash(); }
+  if (S.ready) { mountView(); todayExtras(); onHash(); loadSuggestions(true); }
 })();

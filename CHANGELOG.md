@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.40.0 — 2026-10-25 — Today suggests your Top 3
+### Added
+- Empty Top 3 slots on Today now show the best next tasks (overdue, due soon, high priority, already in progress, tied to
+  revenue) with why each was picked. Add takes one, Add all fills the Top 3, and Skip swaps in the next one for the rest
+  of the day.
+
 ## 0.39.0 — 2026-10-25 — The Weekly update becomes the Growth Update
 The page you show Chad in your 1-on-1: the week's numbers, what you'd talk about, what moved and what's next.
 ### Added
