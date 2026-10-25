@@ -785,6 +785,18 @@ def weekly_put():
                                         b.get("status", "draft"), b.get("options")))
 
 
+@app.get("/api/growth")
+def growth_get():
+    return jsonify(db.growth_update(request.args.get("week_start")))
+
+
+@app.put("/api/growth")
+def growth_put():
+    b = body()
+    return jsonify(db.save_growth(b.get("week_start"), b.get("headlines"), b.get("plan"), b.get("projects_shown"),
+                                  reset=b.get("reset") or ()))
+
+
 @app.get("/api/weekly/status")
 def weekly_status():
     return jsonify(db.weekly_status())

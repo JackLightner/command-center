@@ -77,6 +77,28 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `weekly_refreshed`, `weekly_skipped`, `weekly_drafted`, `weekly_schedule_changed`. live.js (weekly section) shows the
   saved draft or asks the server to build it, adds the schedule line (`#wkWhen`, inline editor) and the Covers line
   (`#wkCovers`); wrapup.js shows the "ready" nudge on Today (dismissable per day) and a line on the Wrap up screen.
+- Growth Update (schema v16): the Weekly update page as Jack shows it to Chad. `db.growth_update(ws)` (API `GET /api/growth`,
+  MCP `get_growth_update`) returns, for the week the page is on (`weekly_status().week`) or any listed week: `weeks` (this
+  one + up to 12 earlier rows, labelled with the days their report covers, `_growth_label`), `person` (whoever owns the
+  most work), `cards` (two rows, `GROWTH_CARDS` / `GROWTH_CARDS_2`: last 7 days to each metric's own newest day vs the 7
+  before, a percent change for every card, `series` / `prior_series` from `kpi_bars`; a past week ends on its last day),
+  `projects` (total / done / done in the period), `tests` (running + closed in the period, day N of M), `log` (finished
+  tasks by day, `revenue` = revenue_linked), and the two editor parts: `headlines` / `plan` (what Jack wrote, TipTap JSON
+  cleaned by `notedoc.clean_doc`; None = untouched) beside `auto_headlines` / `auto_plan` (the page's own pick, written as
+  markdown then `markdown_to_doc`). Headlines are scored by `HEADLINE_WEIGHTS` (revenue tasks per project, a test closed or
+  started, the biggest week-over-week moves, capped; top `HEADLINE_MAX`), a first guess meant to be tuned. The plan is open
+  tasks due in the 7 days from today (a past week: from its cutoff) by project, Top 3 tasks with no date, and tests ending.
+  `db.save_growth(ws, headlines, plan, projects_shown, headlines_md=, plan_md=, reset=)` (API `PUT /api/growth`, MCP
+  `save_growth_update` with markdown) stores them in `weekly_updates.headlines_doc` / `plan_doc` / `projects_shown` (+
+  `growth_edited_at`), only what is passed; the email build never touches them. Logged `growth_edited` at most once per week
+  per actor per 30 min. v16 also adds the `organic_key_events` metric (no feed yet, so its card says No data yet).
+  Front end: `web/growth.js` (ES module, imports TipTap like notebook.js) + `growth.css` (classes `gu-`), injected last by
+  build_web.py. It mounts `.gu` at the top of `#v-weekly` and hides the mockup's email (`.vhead`, `.wk`, still run by
+  live.js); "Email to Chad" (`gu-mail`) swaps the email back in. Cards and test rows reuse Today's classes (`.score .sc
+  .sc-l .sc-v .sc-d .dl .flow`, `.live .lt .lt-n .lt-p .lt-m`; test_web.py checks they exist). Editors save 0.8 s after
+  typing (PUT, keepalive on unload); Refresh puts the page's pick back (asks first if you edited). Projects are brick
+  towers, one brick per task (earlier / this week on top / to do); the picker saves `projects_shown`. It re-pulls every
+  60 s and on focus and only swaps an editor's text when you haven't edited it and aren't in it. `window.__growth`.
 - Schema v7: `tasks.position` / `tests.position` hold the manual order (drag to reorder); lists come back
   in that order. `db.reorder_items(kind, project, ids)` orders one group (and moves any listed item in
   from another group), `db.reorder_subtasks`, and `set_groups` orders the groups. The loop rule is no

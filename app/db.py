@@ -24,7 +24,7 @@ import weekly
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -80,6 +80,7 @@ WEEKLY_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 DEFAULT_WEEKLY_DAY, DEFAULT_WEEKLY_TIME = "Fri", "08:00"
 WEEKLY_COLS = ("period_start", "period_end", "generated_at", "generated_by", "edited_at", "drafted_at")
 WEEKLY_REFRESH = timedelta(minutes=5)   # an untouched built draft re-reads its facts at most this often
+GROWTH_COLS = ("headlines_doc", "plan_doc", "projects_shown", "growth_edited_at")   # v16: the Growth Update page
 TOP3_MAX = 3
 AUTO_RANK = "auto"   # internal marker: "put this task in the first free Top 3 slot"
 
@@ -155,6 +156,7 @@ def init_db():
         _migrate_v12_to_v13(conn)
         _migrate_v13_to_v14(conn)
         _migrate_v14_to_v15(conn)
+        _migrate_v15_to_v16(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -336,6 +338,18 @@ def _migrate_v14_to_v15(conn):
     """v15: Boards. A note can be a whiteboard: adds notes.kind ('page' for every existing note)."""
     if "kind" not in {r[1] for r in conn.execute("PRAGMA table_info(notes)")}:
         conn.execute("ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'page'")
+
+
+def _migrate_v15_to_v16(conn):
+    """v16: the Growth Update page. Each week's row keeps your Growth Headlines and Next Week Plan (editor JSON)
+    and which projects you chose to show. Adds the organic_key_events metric (no data until a feed sends it)."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(weekly_updates)")}
+    for col in GROWTH_COLS:
+        if col not in have:
+            conn.execute(f"ALTER TABLE weekly_updates ADD COLUMN {col} TEXT")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kpi_defs'").fetchone():
+        conn.execute("INSERT OR IGNORE INTO kpi_defs (metric_key,label,grp,unit,sort_order,agg,fmt,panel) "
+                     "VALUES ('organic_key_events','Organic key events','Earned','events',35,'sum','int','organic')")
 
 
 def _split_person(raw):
@@ -3290,6 +3304,287 @@ def mark_weekly_drafted(week_start, how="outlook"):
             c.execute("UPDATE weekly_updates SET drafted_at=? WHERE week_start=?", (_now(), ws))
             _log(c, "weekly_drafted", None, None, ws, how=how)
         return _weekly_out(_one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,))))
+
+
+# -------------------------------------------------- the Growth Update page
+# The Weekly update page as you show it to Chad: key numbers (last 7 days against the 7 before), Growth
+# Headlines and the Next Week Plan (both editable; until you edit them they are written from the week),
+# projects that moved, tests, and everything finished. Stored on the week's weekly_updates row.
+
+GROWTH_CARDS = (("free_trial_starts", None), ("trial_to_paid", None), ("sales_usd", None))
+GROWTH_CARDS_2 = (("organic_clicks", "Organic clicks"), ("organic_impressions", "Impressions"),
+                  ("organic_key_events", "Organic key events"), ("ai_referral_sessions", None),
+                  ("ai_key_events", "AI conversions"))
+# How the page picks its headlines: each candidate gets a weight and the top HEADLINE_MAX are written.
+# A first guess, meant to be tuned: tasks finished in a project, a test that closed or started, and the
+# key numbers that moved most week over week (the funnel counts more than the rest).
+HEADLINE_WEIGHTS = {"revenue_task": 2.0, "other_task": 0.5, "test_closed": 30.0, "test_started": 12.0,
+                    "kpi_funnel": 1.5, "kpi_other": 1.0, "kpi_min_pct": 5.0, "kpi_cap_pct": 30.0}
+HEADLINE_MAX = 5
+GROWTH_EDIT_GAP = timedelta(minutes=30)   # 'growth_edited' is logged at most once per week per actor in this gap
+
+
+def _fmt_kpi(v, fmt):
+    """A number as the page writes it: 4,905 · 14.4% · $134.8k · 3.25M."""
+    if v is None:
+        return "—"
+    if fmt == "pct":
+        return f"{v:.1f}%"
+    if fmt == "usd":
+        return f"${v / 1000:.1f}k" if abs(v) >= 1000 else f"${v:,.0f}"
+    if fmt == "k" and abs(v) >= 1_000_000:
+        return f"{v / 1_000_000:.2f}M"
+    if fmt == "k" and abs(v) >= 100_000:
+        return f"{v / 1000:.0f}k"
+    return f"{round(v):,}"
+
+
+def _growth_cards(end):
+    """Key numbers: each metric's last 7 days (to `end`, else its own newest day) against the 7 days before.
+    The change is a percent change for every card, rates too, as on Today."""
+    summ = {m["metric_key"]: m for m in kpi_summary(period="7d", compare="prev", end=end)["metrics"]}
+    out = []
+    for keys in (GROWTH_CARDS, GROWTH_CARDS_2):
+        row = []
+        for key, label in keys:
+            m = summ.get(key)
+            if not m:
+                continue
+            cur, prior = m.get("current"), m.get("prior")
+            card = {"key": key, "label": label or m["label"], "fmt": m.get("fmt"), "value": cur,
+                    "text": _fmt_kpi(cur, m.get("fmt")), "prior": prior, "window": m.get("window"),
+                    "pct": round((cur / prior - 1) * 100, 1) if cur is not None and prior else None,
+                    "series": [], "prior_series": []}
+            if cur is not None:
+                bars = kpi_bars(key, "7d", end)["bars"]
+                card["series"] = [b.get("value") for b in bars]
+                card["prior_series"] = [(b.get("prior") or {}).get("prev") for b in bars]
+            row.append(card)
+        out.append(row)
+    return out
+
+
+def _growth_projects(c, done_tasks):
+    """Every project: its tasks, how many are done, and how many were finished in the report period."""
+    wk = {}
+    for t in done_tasks:
+        if t.get("project"):
+            wk[t["project"]] = wk.get(t["project"], 0) + 1
+    out = []
+    for r in c.execute("SELECT project, COUNT(*), SUM(status='Completed') FROM tasks "
+                       "WHERE project IS NOT NULL AND TRIM(project)!='' GROUP BY project"):
+        out.append({"name": r[0], "total": r[1], "done": r[2] or 0, "week": wk.get(r[0], 0)})
+    out.sort(key=lambda p: (-p["week"], -p["done"], p["name"].lower()))
+    return out
+
+
+def _growth_tests(f, ref):
+    """Running tests and the ones closed in the period: day N of M (from their dates, as of `ref`) and days left."""
+    out, seen = [], set()
+    for t in f["running_tests"] + f["closed_tests"]:
+        if t["id"] in seen:
+            continue
+        seen.add(t["id"])
+        closed = t["status"] in ("Won", "Lost", "Inconclusive")
+        s, e = t.get("start_date"), t.get("end_date")
+        x = {"id": t["id"], "title": t["title"], "status": t["status"], "result": t.get("result"),
+             "closed": closed, "start_date": s, "end_date": e, "day": None, "of": None, "left": None}
+        if s and e:
+            of = (_d(e) - _d(s)).days + 1
+            day = of if closed else max(1, min(of, (ref - _d(s)).days + 1))
+            x.update(of=of, day=day, left=max(0, of - day))
+        out.append(x)
+    out.sort(key=lambda x: (x["closed"], x["left"] is None, x["left"] or 0))
+    return out
+
+
+def _growth_log(done_tasks):
+    """Everything finished in the period, by the day it was finished."""
+    days = []
+    for t in done_tasks:
+        d = (t.get("completed_at") or "")[:10]
+        if not d:
+            continue
+        if not days or days[-1]["date"] != d:
+            days.append({"date": d, "day": WEEKLY_DAYS[_d(d).weekday()], "items": []})
+        days[-1]["items"].append({"id": t["id"], "title": t["title"], "project": t.get("project"),
+                                  "revenue": bool(t.get("revenue_linked"))})
+    return days
+
+
+def _md_esc(s):
+    return re.sub(r"([\\*_`\[\]~=])", r"\\\1", str(s or "")).strip()
+
+
+def _growth_headlines_md(f, cards, projects):
+    """The page's own pick of the week's biggest talking points, weighted by HEADLINE_WEIGHTS."""
+    w, cand = HEADLINE_WEIGHTS, []
+    done = f["completed_tasks"]
+    for p in projects:
+        if p["week"]:
+            mine = [t for t in done if t.get("project") == p["name"]]
+            names, more = [t["title"] for t in mine][:3], p["week"] - min(3, len(mine))
+            score = sum(w["revenue_task"] if t.get("revenue_linked") else w["other_task"] for t in mine)
+            cand.append((score,
+                         f"**{_md_esc(p['name'])}: {p['week']} {'task' if p['week'] == 1 else 'tasks'} done this week** "
+                         f"({p['done']} of {p['total']}). " + "; ".join(_md_esc(n) for n in names)
+                         + (f"; and {more} more" if more > 0 else "") + "."))
+    for t in f["closed_tests"]:
+        res = t.get("result") or t["status"]
+        note = re.split(r"(?<=[.!?])\s", (t.get("result_note") or "").strip(), maxsplit=1)[0][:220]
+        cand.append((w["test_closed"], f"**Test closed: {_md_esc(t['title'])}.** {_md_esc(res)}."
+                     + (f" {_md_esc(note)}" if note else "")))
+    for t in f["started_tests"]:
+        cand.append((w["test_started"], f"**Test started: {_md_esc(t['title'])}**"
+                     + (f", runs to {weekly.iso2md(t['end_date'])}." if t.get("end_date") else ".")))
+    for i, row in enumerate(cards):
+        for k in row:
+            if k["pct"] is not None and abs(k["pct"]) >= w["kpi_min_pct"]:
+                cand.append((min(abs(k["pct"]), w["kpi_cap_pct"]) * (w["kpi_funnel"] if i == 0 else w["kpi_other"]),
+                             f"**{_md_esc(k['label'])} {'up' if k['pct'] > 0 else 'down'} {abs(k['pct']):.1f}%** "
+                             f"week over week, to {_md_esc(k['text'])}."))
+    cand.sort(key=lambda x: -x[0])
+    lines = [f"- {t}" for _, t in cand[:HEADLINE_MAX]]
+    return "\n".join(lines) or "- Nothing finished yet this week."
+
+
+def _growth_plan_md(c, first):
+    """Next Week Plan: open tasks due in the 7 days from `first`, by project, then Top 3 tasks with no date,
+    then tests that end in those days."""
+    last = first + timedelta(days=6)
+    rows = _rows(c.execute(TASK_STAR + " WHERE status!='Completed' AND due_date IS NOT NULL AND due_date<=? "
+                           "ORDER BY due_date, position", (last.isoformat(),)), _task_out)
+    top = _rows(c.execute(TASK_STAR + " WHERE status!='Completed' AND due_date IS NULL AND top3_rank IS NOT NULL "
+                          "ORDER BY top3_rank"), _task_out)
+    tests = _rows(c.execute(TEST_STAR + " WHERE status='Running' AND end_date>=? AND end_date<=? ORDER BY end_date",
+                            (first.isoformat(), last.isoformat())), _test_out)
+    groups = {}
+    for t in rows + top:
+        groups.setdefault(t.get("project") or "Other", []).append(t)
+    out = []
+    for name, items in groups.items():
+        out.append(f"### {_md_esc(name)}")
+        for t in items:
+            when = (("overdue, " if _d(t["due_date"]) < first else "") + WEEKLY_DAYS[_d(t["due_date"]).weekday()]
+                    + " " + weekly.iso2md(t["due_date"])) if t.get("due_date") else "Top 3"
+            out.append(f"- {'**' + _md_esc(t['title']) + '**' if t['status'] == 'In progress' else _md_esc(t['title'])} · *{when}*")
+    if tests:
+        out.append("### Tests")
+        for t in tests:
+            out.append(f"- {_md_esc(t['title'])} ends: decide what's next · *{WEEKLY_DAYS[_d(t['end_date']).weekday()]} {weekly.iso2md(t['end_date'])}*")
+    return "\n".join(out) or "- Nothing due next week."
+
+
+def _growth_person(c):
+    """The pill under the title: whoever owns the most work."""
+    r = c.execute("SELECT p.name, p.initials FROM people p JOIN task_owners o ON o.person_id=p.id "
+                  "WHERE p.active=1 GROUP BY p.id ORDER BY COUNT(*) DESC, p.id LIMIT 1").fetchone()
+    return {"name": r[0], "initials": r[1]} if r else None
+
+
+def _growth_label(start, end):
+    """A report's days, e.g. 'Oct 19 – 23' or 'Oct 30 – Nov 6' (end is the cutoff, excluded)."""
+    s, e = _dt(start).date(), (_dt(end) - timedelta(seconds=1)).date()
+    return (f"{s.strftime('%b')} {s.day} – {e.day}" if s.month == e.month
+            else f"{s.strftime('%b')} {s.day} – {e.strftime('%b')} {e.day}")
+
+
+def _growth_weeks(c, current, sched):
+    """The weeks the page's week picker offers: this one and the twelve before it that have a report,
+    each labelled with the days its report covers."""
+    have = [r[0] for r in c.execute("SELECT week_start FROM weekly_updates WHERE week_start<? "
+                                    "ORDER BY week_start DESC LIMIT 12", (current,))]
+    return [{"week": ws, "label": _growth_label(*_weekly_week(c, ws, sched)), "current": ws == current}
+            for ws in [current] + have]
+    return out
+
+
+def growth_update(week_start=None):
+    """Everything the Growth Update page shows for one week (default: the week the Weekly update page is on).
+    headlines / plan are your saved editor documents (None until you edit), auto_headlines / auto_plan what
+    the page writes itself from the week; *_md are the same as markdown."""
+    status = weekly_status()
+    current = status["week"]
+    ws = monday_of(_check_date(week_start) or current)
+    with tx() as c:
+        sched = get_weekly_schedule(c)
+        start, end = _weekly_week(c, ws, sched)
+        row = _one(c.execute("SELECT * FROM weekly_updates WHERE week_start=?", (ws,))) or {}
+        weeks = _growth_weeks(c, current, sched)
+        latest = _latest_data_date(c)
+        person = _growth_person(c)
+    upto = min(end, _fmt_dt(_nowdt() + timedelta(seconds=1)))      # up to and including this moment
+    f = week_facts(ws, start, upto if upto > start else end)
+    last_day = (_dt(end) - timedelta(seconds=1)).date()
+    is_current = ws >= current
+    # each metric to its own newest day, unless the week ended before the data does
+    cards = _growth_cards(None if is_current or last_day >= latest else last_day.isoformat())
+    with tx() as c:
+        projects = _growth_projects(c, f["completed_tasks"])
+        plan_first = _nowdt().date() if is_current else _dt(end).date()
+        auto_plan_md = _growth_plan_md(c, plan_first)
+    auto_head_md = _growth_headlines_md(f, cards, projects)
+    shown = json.loads(row["projects_shown"]) if row.get("projects_shown") else None
+    head = json.loads(row["headlines_doc"]) if row.get("headlines_doc") else None
+    plan = json.loads(row["plan_doc"]) if row.get("plan_doc") else None
+    return {"week": ws, "current_week": current, "is_current": is_current, "weeks": weeks,
+            "label": _growth_label(start, end),
+            "period_start": start, "period_end": end, "person": person, "cards": cards,
+            "headlines": head, "plan": plan,
+            "auto_headlines": notedoc.markdown_to_doc(auto_head_md), "auto_plan": notedoc.markdown_to_doc(auto_plan_md),
+            "headlines_md": notedoc.doc_to_markdown(head) if head else auto_head_md,
+            "plan_md": notedoc.doc_to_markdown(plan) if plan else auto_plan_md,
+            "projects": projects, "projects_shown": shown,
+            "tests": _growth_tests(f, min(_nowdt().date(), last_day)),
+            "log": _growth_log(f["completed_tasks"]), "done_count": len(f["completed_tasks"]),
+            "edited_at": row.get("growth_edited_at")}
+
+
+def save_growth(week_start, headlines=None, plan=None, projects_shown=None, headlines_md=None, plan_md=None,
+                reset=()):
+    """Save what you wrote on the Growth Update page for a week. headlines / plan: editor documents (or
+    headlines_md / plan_md as markdown, how Claude writes them). projects_shown: the project names to show.
+    Only what you pass changes. reset: any of 'headlines', 'plan', 'projects' goes back to the page's own pick."""
+    ws = monday_of(_check_date(week_start, "week_start") or weekly_status(run=False)["week"])
+    sets = {}
+    if headlines_md is not None:
+        headlines = notedoc.markdown_to_doc(headlines_md)
+    if plan_md is not None:
+        plan = notedoc.markdown_to_doc(plan_md)
+    try:
+        if headlines is not None:
+            sets["headlines_doc"] = json.dumps(notedoc.clean_doc(headlines))
+        if plan is not None:
+            sets["plan_doc"] = json.dumps(notedoc.clean_doc(plan))
+    except notedoc.DocError as e:
+        raise DashboardError(str(e))
+    if projects_shown is not None:
+        if not isinstance(projects_shown, list) or len(projects_shown) > 500 or \
+                any(not isinstance(p, str) or len(p) > 300 for p in projects_shown):
+            raise DashboardError("projects_shown must be a list of project names")
+        sets["projects_shown"] = json.dumps(list(dict.fromkeys(projects_shown)))
+    for r in reset or ():
+        col = {"headlines": "headlines_doc", "plan": "plan_doc", "projects": "projects_shown"}.get(r)
+        if not col:
+            raise DashboardError(f"reset takes headlines, plan or projects, not '{r}'")
+        sets[col] = None
+    if not sets:
+        raise DashboardError("nothing to save")
+    now = _now()
+    with tx() as c:
+        c.execute("INSERT OR IGNORE INTO weekly_updates (week_start, updated_at) VALUES (?, ?)", (ws, now))
+        c.execute("UPDATE weekly_updates SET " + ", ".join(f"{k}=?" for k in sets) + ", growth_edited_at=? "
+                  "WHERE week_start=?", (*sets.values(), now, ws))
+        since = (_nowdt() - GROWTH_EDIT_GAP).strftime("%Y-%m-%d %H:%M:%S")
+        if not c.execute("SELECT 1 FROM activity_log WHERE kind='growth_edited' AND title=? AND actor=? AND at>=?",
+                         (ws, _ACTOR.get() or DEFAULT_ACTOR, since)).fetchone():
+            _log(c, "growth_edited", None, None, ws, parts=sorted(k.split("_")[0] for k in sets))
+        row = _one(c.execute("SELECT headlines_doc, plan_doc, projects_shown, growth_edited_at FROM weekly_updates "
+                             "WHERE week_start=?", (ws,)))
+    return {"week": ws, "headlines": json.loads(row["headlines_doc"]) if row["headlines_doc"] else None,
+            "plan": json.loads(row["plan_doc"]) if row["plan_doc"] else None,
+            "projects_shown": json.loads(row["projects_shown"]) if row["projects_shown"] else None,
+            "edited_at": row["growth_edited_at"]}
 
 
 # =========================================================== sessions and activity

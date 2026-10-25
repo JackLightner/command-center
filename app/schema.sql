@@ -156,7 +156,13 @@ CREATE TABLE IF NOT EXISTS weekly_updates (
     generated_at TEXT,                -- last built from the week's facts
     generated_by TEXT,                -- schedule | ui | claude
     edited_at    TEXT,                -- first edit since the last build: the schedule leaves it alone from then on
-    drafted_at   TEXT                 -- Create Outlook draft (or Copy) pressed: the nudges stop
+    drafted_at   TEXT,                -- Create Outlook draft (or Copy) pressed: the nudges stop
+    -- the Growth Update page (v16): what you wrote (editor JSON; NULL = not touched, the page shows its
+    -- own pick) and which projects to show (JSON list of names; NULL = the ones with work done that week)
+    headlines_doc    TEXT,
+    plan_doc         TEXT,
+    projects_shown   TEXT,
+    growth_edited_at TEXT
 );
 
 -- Ordered project / test groups. tasks.project and tests.project hold the group name;

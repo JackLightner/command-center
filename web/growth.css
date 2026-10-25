@@ -1,0 +1,128 @@
+/* growth.css: the Growth Update (web/growth.js). Classes start gu-; the cards, arrows and test rows reuse Today's
+   own classes (.score .sc .dl .flow .live .lt) so the two pages stay the same. */
+#v-weekly.gu-on>.vhead,#v-weekly.gu-on>.wk{display:none}
+#v-weekly.gu-on.gu-mail>.vhead,#v-weekly.gu-on.gu-mail>.wk{display:flex}
+#v-weekly.gu-on.gu-mail>.wk{display:grid}
+#v-weekly.gu-on.gu-mail>.vhead h1,#v-weekly.gu-on.gu-mail>.vhead>div>p{display:none}
+#v-weekly.gu-mail .gu-wrap{display:none}
+
+.gu-top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap;margin-bottom:6px}
+.gu-h1{font:400 40px/1.05 var(--serif);letter-spacing:-.015em}
+.gu-who{margin-top:14px;min-height:34px}
+.gu-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 14px 4px 4px;border-radius:99px;background:var(--surface-2);font-size:14px;font-weight:500}
+.gu-av{width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:inline-grid;place-items:center;font-size:12px;font-weight:700}
+.gu-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gu-wsel{position:relative;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface)}
+.gu-wsel>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:34px;height:34px;padding:0 6px;border-radius:7px;color:var(--text-2)}
+.gu-wsel>button:hover:not(:disabled){background:var(--surface-2);color:var(--text)}
+.gu-wsel>button:disabled{opacity:.35;cursor:default}
+.gu-wsel .gu-wbtn{min-width:150px;padding:0 12px;font-size:14px;font-weight:500;color:var(--text)}
+.gu-wsel>button:focus-visible,.gu-tb button:focus-visible,.gu-picklist label:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+
+.gu-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:30;min-width:230px;max-height:360px;overflow:auto;padding:6px;
+  background:var(--surface-2);border:1px solid var(--line-2);border-radius:10px;box-shadow:0 12px 32px -8px rgba(0,0,0,.5)}
+.gu-pop>button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;height:36px;padding:0 10px;border-radius:7px;font-size:14px;color:var(--text-2)}
+.gu-pop>button:hover,.gu-pop>button[aria-selected=true]{background:var(--surface-3);color:var(--text)}
+.gu-pop small{font-size:12px;color:var(--text-3)}
+
+.gu-wrap{display:flex;flex-wrap:wrap;gap:0 48px;align-items:flex-start}
+.gu-main{flex:999 1 560px;min-width:0;max-width:1000px}
+.gu-sec{margin-top:44px}
+.gu-sec>h2,.gu-sh h2{font:400 24px/1.2 var(--serif);margin-bottom:14px}
+.gu-sh{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.gu-sh h2{margin:0 0 14px}
+
+/* key numbers: Today's At A Glance cards, with a second row for search and AI */
+.gu-score{margin:0}
+.gu-score .sc{min-width:0}
+.gu-score .sc-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gu-k2{grid-template-columns:repeat(var(--n),minmax(0,1fr));border-top:1px solid var(--line)}
+.gu-k2 .sc{padding:18px 18px 20px}
+.gu-k2 .sc-l{font-size:14px}
+.gu-k2 .sc-v{font-size:28px;margin:8px 0 4px}
+.gu-k2 .sc-d,.gu-k2 .sc-d .dl{font-size:14px}
+.gu-k2 .sc-d{margin-bottom:12px}
+.gu-k2 .gu-spark{height:40px}
+.gu-score .score-b>.sc:first-child{border-left:0}
+.gu-spark{position:relative;height:60px}
+.gu-spark svg{display:block;width:100%;height:100%;overflow:visible}
+.gu-area{fill:rgba(250,246,236,.06)}
+.gu-prior{fill:none;stroke:var(--text-3);stroke-width:1.4;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
+.gu-line{fill:none;stroke:#d6d3c9;stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.gu-dot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--text)}
+.gu-k2 .gu-dot{width:8px;height:8px;margin:-4px 0 0 -4px}
+
+/* the two editors */
+.gu-ed{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.gu-ed:focus-within{border-color:var(--line-2)}
+.gu-tb{display:flex;align-items:center;flex-wrap:wrap;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.gu-tb button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:32px;height:32px;padding:0 8px;border-radius:6px;color:var(--text-2);font-size:13px}
+.gu-tb button:hover{background:var(--surface-3);color:var(--text)}
+.gu-tb button[aria-pressed=true]{background:var(--surface-3);color:var(--text)}
+.gu-tb b,.gu-tb i,.gu-tb u,.gu-tb s{font-size:14px}.gu-tb i{font-family:var(--serif)}
+.gu-sep{width:1px;height:18px;background:var(--line-2);margin:0 4px}
+.gu-fill{flex:1}
+.gu-sw{display:block;width:10px;height:3px;border-radius:2px;background:var(--accent);margin-left:-4px;align-self:flex-end;margin-bottom:8px}
+.gu-refresh.gu-ask{color:var(--accent)}
+.gu-host .ProseMirror{outline:none;padding:20px 26px 16px;font-size:16px;line-height:1.6;color:var(--text-2);caret-color:var(--accent);min-height:72px}
+.gu-host .ProseMirror h3{margin:18px 0 6px;font:400 19px/1.3 var(--serif);color:var(--text)}
+.gu-host .ProseMirror h3:first-child{margin-top:0}
+.gu-host .ProseMirror p{margin:0 0 10px}
+.gu-host .ProseMirror ul,.gu-host .ProseMirror ol{margin:0 0 10px;padding-left:22px}
+.gu-host .ProseMirror li{margin:0 0 8px;padding-left:4px}
+.gu-host .ProseMirror li p{margin:0}
+.gu-host .ProseMirror li::marker{color:var(--text-3)}
+.gu-host .ProseMirror strong{color:var(--text);font-weight:600}
+.gu-host .ProseMirror em{color:var(--text-3)}
+.gu-host .ProseMirror mark{color:var(--text);border-radius:3px;padding:0 2px}
+.gu-host .ProseMirror a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.gu-host .ProseMirror p.is-editor-empty:first-child::before{content:attr(data-placeholder);float:left;height:0;pointer-events:none;color:var(--text-3)}
+
+/* projects: brick towers, one brick per task, this week's stacked on top */
+.gu-pick{position:relative}
+.gu-picklist{min-width:300px}
+.gu-picklist label{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;cursor:pointer;font-size:14px;color:var(--text)}
+.gu-picklist label:hover{background:var(--surface-3)}
+.gu-picklist input{width:16px;height:16px;margin:0;accent-color:var(--text)}
+.gu-picklist span{flex:1}
+.gu-towers{display:flex;flex-wrap:wrap;align-items:flex-end;gap:28px 36px;padding-top:6px}
+.gu-tower{display:flex;flex-direction:column;align-items:center;width:96px}
+.gu-bricks{display:flex;flex-direction:column-reverse;justify-content:flex-start;gap:2px;height:var(--stack);padding-bottom:6px;width:100%;align-items:center;border-bottom:1px solid var(--line-2)}
+.gu-bricks i{display:block;width:64px;height:var(--bh);border-radius:2px;flex:none}
+.gu-bricks i.e,.gu-key i.e{background:#6b6860}
+.gu-bricks i.w,.gu-key i.w{background:var(--text)}
+.gu-bricks i.o,.gu-key i.o{box-shadow:inset 0 0 0 1px rgba(250,246,236,.22)}
+.gu-pn{margin-top:10px;font-size:13px;line-height:1.3;color:var(--text-2);text-align:center;overflow-wrap:anywhere}
+.gu-key{display:flex;gap:22px;margin-top:20px;font-size:12.5px;color:var(--text-3)}
+.gu-key span{display:inline-flex;align-items:center;gap:7px}
+.gu-key i{display:inline-block;width:14px;height:6px;border-radius:2px}
+.gu-proj .live-empty,.gu-tests .live-empty{border-top:0}
+
+/* tests: Today's Live tests rows */
+.gu-tests .lt:first-child{border-top:0}
+.gu-tests .lt.gu-closed .lt-p i{background:var(--text-3)}
+
+/* everything finished, by day */
+.gu-log{flex:1 1 320px;min-width:0;max-width:440px;margin-top:44px;padding:24px 28px 28px;background:var(--rail);border:1px solid var(--line);border-radius:12px}
+.gu-log h2{display:flex;align-items:baseline;gap:12px;font:400 22px/1.2 var(--serif)}
+.gu-log h2 span{font:13px var(--ui);color:var(--text-3)}
+.gu-lg{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px;color:var(--text-3)}
+.gu-lg i,.gu-it>i{display:block;width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.gu-day{margin-top:22px}
+.gu-day h3{display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text-2);padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line-2)}
+.gu-day h3 span+span{font-weight:400;color:var(--text-3)}
+.gu-it{display:flex;gap:10px;padding:5px 0;font-size:13.5px;color:var(--text-2)}
+.gu-it>i{margin-top:7px;background:var(--surface-3)}
+.gu-it.rv{color:var(--text)}.gu-it.rv>i{background:var(--accent)}
+.gu-it small{display:block;font-size:11.5px;color:var(--text-3)}
+
+@media (max-width:1180px){.gu-k2{grid-template-columns:repeat(3,minmax(0,1fr))}.gu-k2 .sc:nth-child(4){border-left:0}.gu-k2 .sc:nth-child(n+4){border-top:1px solid var(--line)}}
+@media (max-width:900px){
+  .gu-score .score-b,.gu-k2{grid-template-columns:minmax(0,1fr)}
+  .gu-score .sc{border-left:0;border-top:1px solid var(--line)}
+  .gu-score .score-b>.sc:first-child{border-top:0}
+  .gu-score .flow{display:none}
+  .gu-log{max-width:none}
+  .gu-h1{font-size:32px}
+}
+@media (prefers-reduced-motion:reduce){.gu-tb button{transition:none}}

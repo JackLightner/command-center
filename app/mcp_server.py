@@ -186,6 +186,30 @@ def get_weekly_update(week_start: str | None = None) -> dict | None:
 
 
 @mcp.tool()
+def get_growth_update(week_start: str | None = None) -> dict:
+    """The Growth Update page (the Weekly update page Jack shows Chad) for the week containing the date
+    (default: the week the page is on): key numbers (last 7 days vs the 7 before), headlines_md and plan_md
+    (what Jack wrote, else the page's own pick), projects with tasks done that week, tests, and the log of
+    everything finished. weeks lists the weeks the page can show."""
+    g = db.growth_update(week_start)
+    for k in ("headlines", "plan", "auto_headlines", "auto_plan"):
+        g.pop(k, None)
+    return g
+
+
+@mcp.tool()
+def save_growth_update(week_start: str | None = None, headlines_md: str | None = None, plan_md: str | None = None,
+                       projects_shown: list[str] | None = None, reset: list[str] | None = None) -> dict:
+    """Write the Growth Update's Growth Headlines and/or Next Week Plan as markdown (- lists, **bold**,
+    ### headings), and/or choose which projects show (their names). Only what you pass changes; reset (any of
+    headlines, plan, projects) puts that part back to the page's own pick. This replaces what Jack wrote:
+    read it first with get_growth_update and ask before overwriting his text."""
+    out = db.save_growth(week_start, projects_shown=projects_shown, headlines_md=headlines_md, plan_md=plan_md,
+                         reset=reset or ())
+    return {"week": out["week"], "projects_shown": out["projects_shown"], "edited_at": out["edited_at"]}
+
+
+@mcp.tool()
 def get_weekly_status() -> dict:
     """Where Chad's weekly update stands: schedule (day, time), the week the page shows, its period
     (period_start to period_end, the cutoff), due, built, ready (built and waiting for Jack to draft it in

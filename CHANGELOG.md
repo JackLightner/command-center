@@ -13,6 +13,19 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.39.0 — 2026-10-25 — The Weekly update becomes the Growth Update
+The page you show Chad in your 1-on-1: the week's numbers, what you'd talk about, what moved and what's next.
+### Added
+- Key numbers at the top in the same cards as Today: the last 7 days against the 7 before, with a small line for each.
+- Growth Headlines and a Next Week Plan you can write and format like a notebook page. Until you edit them they fill
+  themselves in: the biggest talking points of the week, and everything due in the next 7 days by project.
+- Projects as towers, one brick per task, with this week's work stacked on top. Choose which projects show.
+- Tests with the same progress bars as Today's Live tests, and everything you finished, day by day, beside the page.
+- A week picker to look back at earlier weeks, and your name under the title.
+- An Organic key events number, ready for when that data starts coming in.
+### Changed
+- The email to Chad is still there: Email to Chad shows it, with Copy, Create Outlook draft and the schedule as before.
+
 ## 0.37.1 — 2026-10-23 — Claude no longer stalls reading the changelog
 ### Fixed
 - Asking Claude for the changelog could freeze its connection to the dashboard until restarted. It now answers right away.

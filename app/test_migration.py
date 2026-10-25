@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 15
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 16
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -374,5 +374,31 @@ assert got["kind"] == "page" and got["markdown"].strip() == "Kept as it was"
 assert db.add_note("Flow", kind="board")["kind"] == "board"
 db.init_db()   # second run is a no-op
 print("v14 -> latest migration passed")
+
+# ---- a version-15 database (before the Growth Update): weekly rows gain the page's columns, drafts are kept
+path15 = os.path.join(tempfile.mkdtemp(), "v15.db")
+db.DB_PATH = path15
+db.init_db()
+conn = sqlite3.connect(path15)
+conn.executescript("""
+DROP TABLE weekly_updates;
+CREATE TABLE weekly_updates (week_start TEXT PRIMARY KEY, summary TEXT, priorities TEXT, options TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','reviewed','sent')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')), period_start TEXT, period_end TEXT, generated_at TEXT,
+  generated_by TEXT, edited_at TEXT, drafted_at TEXT);
+INSERT INTO weekly_updates (week_start, summary, priorities, edited_at) VALUES ('2026-10-12', 'kept', 'p', '2026-10-16 09:00:00');
+DELETE FROM kpi_defs WHERE metric_key='organic_key_events';
+PRAGMA user_version = 15;
+""")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert set(db.GROWTH_COLS) <= {r[1] for r in c.execute("PRAGMA table_info(weekly_updates)")}
+    assert c.execute("SELECT label FROM kpi_defs WHERE metric_key='organic_key_events'").fetchone()[0] == "Organic key events"
+assert db.get_weekly("2026-10-12")["summary"] == "kept"
+assert db.save_growth("2026-10-12", projects_shown=["P"])["projects_shown"] == ["P"]
+db.init_db()   # second run is a no-op
+print("v15 -> latest migration passed")
 
 print("migration test passed")

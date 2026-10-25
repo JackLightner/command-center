@@ -202,6 +202,18 @@ assert wk.count('class="btn') >= 3, "Weekly update needs its Regenerate, Copy an
 for marker in ("/weekly/status", "/weekly/generate", "/drafted", "/weekly/schedule", "wkWhen", "wkCovers", "S.weekly = boot.weekly"):
     assert marker in live, "live.js lost part of the weekly schedule: " + marker
 assert "dismiss-weekly" in open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read(), "Today nudges when the update is ready"
+# the Growth Update takes over the Weekly view (the email stays inside it, behind "Email to Chad") and reuses
+# Today's own card and Live tests classes, so those must keep their names in the mockup
+assert html.index('<script type="module" src="growth.js">') > html.index('src="notebook.js"') and 'href="growth.css"' in html
+gjs = open(os.path.join(ROOT, "web", "growth.js"), encoding="utf-8").read()
+assert "/growth" in gjs and "v-weekly" in gjs and "./vendor/tiptap/index.js" in gjs and "__live.weekly" in gjs
+for cls in (".score{", ".score-b{", ".sc{", ".sc-l{", ".sc-v{", ".sc-d{", ".flow{", ".dl{", ".live{", ".lt{", ".lt-n{", ".lt-p{", ".lt-m{",
+            'id="i-up"', 'id="i-down"', 'id="i-chev"'):
+    assert cls in mock, "growth.js reuses Today's " + cls
+r = c.get("/growth.js", headers=H)
+assert r.status_code == 200 and r.mimetype in ("text/javascript", "application/javascript")
+r = c.get("/api/growth", headers=H)
+assert r.status_code == 200 and {"cards", "projects", "tests", "log", "weeks", "auto_headlines"} <= set(r.get_json())
 ours = set(re.findall(r"\.(wk-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "live.css"), encoding="utf-8").read()))
 clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
 assert ours and not clash, "live.css reuses weekly class names the mockup already styles: " + ", ".join(clash)
