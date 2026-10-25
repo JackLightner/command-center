@@ -1,33 +1,46 @@
 /* growth.css: the Growth Update (web/growth.js). Classes start gu-; the cards, arrows and test rows reuse Today's
    own classes (.score .sc .dl .flow .live .lt) so the two pages stay the same. */
 
-.gu-top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap;margin-bottom:6px}
+/* header: the title with Export beside it, then one line under it: who, and which week (the report's date) */
+.gu-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px;row-gap:12px;padding-top:8px}
 .gu-h1{font:400 40px/1.05 var(--serif);letter-spacing:-.015em}
-.gu-who{margin-top:14px;min-height:34px}
+.gu-sub{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.gu-who:empty{display:none}
+.gu-who:not(:empty)+.gu-wsel::before{content:"";width:1px;height:18px;margin-right:10px;background:var(--line-2)}
 .gu-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 14px 4px 4px;border-radius:99px;background:var(--surface-2);font-size:14px;font-weight:500}
 .gu-av{width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:inline-grid;place-items:center;font-size:12px;font-weight:700}
-.gu-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.gu-wsel{position:relative;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface)}
-.gu-wsel>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:34px;height:34px;padding:0 6px;border-radius:7px;color:var(--text-2)}
+.gu-wsel{position:relative;display:flex;align-items:center;gap:2px}
+.gu-wsel>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:32px;height:32px;padding:0 6px;border-radius:8px;color:var(--text-2)}
 .gu-wsel>button:hover:not(:disabled){background:var(--surface-2);color:var(--text)}
 .gu-wsel>button:disabled{opacity:.35;cursor:default}
-.gu-wsel .gu-wbtn{min-width:150px;padding:0 12px;font-size:14px;font-weight:500;color:var(--text)}
+.gu-wsel .gu-wbtn{padding:0 10px;font-size:14px;font-weight:500;color:var(--text)}
 .gu-wsel>button:focus-visible,.gu-tb button:focus-visible,.gu-picklist label:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 
 .gu-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:30;min-width:230px;max-height:360px;overflow:auto;padding:6px;
   background:var(--surface-2);border:1px solid var(--line-2);border-radius:10px;box-shadow:0 12px 32px -8px rgba(0,0,0,.5)}
-.gu-pop>button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;height:36px;padding:0 10px;border-radius:7px;font-size:14px;color:var(--text-2)}
-.gu-pop>button:hover,.gu-pop>button[aria-selected=true]{background:var(--surface-3);color:var(--text)}
+.gu-pop>button,.gu-pop [role=option]{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;height:36px;padding:0 10px;border-radius:7px;font-size:14px;color:var(--text-2)}
+.gu-pop>button:hover,.gu-pop [role=option]:hover,.gu-pop [aria-selected=true]{background:var(--surface-3);color:var(--text)}
 .gu-pop small{font-size:12px;color:var(--text-3)}
-.gu-sched{position:relative}
-.gu-schedbtn{color:var(--text-2)}
-.gu-schedpop{min-width:220px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.gu-weekpop{left:0;right:auto;min-width:260px}
+.gu-sched{margin-top:6px;padding-top:6px;border-top:1px solid var(--line-2)}
+.gu-cut{display:flex;align-items:center;gap:8px;height:36px;padding:0 4px 0 10px;font-size:13px;color:var(--text-3)}
+.gu-cut span{flex:1}
+.gu-cut button{height:28px;padding:0 10px;border-radius:7px;font-size:13px;color:var(--text-2)}
+.gu-cut button:hover,.gu-cut button[aria-expanded=true]{background:var(--surface-3);color:var(--text)}
+.gu-cut button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.gu-schedpop{padding:6px 10px 8px;display:flex;flex-direction:column;gap:10px}
+.gu-schedpop[hidden]{display:none}
 .gu-schedpop label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--text-2)}
 .gu-schedpop select,.gu-schedpop input{height:32px;padding:0 8px;border-radius:7px;background:var(--surface-3);border:1px solid var(--line-2);color:var(--text);font:inherit;font-size:14px}
 .gu-schedpop .btn{align-self:flex-end}
 .gu-schedpop select:focus-visible,.gu-schedpop input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .gu-err{font-size:13px;color:var(--bad)}.gu-err[hidden]{display:none}
 .gu-export:disabled{opacity:.6;cursor:progress}
+@media (max-width:560px){
+  .gu-h1{font-size:32px}
+  .gu-export{width:36px;padding:0;justify-content:center}
+  .gu-export span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
 
 .gu-wrap{display:flex;flex-wrap:wrap;gap:0 48px;align-items:flex-start}
 .gu-main{flex:999 1 560px;min-width:0;max-width:1000px}
@@ -137,8 +150,7 @@ body.gu-print{width:1280px;margin:0;padding:48px 56px 56px;box-sizing:border-box
 .gu-print .view.is-active{animation:none}
 .gu-print .gu-tb,.gu-print .gu-pick,.gu-print .gu-sched,.gu-print .gu-export,.gu-print .gu-pop,
 .gu-print .gu-wsel>button:not(.gu-wbtn),.gu-print .lt .go{display:none}
-.gu-print .gu-wsel{border:0;background:none;padding:0}
-.gu-print .gu-wbtn{min-width:0;padding:0;color:var(--text-2);pointer-events:none}
+.gu-print .gu-wbtn{padding:0;color:var(--text-2);pointer-events:none}
 .gu-print .gu-wbtn svg{display:none}
 .gu-print .gu-host .ProseMirror{min-height:0}
 .gu-print .gu-host .ProseMirror p.is-editor-empty:first-child::before{content:none}

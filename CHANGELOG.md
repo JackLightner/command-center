@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.41.1 — 2026-10-25 — A calmer top of the Growth Update
+### Changed
+- Export PDF is the only button beside the title now. The week sits on the line under it, next to your name, the way
+  it reads on the PDF.
+- When each week's report closes moved to the bottom of the week list: open the week and choose Change.
+
 ## 0.41.0 — 2026-10-25 — Export the Growth Update as a PDF
 ### Added
 - Export PDF on the Growth Update saves the week as one tall PDF page that looks just like the page, ready to send to

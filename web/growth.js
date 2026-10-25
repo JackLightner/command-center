@@ -50,9 +50,9 @@ function mount() {
   G.root = document.createElement('div');
   G.root.className = 'gu';
   G.root.innerHTML =
-    '<div class="gu-top"><div><h1 class="gu-h1">Growth Update</h1><div class="gu-who"></div></div>' +
-      '<div class="gu-tools"><div class="gu-sched"></div><div class="gu-wsel"></div>' +
-      '<button class="btn gu-export" type="button" data-gu="export">' + path(IC.pdf) + '<span>Export PDF</span></button></div></div>' +
+    '<div class="gu-top"><h1 class="gu-h1">Growth Update</h1>' +
+      '<button class="btn gu-export" type="button" data-gu="export">' + path(IC.pdf) + '<span>Export PDF</span></button>' +
+      '<div class="gu-sub"><div class="gu-who"></div><div class="gu-wsel"></div></div></div>' +
     '<div class="gu-wrap"><div class="gu-main">' +
       '<section class="gu-sec"><h2>Key numbers</h2><div class="gu-k"></div></section>' +
       '<section class="gu-sec"><h2>Growth Headlines</h2>' + editorShell('headlines', 'Pull the week’s headlines again') + '</section>' +
@@ -102,18 +102,26 @@ function render(newWeek) {
   if (PRINT) printReady();
 }
 
-/* the weekly cutoff: when a week's report window closes (db.run_weekly_if_due fixes it then) */
+/* the weekly cutoff: when a week's report window closes (db.run_weekly_if_due fixes it then). It sits at the foot of
+   the week list, since it decides what a week is; Change opens the fields in place. */
 function hm12(t) { const p = String(t).split(':'), h = +p[0]; return (h % 12 || 12) + ':' + p[1] + ' ' + (h < 12 ? 'am' : 'pm'); }
 function renderSched() {
   const s = G.data.schedule, box = $('.gu-sched', G.root);
   if (!s || !box) return;
-  const open = !!$('.gu-sched .gu-pop:not([hidden])', G.root);
-  box.innerHTML = '<button type="button" class="btn sm gu-schedbtn" data-gu="sched" aria-haspopup="true" aria-expanded="' + open + '" ' +
-      'aria-label="Weekly cutoff: ' + s.day + ' ' + hm12(s.time) + '" title="Each week’s report closes then">' + path(IC.clock, 14) + '<span>' + s.day + ' ' + hm12(s.time) + '</span></button>' +
-    '<div class="gu-pop gu-schedpop"' + (open ? '' : ' hidden') + '><label>Day<select data-sched="day">' +
+  const form = $('.gu-schedpop', box);
+  if (form && !form.hidden) return;                         // being changed: leave the fields alone
+  box.innerHTML = '<div class="gu-cut">' + path(IC.clock, 14) + '<span>Closes ' + s.day + ' ' + hm12(s.time) + '</span>' +
+      '<button type="button" data-gu="sched" aria-expanded="false">Change</button></div>' +
+    '<div class="gu-schedpop" hidden><label>Day<select data-sched="day">' +
       DAYS.map(d => '<option' + (d === s.day ? ' selected' : '') + '>' + d + '</option>').join('') + '</select></label>' +
       '<label>Time<input type="time" data-sched="time" value="' + s.time + '"></label>' +
       '<p class="gu-err" hidden></p><button type="button" class="btn sm" data-gu="sched-save">Save</button></div>';
+}
+
+function toggleSched(btn) {
+  const form = $('.gu-schedpop', G.root), open = form.hidden;
+  form.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+  if (open) $('select', form).focus();
 }
 
 function saveSched() {
@@ -165,13 +173,16 @@ function exportPdf(btn) {
 
 function renderWeeks() {
   const d = G.data, i = d.weeks.findIndex(w => w.week === d.week), cur = d.weeks[i] || { label: d.label };
-  $('.gu-wsel', G.root).innerHTML =
+  const box = $('.gu-wsel', G.root), was = $('.gu-weekpop', box), open = !!(was && !was.hidden);
+  const sched = was ? $('.gu-sched', was) : null;           // kept as it is, so a cutoff being changed survives the refresh
+  box.innerHTML =
     '<button type="button" data-gu="older" aria-label="Previous week"' + (i >= d.weeks.length - 1 ? ' disabled' : '') + '>' + path(IC.prev, 14) + '</button>' +
-    '<button type="button" class="gu-wbtn" data-gu="weeks" aria-haspopup="listbox" aria-expanded="false">' + path(IC.cal, 15) + '<span>' + esc(cur.label) + '</span></button>' +
+    '<button type="button" class="gu-wbtn" data-gu="weeks" aria-haspopup="true" aria-expanded="' + open + '">' + path(IC.cal, 15) + '<span>' + esc(cur.label) + '</span></button>' +
     '<button type="button" data-gu="newer" aria-label="Next week"' + (i <= 0 ? ' disabled' : '') + '>' + path(IC.next, 14) + '</button>' +
-    '<div class="gu-pop" role="listbox" aria-label="Choose a week" hidden>' + d.weeks.map(w =>
+    '<div class="gu-pop gu-weekpop"' + (open ? '' : ' hidden') + '><div role="listbox" aria-label="Choose a week">' + d.weeks.map(w =>
       '<button type="button" role="option" data-week="' + w.week + '" aria-selected="' + (w.week === d.week) + '"><span>' + esc(w.label) + '</span>' +
-      (w.current ? '<small>This week</small>' : '') + '</button>').join('') + '</div>';
+      (w.current ? '<small>This week</small>' : '') + '</button>').join('') + '</div></div>';
+  $('.gu-weekpop', box).appendChild(sched || Object.assign(document.createElement('div'), { className: 'gu-sched' }));
 }
 
 function spark(c) {
@@ -343,7 +354,7 @@ window.addEventListener('beforeunload', () => {
 
 /* ================================================================ events */
 function closePops() {
-  $$('.gu-pop', G.root || document).forEach(p => { p.hidden = true; });
+  $$('.gu-pop, .gu-schedpop', G.root || document).forEach(p => { p.hidden = true; });
   $$('[data-gu="weeks"], [data-gu="pick"], [data-gu="sched"]', G.root || document).forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
 
@@ -362,7 +373,8 @@ function onClick(e) {
   const a = e.target.closest('[data-gu]');
   if (!a) return;
   const d = G.data, i = d ? d.weeks.findIndex(w => w.week === d.week) : -1;
-  if (a.dataset.gu === 'weeks' || a.dataset.gu === 'pick' || a.dataset.gu === 'sched') togglePop(a);
+  if (a.dataset.gu === 'weeks' || a.dataset.gu === 'pick') togglePop(a);
+  else if (a.dataset.gu === 'sched') toggleSched(a);
   else if (a.dataset.gu === 'older' && d && d.weeks[i + 1]) load(d.weeks[i + 1].week);
   else if (a.dataset.gu === 'newer' && d && d.weeks[i - 1]) load(d.weeks[i - 1].week);
   else if (a.dataset.gu === 'export') exportPdf(a);
