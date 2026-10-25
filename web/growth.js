@@ -1,8 +1,10 @@
 /* growth.js: the Weekly update page as the Growth Update, the page Jack shows Chad in their 1-on-1.
    An ES module (imports TipTap from vendor/tiptap/, like notebook.js), injected by build_web.py after the rest.
 
-   It takes over #v-weekly: the mockup's email editor (.vhead + .wk, still wired by live.js) stays in the page,
-   hidden, and "Email to Chad" swaps it in. Everything comes from GET /api/growth (db.growth_update): key numbers
+   It fills #v-weekly. Export PDF asks the server for the PDF (GET /api/growth/pdf: Edge prints web/print.html,
+   which loads this same file in print mode: body.gu-print, read-only, one tall page) and falls back to the print
+   dialog on that page if the server can't. The clock button sets the weekly cutoff. Everything comes from
+   GET /api/growth (db.growth_update): key numbers
    (last 7 days vs the 7 before, Today's card style), Growth Headlines and Next Week Plan (TipTap editors; the
    page's own pick until you edit, saved 0.8 s after typing with PUT /api/growth), projects as brick towers (one
    brick per task; this week's stack on top; the picker chooses which show), tests (Today's Live tests rows) and
@@ -12,8 +14,10 @@ import { Editor, StarterKit, Underline, Highlight, TextStyle, Color, Link, Place
 const SAVE_DELAY = 800, REFRESH_MS = 60000;
 const SAFE_HREF = /^(https?:\/\/[^\s/]|mailto:[^\s]|#notebook\/\d+$)/i;
 const PARTS = { headlines: 'Growth Headlines', plan: 'Next Week Plan' };
+const PRINT = document.body.classList.contains('gu-print');      // web/print.html: the PDF's page
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const G = { view: null, root: null, data: null, week: null, eds: {}, pending: {}, timer: null, saving: null,
-            confirm: {}, mail: false, loads: 0, refreshT: null };
+            confirm: {}, loads: 0, refreshT: null, exporting: false };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.prototype.slice.call(r.querySelectorAll(s));
@@ -21,7 +25,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const use = name => '<svg class="ic" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 const path = (d, w) => '<svg width="' + (w || 16) + '" height="' + (w || 16) + '" viewBox="0 0 16 16" aria-hidden="true"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const IC = { prev: 'M9.5 3.5L5 8l4.5 4.5', next: 'M6.5 3.5L11 8l-4.5 4.5', cal: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3',
-  list: 'M3 4h10M5 8h6M7 12h2', refresh: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3', mail: 'M2 4h12v8H2zM2 4l6 4.5L14 4',
+  list: 'M3 4h10M5 8h6M7 12h2', refresh: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3', pdf: 'M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10',
+  clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 5v3.2l2 1.3',
   ul: 'M6 4h8M6 8h8M6 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01', ol: 'M7 4h7M7 8h7M7 12h7M2 3h1.5v3M2 10h2.5L2 13h3',
   color: 'M4.5 11L8 3l3.5 8M5.8 8.2h4.4', chev: 'M4 6l4 4 4-4' };
 
@@ -46,8 +51,8 @@ function mount() {
   G.root.className = 'gu';
   G.root.innerHTML =
     '<div class="gu-top"><div><h1 class="gu-h1">Growth Update</h1><div class="gu-who"></div></div>' +
-      '<div class="gu-tools"><div class="gu-wsel"></div>' +
-      '<button class="btn gu-mailbtn" type="button" data-gu="mail">' + path(IC.mail) + '<span>Email to Chad</span></button></div></div>' +
+      '<div class="gu-tools"><div class="gu-sched"></div><div class="gu-wsel"></div>' +
+      '<button class="btn gu-export" type="button" data-gu="export">' + path(IC.pdf) + '<span>Export PDF</span></button></div></div>' +
     '<div class="gu-wrap"><div class="gu-main">' +
       '<section class="gu-sec"><h2>Key numbers</h2><div class="gu-k"></div></section>' +
       '<section class="gu-sec"><h2>Growth Headlines</h2>' + editorShell('headlines', 'Pull the week’s headlines again') + '</section>' +
@@ -58,8 +63,11 @@ function mount() {
   G.view.insertBefore(G.root, G.view.firstChild);
   G.root.addEventListener('click', onClick);
   G.root.addEventListener('change', onChange);
-  document.addEventListener('click', e => { if (!e.target.closest('.gu-pop, [data-gu="weeks"], [data-gu="pick"]')) closePops(); });
-  G.root.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.gu-pop:not([hidden])', G.root)) { closePops(); e.stopPropagation(); } });
+  document.addEventListener('click', e => { if (!e.target.closest('.gu-pop, [data-gu="weeks"], [data-gu="pick"], [data-gu="sched"]')) closePops(); });
+  G.root.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('.gu-pop:not([hidden])', G.root)) { closePops(); e.stopPropagation(); }
+    else if (e.key === 'Enter' && e.target.closest('.gu-schedpop')) { e.preventDefault(); saveSched(); }
+  });
   return true;
 }
 
@@ -89,8 +97,70 @@ function load(week, quiet) {
 function render(newWeek) {
   const d = G.data;
   $('.gu-who', G.root).innerHTML = d.person ? '<span class="gu-pill"><span class="gu-av">' + esc(d.person.initials) + '</span>' + esc(d.person.name) + '</span>' : '';
-  renderWeeks(); renderCards(); renderProjects(); renderTests(); renderLog();
+  renderWeeks(); renderSched(); renderCards(); renderProjects(); renderTests(); renderLog();
   Object.keys(PARTS).forEach(p => renderEditor(p, newWeek));
+  if (PRINT) printReady();
+}
+
+/* the weekly cutoff: when a week's report window closes (db.run_weekly_if_due fixes it then) */
+function hm12(t) { const p = String(t).split(':'), h = +p[0]; return (h % 12 || 12) + ':' + p[1] + ' ' + (h < 12 ? 'am' : 'pm'); }
+function renderSched() {
+  const s = G.data.schedule, box = $('.gu-sched', G.root);
+  if (!s || !box) return;
+  const open = !!$('.gu-sched .gu-pop:not([hidden])', G.root);
+  box.innerHTML = '<button type="button" class="btn sm gu-schedbtn" data-gu="sched" aria-haspopup="true" aria-expanded="' + open + '" ' +
+      'aria-label="Weekly cutoff: ' + s.day + ' ' + hm12(s.time) + '" title="Each week’s report closes then">' + path(IC.clock, 14) + '<span>' + s.day + ' ' + hm12(s.time) + '</span></button>' +
+    '<div class="gu-pop gu-schedpop"' + (open ? '' : ' hidden') + '><label>Day<select data-sched="day">' +
+      DAYS.map(d => '<option' + (d === s.day ? ' selected' : '') + '>' + d + '</option>').join('') + '</select></label>' +
+      '<label>Time<input type="time" data-sched="time" value="' + s.time + '"></label>' +
+      '<p class="gu-err" hidden></p><button type="button" class="btn sm" data-gu="sched-save">Save</button></div>';
+}
+
+function saveSched() {
+  const day = $('[data-sched="day"]', G.root).value, time = $('[data-sched="time"]', G.root).value, err = $('.gu-schedpop .gu-err', G.root);
+  call('PUT', '/weekly/schedule', { day, time }).then(() => { closePops(); load(G.week); }, e => { err.textContent = e.message; err.hidden = false; });
+}
+
+/* print mode: one page exactly as tall as the content, so the PDF reads like the screen */
+function printReady() {
+  const fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  fonts.then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+    const h = Math.ceil(document.documentElement.scrollHeight) + 24, w = Math.ceil(document.body.getBoundingClientRect().width);
+    let st = document.getElementById('gu-page-size');
+    if (!st) { st = document.createElement('style'); st.id = 'gu-page-size'; document.head.appendChild(st); }
+    st.textContent = '@page{size:' + w + 'px ' + h + 'px;margin:0}';
+    document.title = 'Growth Update – ' + G.data.label;
+    document.documentElement.dataset.ready = '1';
+    if (/[?&]dialog=1/.test(location.search) && !G.printed) {
+      G.printed = true;
+      window.addEventListener('afterprint', () => { call('POST', '/growth/' + G.week + '/exported', { how: 'print' }).catch(() => { }); }, { once: true });
+      window.print();
+    }
+  }, 100))));
+}
+
+/* Export PDF: the server prints it with Edge; if it can't, the print dialog opens on the same page */
+function exportPdf(btn) {
+  if (G.exporting || !G.week) return;
+  G.exporting = true;
+  const label = $('span', btn), was = label.textContent;
+  label.textContent = 'Exporting…'; btn.disabled = true;
+  const week = G.week, done = () => { G.exporting = false; label.textContent = was; btn.disabled = false; };
+  flush().then(() => fetch('/api/growth/pdf?week_start=' + week, { cache: 'no-store' })).then(r => {
+    if (!r.ok) throw new Error('fallback');
+    const cd = r.headers.get('Content-Disposition') || '', m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    return r.blob().then(b => {
+      const a = document.createElement('a'), url = URL.createObjectURL(b);
+      a.href = url; a.download = m ? decodeURIComponent(m[1]) : 'Growth Update.pdf';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      say('Exported.');
+      if (window.__live && window.__live.pull) window.__live.pull(true);
+    });
+  }).catch(() => {
+    const w = window.open('print.html?week=' + week + '&dialog=1', '_blank');
+    if (!w) say('Couldn’t make the PDF. Allow pop-ups for this page and try again.');
+  }).then(done, done);
 }
 
 function renderWeeks() {
@@ -193,7 +263,7 @@ function renderEditor(part, newWeek) {
   const wrap = $('.gu-ed[data-part="' + part + '"]', G.root), host = $('.gu-host', wrap);
   let ed = G.eds[part];
   if (!ed) {
-    ed = G.eds[part] = new Editor({ element: host, extensions: extensions(part), content: docFor(part),
+    ed = G.eds[part] = new Editor({ element: host, extensions: extensions(part), content: docFor(part), editable: !PRINT,
       editorProps: { attributes: { class: 'gu-doc', 'aria-label': PARTS[part], spellcheck: 'true' } },
       onUpdate: ({ editor }) => queue(part, editor.getJSON()),
       onSelectionUpdate: () => toolbar(part), onTransaction: () => toolbar(part) });
@@ -274,14 +344,14 @@ window.addEventListener('beforeunload', () => {
 /* ================================================================ events */
 function closePops() {
   $$('.gu-pop', G.root || document).forEach(p => { p.hidden = true; });
-  $$('[data-gu="weeks"], [data-gu="pick"]', G.root || document).forEach(b => b.setAttribute('aria-expanded', 'false'));
+  $$('[data-gu="weeks"], [data-gu="pick"], [data-gu="sched"]', G.root || document).forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
 
 function togglePop(btn) {
   const pop = btn.parentNode.querySelector('.gu-pop'), was = pop.hidden;
   closePops();
   pop.hidden = !was; btn.setAttribute('aria-expanded', String(was));
-  if (was) { const f = pop.querySelector('[aria-selected="true"], input'); if (f) f.focus(); }
+  if (was) { const f = pop.querySelector('[aria-selected="true"], input, select'); if (f) f.focus(); }
 }
 
 function onClick(e) {
@@ -292,10 +362,11 @@ function onClick(e) {
   const a = e.target.closest('[data-gu]');
   if (!a) return;
   const d = G.data, i = d ? d.weeks.findIndex(w => w.week === d.week) : -1;
-  if (a.dataset.gu === 'weeks' || a.dataset.gu === 'pick') togglePop(a);
+  if (a.dataset.gu === 'weeks' || a.dataset.gu === 'pick' || a.dataset.gu === 'sched') togglePop(a);
   else if (a.dataset.gu === 'older' && d && d.weeks[i + 1]) load(d.weeks[i + 1].week);
   else if (a.dataset.gu === 'newer' && d && d.weeks[i - 1]) load(d.weeks[i - 1].week);
-  else if (a.dataset.gu === 'mail') setMail(!G.mail);
+  else if (a.dataset.gu === 'export') exportPdf(a);
+  else if (a.dataset.gu === 'sched-save') saveSched();
 }
 
 function onChange(e) {
@@ -309,15 +380,6 @@ function onChange(e) {
   queue('projects', names);
 }
 
-/* "Email to Chad" shows the email the page has always drafted (live.js keeps it built and saved). */
-function setMail(on) {
-  G.mail = on;
-  G.view.classList.toggle('gu-mail', on);
-  const b = $('[data-gu="mail"]', G.root);
-  $('span', b).textContent = on ? 'Back to Growth Update' : 'Email to Chad';
-  if (on && window.__live && window.__live.weekly) window.__live.weekly.load();
-}
-
 /* ================================================================ routing */
 function onRoute() {
   setTimeout(() => {
@@ -328,6 +390,11 @@ function onRoute() {
 }
 
 function start() {
+  if (PRINT) {                     // the PDF's page: one week, read-only, no refreshing
+    const m = /[?&]week=(\d{4}-\d{2}-\d{2})/.exec(location.search);
+    if (mount()) load(m ? m[1] : null);
+    return;
+  }
   window.addEventListener('hashchange', onRoute);
   // the mockup shows a view by toggling .is-active (also after the loading screen, with no hash change)
   const v = document.getElementById('v-weekly');

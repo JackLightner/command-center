@@ -5,6 +5,9 @@
 The mockup (mockups/board.html) stays the single place you design in. This script copies it,
 adds a loading screen, and loads web/live.js after the mockup's own script, so every design
 change you make carries over when you re-run it. The server runs this each time it starts.
+
+It also writes web/print.html: the Growth Update alone, for its PDF (Edge prints it, app/pdfexport.py). It carries
+the mockup's own styles and icons, so the PDF looks like the page, but none of the app's scripts.
 """
 import os
 import re
@@ -13,6 +16,7 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "mockups", "board.html")
 OUT = os.path.join(ROOT, "web", "index.html")
+PRINT_OUT = os.path.join(ROOT, "web", "print.html")
 
 HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="stylesheet" href="live.css">\n<link rel="stylesheet" href="wrapup.css">\n'
@@ -36,7 +40,7 @@ SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script
 
 def main():
     with open(SRC, encoding="utf-8") as f:
-        html = f.read()
+        html = src = f.read()
     if "</head>" not in html or "</body>" not in html or "<body" not in html:
         sys.exit("mockups/board.html doesn't look like a full page; nothing written.")
 
@@ -50,6 +54,23 @@ def main():
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
     print(f"web/index.html built from the mockup ({len(html) // 1024} KB).")
+    build_print(src)
+
+
+def build_print(src):
+    """web/print.html: the mockup's styles and icon sprite, the Growth Update's CSS and growth.js in print mode."""
+    style = re.search(r"<style>.*?</style>", src, re.S)
+    sprite = re.search(r'<svg width="0" height="0"[^>]*>.*?</svg>', src, re.S)
+    if not style or not sprite:
+        sys.exit("mockups/board.html lost its <style> block or icon sprite; web/print.html not written.")
+    page = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Growth Update</title>\n'
+            + style.group(0) + '\n<link rel="stylesheet" href="growth.css">\n'
+            '<style>@page{size:1280px 4000px;margin:0}</style>\n'   # 1280px wide from the start; growth.js sets the height
+            '</head>\n<body class="gu-print">\n'
+            + sprite.group(0) + '\n<main class="gu-page"><section class="view is-active" id="v-weekly" data-view="weekly">'
+            '</section></main>\n<script type="module" src="growth.js"></script>\n</body>\n</html>\n')
+    with open(PRINT_OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write(page)
 
 
 def _with_class(attrs, cls):

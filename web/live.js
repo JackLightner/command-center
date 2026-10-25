@@ -248,7 +248,7 @@
     S.campaigns = boot.campaigns || [];
     S.campComments = (boot.comments && boot.comments.campaign) || {};
     S.wrapup = boot.wrapup || null;                  // prompt time, last night's note, tomorrow's plan
-    S.weekly = boot.weekly || null;                  // Chad's weekly update: schedule, period, ready to send
+    S.weekly = boot.weekly || null;                  // the weekly Growth Update: schedule, period, ready to export
     var needT = boot.tasks.some(function (t) { return !t.project; }), needS = boot.tests.some(function (t) { return !t.project; });
     setGroups(GROUPS, 'g', boot.groups.task, needT);
     setGroups(TG, 'tg', boot.groups.test, needS);
@@ -1122,209 +1122,6 @@
     }, function (e) { if (e.network) setOffline(true); else throw e; });
   }
 
-  /* ================================================================ weekly */
-  /* The email is built by the server (app/weekly.py): on its scheduled day and time, or when you press
-     Regenerate or change what's included. This page shows it, saves your edits (once you edit it, the schedule
-     leaves it alone) and tells the server when you take it to Outlook, which stops the reminders. */
-  var WK = { week: null, st: null, saveT: null, dirty: false, edited: false, genAt: null };
-  var WDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  var WDAY_LONG = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
-  function hm12(t) { var p = String(t).split(':'), h = +p[0]; return (h % 12 || 12) + ':' + p[1] + ' ' + (h < 12 ? 'am' : 'pm'); }
-  function whenOf(s) {        // 'YYYY-MM-DD HH:MM:SS' -> 'Fri Oct 16, 8:00 am'
-    if (!s) return '';
-    var d = new Date(s.slice(0, 10) + 'T12:00:00');
-    return WDAYS[(d.getDay() + 6) % 7] + ' ' + iso2md(s.slice(0, 10)) + ', ' + hm12(s.slice(11, 16));
-  }
-  function weeklyOpts() {
-    var inc = {}, labels = $$('#v-weekly .src label');
-    labels.forEach(function (l) { inc[l.textContent.replace(/\d+$|Balto$/, '').trim()] = l.querySelector('input').checked; });
-    var seg = $$('#v-weekly .seg-ctl button').filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
-    return { length: seg ? seg.textContent.trim() : 'Short', included: inc };
-  }
-  function mailParts() {
-    var b = reqEl('#v-weekly .mail-b'), subj = reqEl('#v-weekly .mail-h div:nth-child(2) span');
-    return { body: b, subject: subj };
-  }
-  function weeklySave() {
-    var mp = mailParts(); if (!mp.body || !WK.week) return Promise.resolve();
-    clearTimeout(WK.saveT);
-    var pri = '';
-    $$('#v-weekly .mail-b h2').forEach(function (h) { if (/^Priorities/.test(h.textContent) && h.nextElementSibling) pri = h.nextElementSibling.innerText.trim(); });
-    var o = weeklyOpts(); o.html = mp.body.innerHTML; o.subject = mp.subject.textContent.trim(); o.counts = WK.counts;
-    return api('PUT', '/weekly', { week_start: WK.week, summary: mp.body.innerText.trim(), priorities: pri, options: o })
-      .then(function (w) { WK.dirty = false; WK.edited = true; WK.row = w; weeklyMeta(); setOffline(false); },
-            function (e) { if (e.network) setOffline(true); else toast(e.message); });
-  }
-  function weeklyQueueSave() { WK.dirty = true; clearTimeout(WK.saveT); WK.saveT = setTimeout(weeklySave, 900); }
-  function weeklyCounts(c) {
-    if (!c) return;
-    WK.counts = c;
-    $$('#v-weekly .src label').forEach(function (l) {
-      var k = l.textContent.replace(/\d+$|Balto$/, '').trim(), sm = l.querySelector('small');
-      if (sm && c[k] != null) sm.textContent = c[k];
-    });
-  }
-  function weeklyPaint(w) {
-    var mp = mailParts(); if (!mp.body || !w) return;
-    var o = w.options || {};
-    if (o.html) mp.body.innerHTML = o.html;
-    else {                                                  // a draft Claude wrote as plain text
-      var h = '<h2>Update</h2><p contenteditable="true" spellcheck="false">' + esc(w.summary || '').replace(/\n/g, '<br>') + '</p>';
-      if (w.priorities) h += '<h2>Priorities for next week</h2><ul contenteditable="true" spellcheck="false">' +
-        w.priorities.split('\n').filter(Boolean).map(function (l) { return '<li>' + esc(l.replace(/^[-*]\s*/, '')) + '</li>'; }).join('') + '</ul>';
-      mp.body.innerHTML = h;
-    }
-    if (o.subject) mp.subject.textContent = o.subject;
-    if (o.length) $$('#v-weekly .seg-ctl button').forEach(function (b) { b.setAttribute('aria-pressed', b.textContent.trim() === o.length); });
-    if (o.included) $$('#v-weekly .src label').forEach(function (l) {
-      var k = l.textContent.replace(/\d+$|Balto$/, '').trim(), inp = l.querySelector('input');
-      if (inp && k in o.included) inp.checked = o.included[k] !== false;
-    });
-    weeklyCounts(w.counts || o.counts);
-    WK.row = w; WK.edited = !!w.edited_at; WK.genAt = w.generated_at || null; WK.dirty = false;
-    weeklyMeta();
-  }
-  /* "Covers Fri Oct 16, 8:00 am to Mon Oct 19, 8:00 am · Built by the schedule Mon 8:00 am" and the schedule line */
-  function weeklyMeta() {
-    var st = WK.st, w = WK.row || {}; if (!st) return;
-    var cov = reqEl('#wkCovers');
-    if (cov) {
-      var bits = [], by = { schedule: 'Built by the schedule', ui: 'Rebuilt by you', claude: 'Built by Claude', system: 'Built by the schedule' };
-      var span = whenOf(w.period_start || st.period_start) + ' to ' + (st.due ? whenOf(w.period_end || st.period_end) : 'now');
-      if (w.generated_at) bits.push((by[w.generated_by] || 'Built') + ' ' + whenOf(w.generated_at));
-      if (w.edited_at) bits.push('edited');
-      if (w.drafted_at) bits.push('taken to Outlook ' + whenOf(w.drafted_at));
-      if (!st.due && !w.edited_at) bits.push('builds itself ' + whenOf(st.period_end));
-      cov.innerHTML = '<label>Covers</label><span>' + esc(span) + (bits.length ? ' <i>· ' + esc(bits.join(' · ')) + '</i>' : '') + '</span>';
-    }
-    var line = reqEl('#wkWhen');
-    if (line && !line.classList.contains('editing')) {
-      line.innerHTML = '<span>Builds every ' + WDAY_LONG[st.schedule.day] + ' at ' + hm12(st.schedule.time) + '.</span>' +
-        '<button class="btn ghost sm" data-wk="sched" aria-expanded="false">Change</button>';
-    }
-  }
-  function weeklySchedForm() {
-    var line = reqEl('#wkWhen'), st = WK.st; if (!line || !st) return;
-    line.classList.add('editing');
-    line.innerHTML = '<label for="wkDay">Build it every</label><select id="wkDay">' +
-      WDAYS.map(function (d) { return '<option value="' + d + '"' + (d === st.schedule.day ? ' selected' : '') + '>' + WDAY_LONG[d] + '</option>'; }).join('') +
-      '</select><label for="wkTime">at</label><input id="wkTime" type="time" value="' + st.schedule.time + '" required>' +
-      '<button class="btn sm primary" data-wk="sched-save">Save</button><button class="btn ghost sm" data-wk="sched-cancel">Cancel</button>' +
-      '<span class="wk-err" role="alert" hidden></span>';
-    reqEl('#wkDay').focus();
-  }
-  function weeklySchedSave() {
-    var day = reqEl('#wkDay').value, tm = reqEl('#wkTime').value, err = reqEl('#wkWhen .wk-err');
-    if (!/^\d\d:\d\d$/.test(tm)) { err.textContent = 'Pick a time.'; err.hidden = false; return; }
-    api('PUT', '/weekly/schedule', { day: day, time: tm }).then(function (st) {
-      var was = WK.week;
-      S.weekly = st; WK.st = st;
-      reqEl('#wkWhen').classList.remove('editing');
-      toast('The update now builds every ' + WDAY_LONG[day] + ' at ' + hm12(tm) + '.');
-      if (st.week !== was) loadWeekly(); else weeklyMeta();
-    }, function (e) { err.textContent = e.message || 'That didn\'t save. Try again.'; err.hidden = false; });
-  }
-  function loadWeekly(force) {
-    return api('GET', '/weekly/status').then(function (st) {
-      WK.st = st; WK.week = st.week; S.weekly = st;
-      return api('GET', '/weekly?week_start=' + st.week).then(function (saved) {
-        if (!force && saved && (saved.edited_at || saved.generated_at)) { weeklyPaint(saved); return; }
-        return api('POST', '/weekly/generate', { week_start: st.week, options: weeklyOpts(), force: !!force }).then(weeklyPaint);
-      });
-    }).catch(function (e) { if (e.network) setOffline(true); else toast(e.message); });
-  }
-  function weeklyDrafted(how) {
-    if (!WK.week) return Promise.resolve();
-    return (WK.dirty ? weeklySave() : Promise.resolve()).then(function () {
-      return api('POST', '/weekly/' + WK.week + '/drafted', { how: how });
-    }).then(function (w) {
-      WK.row = w;
-      return api('GET', '/weekly/status').then(function (st) { WK.st = st; S.weekly = st; weeklyMeta(); document.dispatchEvent(new Event('live:render')); });
-    }, function (e) { if (e.network) setOffline(true); });
-  }
-  function plainMail() {
-    var mp = mailParts(); return mp.subject.textContent.trim() + '\n\n' + mp.body.innerText.trim();
-  }
-  /* Length or sections changed: rebuild now (asking first if you've edited it) */
-  function weeklyOptsChanged(undo) {
-    if (WK.edited && !confirm('Rebuild the draft with this change? Your edits will be replaced.')) { undo(); return; }
-    loadWeekly(true);
-  }
-  function wireWeekly() {
-    var v = reqEl('#v-weekly'); if (!v) return;
-    // the mockup's "Included" list: "Test results" now covers running, new and closed tests, and notes join the list
-    var src = reqEl('#v-weekly .src');
-    if (src) {
-      $$('label', src).forEach(function (l) {
-        Array.prototype.forEach.call(l.childNodes, function (n) { if (n.nodeType === 3 && /Test results/.test(n.nodeValue)) n.nodeValue = 'Tests'; });
-      });
-      var churn = $$('label', src).filter(function (l) { return /Churn call themes/.test(l.textContent); })[0];
-      var campLabel = document.createElement('label');
-      campLabel.innerHTML = '<input type="checkbox" checked>Campaigns<small>0</small>';
-      src.insertBefore(campLabel, churn || null);
-      var notesLabel = document.createElement('label');
-      notesLabel.innerHTML = '<input type="checkbox" checked>Wrap-up notes<small>0</small>';
-      src.insertBefore(notesLabel, churn || null);
-    }
-    var vh = v.querySelector('.vhead');
-    if (vh) vh.insertAdjacentHTML('afterend', '<div class="wk-when" id="wkWhen"></div>');
-    var mh = v.querySelector('.mail-h');
-    if (mh) mh.insertAdjacentHTML('beforeend', '<div class="wk-covers" id="wkCovers"></div>');
-    v.addEventListener('input', function (e) { if (e.target.closest('.mail-b, .mail-h')) weeklyQueueSave(); });
-    var btns = $$('.vhead .acts .btn', v);
-    if (btns[0]) btns[0].addEventListener('click', function () {
-      if ((WK.edited || WK.dirty) && !confirm('Rebuild the draft from this week? Your edits will be replaced.')) return;
-      clearTimeout(WK.saveT); WK.dirty = false;
-      loadWeekly(true).then(function () { toast('Draft rebuilt from this week.'); });
-    });
-    if (btns[1]) btns[1].addEventListener('click', function () {
-      (navigator.clipboard ? navigator.clipboard.writeText(plainMail()) : Promise.reject()).then(function () { toast('Copied.'); weeklyDrafted('copy'); },
-        function () { toast('Could not copy. Select the text and copy it.'); });
-    });
-    if (btns[2]) {
-      btns[2].addEventListener('click', function () {
-        var mp = mailParts(), body = mp.body.innerText.trim(), subj = mp.subject.textContent.trim();
-        weeklyDrafted('outlook');
-        if (body.length > 1500) {
-          (navigator.clipboard ? navigator.clipboard.writeText(plainMail()) : Promise.resolve()).then(function () {
-            toast('Long draft copied. Paste it into the new email.');
-          });
-          location.href = 'mailto:?subject=' + encodeURIComponent(subj);
-        } else location.href = 'mailto:?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
-      });
-    }
-    v.addEventListener('click', function (e) {
-      var wk = e.target.closest('[data-wk]');
-      if (wk) {
-        var a = wk.getAttribute('data-wk');
-        if (a === 'sched') weeklySchedForm();
-        else if (a === 'sched-save') weeklySchedSave();
-        else if (a === 'sched-cancel') { reqEl('#wkWhen').classList.remove('editing'); weeklyMeta(); reqEl('#wkWhen [data-wk="sched"]').focus(); }
-        return;
-      }
-      var sb = e.target.closest('.seg-ctl button'); if (!sb) return;
-      var was = $$('.seg-ctl button', v).filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
-      if (sb === was) return;
-      $$('.seg-ctl button', v).forEach(function (b) { b.setAttribute('aria-pressed', b === sb); });
-      weeklyOptsChanged(function () { $$('.seg-ctl button', v).forEach(function (b) { b.setAttribute('aria-pressed', b === was); }); });
-    });
-    v.addEventListener('keydown', function (e) {
-      if (!e.target.closest('#wkWhen.editing')) return;
-      if (e.key === 'Enter') { e.preventDefault(); weeklySchedSave(); }
-      else if (e.key === 'Escape') { reqEl('#wkWhen').classList.remove('editing'); weeklyMeta(); }
-    });
-    v.addEventListener('change', function (e) {
-      var inp = e.target.closest('.src input'); if (!inp) return;
-      weeklyOptsChanged(function () { inp.checked = !inp.checked; });
-    });
-    // the schedule built (or refreshed) the update while this page was open: show it, unless you're in it
-    document.addEventListener('live:render', function () {
-      var st = S.weekly;
-      if (!st || !/^#weekly/.test(location.hash) || WK.dirty || (document.activeElement && document.activeElement.closest('#v-weekly'))) return;
-      if (st.week !== WK.week || (st.generated_at && st.generated_at !== WK.genAt && !WK.edited)) loadWeekly();
-    });
-  }
-
   /* ============================================================== start up */
   function showFatal(msg) {
     document.body.classList.remove('live-loading');
@@ -1349,8 +1146,6 @@
           try { var u = JSON.parse(localStorage.getItem('dash.ui')); if (u && /^#[a-z]+(\/[\w.-]+)*$/i.test(u.page || '') && !/^#wrapup/.test(u.page)) last = u.page; } catch (e) { }
           location.replace(last);
         } else route();
-        wireWeekly();
-        if (/^#weekly/.test(location.hash)) loadWeekly();
         document.body.classList.remove('live-loading');
         var f = reqEl('#live-fatal'); if (f) f.classList.remove('show');
         S.ready = true;
@@ -1364,7 +1159,6 @@
     });
   }
 
-  window.addEventListener('hashchange', function () { if (S.ready && /^#weekly/.test(location.hash)) loadWeekly(); });
   setInterval(function () { if (S.ready && dirty()) syncAll(); }, 500);                 // push edits
   setInterval(function () { if (S.ready && !document.hidden) pull(false); }, 20000);     // pull changes made elsewhere (Claude)
   document.addEventListener('visibilitychange', function () { if (S.ready && !document.hidden) pull(false); });
@@ -1372,8 +1166,7 @@
   window.addEventListener('beforeunload', function (e) { if (S.ready && dirty()) { e.preventDefault(); e.returnValue = ''; } });
   var retry = reqEl('#live-retry'); if (retry) retry.addEventListener('click', function () { start(); });
   window.__live = { sync: syncAll, pull: pull, dirty: dirty, state: S, api: api, isoOf: isoOf, ping: ping,
-                    editing: editing, render: render,
-                    weekly: { load: loadWeekly, opts: weeklyOpts, state: WK } };                    // shared with wrapup.js; handy in the console
+                    editing: editing, render: render };              // shared with wrapup.js and growth.js; handy in the console
 
   start();
 })();

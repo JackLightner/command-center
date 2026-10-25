@@ -263,9 +263,6 @@ ft = db.add_task("Linked work", status="Completed")
 db.add_attachment("task", ft["id"], "https://example.com/deck", "Deck")
 got = [t for t in db.week_facts()["completed_tasks"] if t["id"] == ft["id"]]
 assert got and got[0]["attachments"] == [{"title": "Deck", "url": "https://example.com/deck"}], "links reach the weekly update"
-w = db.save_weekly_draft("2026-10-09", "sum", "prio", options={"length": "Short", "sections": ["wins"]})
-assert w["week_start"] == "2026-10-05" and w["status"] == "draft" and w["options"]["length"] == "Short"
-assert db.save_weekly_draft("2026-10-09", "sum2", "prio")["options"]["length"] == "Short"   # options kept
 loop = db.get_loop("GL1")
 assert loop["loop"] == "GL1" and loop["open_tasks"] and "kpis" in loop
 today = db.get_today("2026-10-09")

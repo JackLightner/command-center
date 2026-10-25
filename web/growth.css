@@ -1,10 +1,5 @@
 /* growth.css: the Growth Update (web/growth.js). Classes start gu-; the cards, arrows and test rows reuse Today's
    own classes (.score .sc .dl .flow .live .lt) so the two pages stay the same. */
-#v-weekly.gu-on>.vhead,#v-weekly.gu-on>.wk{display:none}
-#v-weekly.gu-on.gu-mail>.vhead,#v-weekly.gu-on.gu-mail>.wk{display:flex}
-#v-weekly.gu-on.gu-mail>.wk{display:grid}
-#v-weekly.gu-on.gu-mail>.vhead h1,#v-weekly.gu-on.gu-mail>.vhead>div>p{display:none}
-#v-weekly.gu-mail .gu-wrap{display:none}
 
 .gu-top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap;margin-bottom:6px}
 .gu-h1{font:400 40px/1.05 var(--serif);letter-spacing:-.015em}
@@ -24,6 +19,15 @@
 .gu-pop>button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;height:36px;padding:0 10px;border-radius:7px;font-size:14px;color:var(--text-2)}
 .gu-pop>button:hover,.gu-pop>button[aria-selected=true]{background:var(--surface-3);color:var(--text)}
 .gu-pop small{font-size:12px;color:var(--text-3)}
+.gu-sched{position:relative}
+.gu-schedbtn{color:var(--text-2)}
+.gu-schedpop{min-width:220px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.gu-schedpop label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--text-2)}
+.gu-schedpop select,.gu-schedpop input{height:32px;padding:0 8px;border-radius:7px;background:var(--surface-3);border:1px solid var(--line-2);color:var(--text);font:inherit;font-size:14px}
+.gu-schedpop .btn{align-self:flex-end}
+.gu-schedpop select:focus-visible,.gu-schedpop input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.gu-err{font-size:13px;color:var(--bad)}.gu-err[hidden]{display:none}
+.gu-export:disabled{opacity:.6;cursor:progress}
 
 .gu-wrap{display:flex;flex-wrap:wrap;gap:0 48px;align-items:flex-start}
 .gu-main{flex:999 1 560px;min-width:0;max-width:1000px}
@@ -116,8 +120,8 @@
 .gu-it.rv{color:var(--text)}.gu-it.rv>i{background:var(--accent)}
 .gu-it small{display:block;font-size:11.5px;color:var(--text-3)}
 
-@media (max-width:1180px){.gu-k2{grid-template-columns:repeat(3,minmax(0,1fr))}.gu-k2 .sc:nth-child(4){border-left:0}.gu-k2 .sc:nth-child(n+4){border-top:1px solid var(--line)}}
-@media (max-width:900px){
+@media screen and (max-width:1180px){.gu-k2{grid-template-columns:repeat(3,minmax(0,1fr))}.gu-k2 .sc:nth-child(4){border-left:0}.gu-k2 .sc:nth-child(n+4){border-top:1px solid var(--line)}}
+@media screen and (max-width:900px){
   .gu-score .score-b,.gu-k2{grid-template-columns:minmax(0,1fr)}
   .gu-score .sc{border-left:0;border-top:1px solid var(--line)}
   .gu-score .score-b>.sc:first-child{border-top:0}
@@ -126,3 +130,26 @@
   .gu-h1{font-size:32px}
 }
 @media (prefers-reduced-motion:reduce){.gu-tb button{transition:none}}
+
+/* the PDF (web/print.html, body.gu-print): the page as it looks, 1280px wide, without its controls */
+body.gu-print{width:1280px;margin:0;padding:48px 56px 56px;box-sizing:border-box;background:var(--bg);min-height:0}
+.gu-print,.gu-print *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.gu-print .view.is-active{animation:none}
+.gu-print .gu-tb,.gu-print .gu-pick,.gu-print .gu-sched,.gu-print .gu-export,.gu-print .gu-pop,
+.gu-print .gu-wsel>button:not(.gu-wbtn),.gu-print .lt .go{display:none}
+.gu-print .gu-wsel{border:0;background:none;padding:0}
+.gu-print .gu-wbtn{min-width:0;padding:0;color:var(--text-2);pointer-events:none}
+.gu-print .gu-wbtn svg{display:none}
+.gu-print .gu-host .ProseMirror{min-height:0}
+.gu-print .gu-host .ProseMirror p.is-editor-empty:first-child::before{content:none}
+.gu-print .gu-wrap{flex-wrap:nowrap}
+/* the page is always laid out wide, whatever width the printer reports, so it measures and prints the same */
+.gu-print .gu-score .score-b{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gu-print .gu-score .gu-k2{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.gu-print .gu-score .sc{border-top:0;border-left:1px solid var(--line)}
+.gu-print .gu-score .score-b>.sc:first-child{border-left:0}
+.gu-print .gu-score .flow{display:grid}
+.gu-print .gu-main{flex:1 1 auto;max-width:none}
+.gu-print .gu-wrap,.gu-print .gu-main,.gu-print .gu-log,.gu-print .gu-sec{break-inside:auto;break-before:auto}
+.gu-print .gu-log{flex:0 0 360px}
+@media print{body.gu-print{padding:48px 56px 56px}}

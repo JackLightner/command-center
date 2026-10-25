@@ -195,24 +195,41 @@ assert call("delete", f"/api/calendar/items/{it['id']}").json["deleted"] == it["
 today_ = call("get", "/api/today?period=7d&compare=prev").json
 assert today_["kpis"]["period"] == "7d" and today_["kpis"]["compare"] == "prev"
 assert call("get", "/api/loops/GL2").json["loop"] == "GL2" and call("get", "/api/loops/ZZ").status_code == 400
-w = call("put", "/api/weekly", json={"week_start": "2026-10-09", "summary": "s", "priorities": "p",
-                                     "options": {"length": "Short"}}).json
-assert w["options"]["length"] == "Short" and call("get", "/api/weekly?week_start=2026-10-09").json["summary"] == "s"
 assert call("get", "/api/weekly/facts?week_start=2026-10-09").json["week_start"] == "2026-10-05"
 st = call("get", "/api/weekly/status").json
 assert st["schedule"] == {"day": "Fri", "time": "08:00"} and {"week", "period_start", "period_end", "ready", "due"} <= set(st)
 assert call("get", "/api/weekly/schedule").json == {"day": "Fri", "time": "08:00"}
 assert call("put", "/api/weekly/schedule", json={"day": "Someday", "time": "08:00"}).status_code == 400
 assert call("put", "/api/weekly/schedule", json={"day": "Thu", "time": "16:30"}).json["schedule"] == {"day": "Thu", "time": "16:30"}
-g = call("post", "/api/weekly/generate", json={"options": {"length": "Detailed", "included": {}}}).json
-assert g["week_start"] == call("get", "/api/weekly/status").json["week"] and "<h2>Headline</h2>" in g["options"]["html"]
-assert g["generated_by"] == "ui" and g["options"]["length"] == "Detailed" and "Finished tasks" in g["counts"]
-call("put", "/api/weekly", json={"week_start": g["week_start"], "summary": "edited", "priorities": "p"})
-assert call("post", "/api/weekly/generate", json={"week_start": g["week_start"]}).status_code == 400, "edited: needs force"
-assert call("post", "/api/weekly/generate", json={"week_start": g["week_start"], "force": True}).json["edited_at"] is None
-assert call("post", f"/api/weekly/{g['week_start']}/drafted", json={"how": "fax"}).status_code == 400
-assert call("post", "/api/weekly/2020-01-06/drafted", json={}).status_code == 400
-assert call("post", f"/api/weekly/{g['week_start']}/drafted", json={"how": "outlook"}).json["drafted_at"]
+for gone in (("get", "/api/weekly"), ("put", "/api/weekly"), ("post", "/api/weekly/generate")):
+    assert call(*gone).status_code in (404, 405), gone   # the email to Chad is gone: the Growth Update replaces it
+# the Growth Update: page data, saving, and its PDF (Edge prints web/print.html; stood in for here)
+gu = call("get", "/api/growth").json
+assert gu["week"] == st["week"] and gu["schedule"] == {"day": "Thu", "time": "16:30"} and gu["exported_at"] is None
+assert call("put", "/api/growth", json={"week_start": gu["week"], "plan": {"type": "nope"}}).status_code == 400
+assert call("put", "/api/growth", json={"week_start": gu["week"], "projects_shown": ["X"]}).json["projects_shown"] == ["X"]
+seen = []
+api.pdfexport.render = lambda url, timeout=None: seen.append(url) or b"%PDF-1.7 " + b"x" * 2000
+r = call("get", "/api/growth/pdf?week_start=" + gu["week"])
+assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data.startswith(b"%PDF")
+assert seen == ["http://127.0.0.1:5000/print.html?week=" + gu["week"]], seen
+assert "attachment" in r.headers["Content-Disposition"] and "Growth Update" in r.headers["Content-Disposition"]
+assert call("get", "/api/weekly/status").json["drafted_at"], "exporting stops the reminders"
+
+
+def no_browser(url, timeout=None):
+    raise api.pdfexport.PdfError("no Edge or Chrome found to make the PDF")
+
+
+api.pdfexport.render = no_browser
+r = call("get", "/api/growth/pdf")
+assert r.status_code == 503 and r.json["fallback"] == "print", "the page falls back to the print dialog"
+assert call("post", f"/api/growth/{gu['week']}/exported", json={"how": "fax"}).status_code == 400
+assert call("post", f"/api/growth/{gu['week']}/exported", json={"how": "print"}).json["drafted_at"]
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import build_web  # noqa: E402  (writes web/print.html, which is generated, so a fresh checkout has none yet)
+build_web.main()
+assert call("get", "/print.html").status_code == 200 and b"gu-print" in call("get", "/print.html").data
 assert call("get", "/api/feeds").json[0]["feed"] == "trials"
 assert call("post", "/api/feeds/trials/ingest", json={"rows": [], "data_through": "2026-10-07"}).status_code == 400
 assert call("post", "/api/feeds/nope/error", json={"message": "x"}).status_code == 400

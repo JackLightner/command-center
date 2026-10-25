@@ -13,6 +13,17 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.41.0 — 2026-10-25 — Export the Growth Update as a PDF
+### Added
+- Export PDF on the Growth Update saves the week as one tall PDF page that looks just like the page, ready to send to
+  Chad or open in your 1-on-1. If it can't be made in one click, your browser's print window opens instead, where you
+  can save it as a PDF.
+- The clock button next to the week picker sets when each week's report closes (Friday 8:00 am unless you change it).
+### Changed
+- The reminders on Today and Wrap up now say your Growth Update is ready, and stop once you've exported it.
+### Removed
+- The email to Chad: Email to Chad, Copy, Create Outlook draft and Regenerate are gone. Earlier weeks stay on the page.
+
 ## 0.40.0 — 2026-10-25 — Today suggests your Top 3
 ### Added
 - Empty Top 3 slots on Today now show the best next tasks (overdue, due soon, high priority, already in progress, tied to

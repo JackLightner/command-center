@@ -1,5 +1,6 @@
 """Flask API: localhost only. One route per db.py function, no logic of its own.
 Also serves the front end from ../web if it exists (no build step)."""
+import io
 import mimetypes
 import os
 import sys
@@ -16,6 +17,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory  # noq
 
 import db  # noqa: E402
 import feeds  # noqa: E402
+import pdfexport  # noqa: E402
 
 WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))
 app = Flask(__name__, static_folder=None)
@@ -768,21 +770,9 @@ def schedule_add():
                                 b.get("end_time"))), 201
 
 
-@app.get("/api/weekly")
-def weekly_get():
-    return jsonify(db.get_weekly(request.args.get("week_start")))
-
-
 @app.get("/api/weekly/facts")
 def weekly_facts():
     return jsonify(db.week_facts(request.args.get("week_start")))
-
-
-@app.put("/api/weekly")
-def weekly_put():
-    b = body()
-    return jsonify(db.save_weekly_draft(b.get("week_start"), b.get("summary"), b.get("priorities"),
-                                        b.get("status", "draft"), b.get("options")))
 
 
 @app.get("/api/growth")
@@ -795,6 +785,24 @@ def growth_put():
     b = body()
     return jsonify(db.save_growth(b.get("week_start"), b.get("headlines"), b.get("plan"), b.get("projects_shown"),
                                   reset=b.get("reset") or ()))
+
+
+@app.get("/api/growth/pdf")
+def growth_pdf():
+    """The Growth Update as a PDF: Edge prints this server's own print page (web/print.html) for the week."""
+    g = db.growth_update(request.args.get("week_start"))
+    try:
+        data = pdfexport.render(request.host_url + "print.html?week=" + g["week"])
+    except pdfexport.PdfError as e:
+        return jsonify(error=str(e), fallback="print"), 503
+    db.mark_weekly_exported(g["week"], "pdf")
+    name = pdfexport.filename((g.get("person") or {}).get("name"), g.get("label"))
+    return send_file(io.BytesIO(data), mimetype="application/pdf", as_attachment=True, download_name=name)
+
+
+@app.post("/api/growth/<week_start>/exported")
+def growth_exported(week_start):
+    return jsonify(db.mark_weekly_exported(week_start, body().get("how", "print")))
 
 
 @app.get("/api/weekly/status")
@@ -811,17 +819,6 @@ def weekly_schedule_get():
 def weekly_schedule_put():
     b = body()
     return jsonify(db.set_weekly_schedule(b.get("day"), b.get("time")))
-
-
-@app.post("/api/weekly/generate")
-def weekly_generate():
-    b = body()
-    return jsonify(db.generate_weekly(b.get("week_start"), b.get("options"), bool(b.get("force"))))
-
-
-@app.post("/api/weekly/<week_start>/drafted")
-def weekly_drafted(week_start):
-    return jsonify(db.mark_weekly_drafted(week_start, body().get("how", "outlook")))
 
 
 @app.get("/api/loops/<loop>")
@@ -890,9 +887,10 @@ if __name__ == "__main__":
         print(e, file=sys.stderr)
     feeds.start_poller()     # picks up the morning routine's files now and every 15 minutes
 
-    def weekly_timer():       # builds the weekly update at its scheduled time (db decides; it never raises)
+    def weekly_timer():       # fixes each week's report window at its scheduled cutoff (db decides; it never raises)
         while True:
             db.run_weekly_if_due()
             time.sleep(60)
     threading.Thread(target=weekly_timer, name="weekly", daemon=True).start()
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)
+    # threaded: a PDF export waits on Edge, which loads this server's own print page meanwhile
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False, threaded=True)

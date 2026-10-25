@@ -55,50 +55,56 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - `web/wrapup.js` + `wrapup.css` (injected by build_web.py after live.js): the Wrap up screen, the
   shared Top 3 picker (inline, no modal), the gentle prompt, last night's note and "Choose your top 3"
   on Today. live.js pings sessions and dispatches `live:ready` / `live:render` events it listens to.
-- The weekly update to Chad (schema v14) lists every task finished in the period grouped by loop, tests
-  running / started / closed, the wrap-up notes, KPI movement and priorities. The email is built on the server by
-  `app/weekly.py` (pure: `build(facts, options)` -> the editable HTML, `counts`, `priorities`, `to_text`, `subject`),
-  a byte-for-byte port of the old in-browser buildMail; `test_weekly.py` holds it to `app/fixtures/weekly_golden.json`
-  (captured from the browser version), so change the email on purpose and regenerate that file.
-  Schedule: settings `weekly_day` (Mon..Sun) / `weekly_time` (HH:MM), default Fri 08:00 (`set_weekly_schedule`).
-  A week (keyed by its Monday) is reported at its cutoff = that week's day + time; its period runs from the previous
-  report's `period_end` (else Monday 00:00) to the cutoff, so a change of day never skips or double counts. Once the
-  schedule has built a week its window is fixed (a later change of day applies next week). `week_facts(ws, start, end)`
-  takes exact timestamps (end excluded); without them it is Mon-Sun. `run_weekly_if_due()` (never raises) builds the
-  latest due week, refreshes an untouched schedule build at most every 5 min (`WEEKLY_REFRESH`), and leaves an edited
-  (`edited_at`) or drafted (`drafted_at`) row alone; it runs every 60 s in api.py's thread and inside `weekly_status()`
-  (also in the bootstrap as `weekly`), so a laptop that was off catches up on first open. `weekly_since` (set by the v14
-  upgrade) stops it building cutoffs from before the feature. `save_weekly_draft` (the page's autosave and Claude) marks the
-  row edited; `generate_weekly(ws, options, force)` rebuilds (force needed once edited) and clears it;
-  `mark_weekly_drafted(ws, how)` = Create Outlook draft / Copy, stops the nudges. `weekly_status()` picks the week the
-  page shows: the latest due report until it's drafted (and for the rest of that day), then next week's preview.
-  Nothing is ever sent. API `/api/weekly/status|schedule|generate`, `POST /api/weekly/<ws>/drafted`; MCP
-  `get_weekly_status`, `get_weekly_schedule`, `set_weekly_schedule`, `generate_weekly`. Logged: `weekly_generated`,
-  `weekly_refreshed`, `weekly_skipped`, `weekly_drafted`, `weekly_schedule_changed`. live.js (weekly section) shows the
-  saved draft or asks the server to build it, adds the schedule line (`#wkWhen`, inline editor) and the Covers line
-  (`#wkCovers`); wrapup.js shows the "ready" nudge on Today (dismissable per day) and a line on the Wrap up screen.
+- The weekly report (schema v14, the email removed in 0.41): each week (keyed by its Monday) has a report window that
+  closes at the weekly cutoff, settings `weekly_day` (Mon..Sun) / `weekly_time` (HH:MM), default Fri 08:00
+  (`set_weekly_schedule`). Its period runs from the previous report's `period_end` (else Monday 00:00) to the cutoff, so
+  a change of day never skips or double counts; once a week's window is fixed it stays (a later change of day applies
+  next week). `run_weekly_if_due()` (never raises) fixes the latest due week's window (row `period_start` / `period_end`,
+  `generated_at`, `generated_by='schedule'`, logged `weekly_generated`); it runs every 60 s in api.py's thread and inside
+  `weekly_status()` (also in the bootstrap as `weekly`), so a laptop that was off catches up on first open. `weekly_since`
+  (set by the v14 upgrade) stops it fixing cutoffs from before the feature. `week_facts(ws, start, end)` takes exact
+  timestamps (end excluded); without them it is Mon-Sun. `mark_weekly_exported(ws, how pdf|print)` stamps `drafted_at`
+  (first time only, logged `weekly_exported`): exporting the Growth Update PDF stops the reminders. `weekly_status()` picks
+  the week the page shows: the latest due report until it's exported (and for the rest of that day), then next week's.
+  `ready` = due and not exported: wrapup.js nudges on Today (dismissable per day) and on the Wrap up screen. Nothing is
+  ever sent. The old email columns (`summary`, `priorities`, `options`, `edited_at`) stay in `weekly_updates` unused.
+  API `/api/weekly/status|schedule|facts`; MCP `get_weekly_status`, `get_weekly_schedule`, `set_weekly_schedule`,
+  `get_week_facts`.
 - Growth Update (schema v16): the Weekly update page as Jack shows it to Chad. `db.growth_update(ws)` (API `GET /api/growth`,
   MCP `get_growth_update`) returns, for the week the page is on (`weekly_status().week`) or any listed week: `weeks` (this
-  one + up to 12 earlier rows, labelled with the days their report covers, `_growth_label`), `person` (whoever owns the
-  most work), `cards` (two rows, `GROWTH_CARDS` / `GROWTH_CARDS_2`: last 7 days to each metric's own newest day vs the 7
-  before, a percent change for every card, `series` / `prior_series` from `kpi_bars`; a past week ends on its last day),
-  `projects` (total / done / done in the period), `tests` (running + closed in the period, day N of M), `log` (finished
-  tasks by day, `revenue` = revenue_linked), and the two editor parts: `headlines` / `plan` (what Jack wrote, TipTap JSON
-  cleaned by `notedoc.clean_doc`; None = untouched) beside `auto_headlines` / `auto_plan` (the page's own pick, written as
-  markdown then `markdown_to_doc`). Headlines are scored by `HEADLINE_WEIGHTS` (revenue tasks per project, a test closed or
-  started, the biggest week-over-week moves, capped; top `HEADLINE_MAX`), a first guess meant to be tuned. The plan is open
-  tasks due in the 7 days from today (a past week: from its cutoff) by project, Top 3 tasks with no date, and tests ending.
-  `db.save_growth(ws, headlines, plan, projects_shown, headlines_md=, plan_md=, reset=)` (API `PUT /api/growth`, MCP
-  `save_growth_update` with markdown) stores them in `weekly_updates.headlines_doc` / `plan_doc` / `projects_shown` (+
-  `growth_edited_at`), only what is passed; the email build never touches them. Logged `growth_edited` at most once per week
-  per actor per 30 min. v16 also adds the `organic_key_events` metric (no feed yet, so its card says No data yet).
+  one + up to 12 earlier rows, labelled with the days their report covers, `_growth_label`), `label`, `schedule`,
+  `exported_at`, `person` (whoever owns the most work), `cards` (two rows, `GROWTH_CARDS` / `GROWTH_CARDS_2`: last 7 days
+  to each metric's own newest day vs the 7 before, a percent change for every card, `series` / `prior_series` from
+  `kpi_bars`; a past week ends on its last day), `projects` (total / done / done in the period), `tests` (running + closed
+  in the period, day N of M), `log` (finished tasks by day, `revenue` = revenue_linked), and the two editor parts:
+  `headlines` / `plan` (what Jack wrote, TipTap JSON cleaned by `notedoc.clean_doc`; None = untouched) beside
+  `auto_headlines` / `auto_plan` (the page's own pick, written as markdown then `markdown_to_doc`). Headlines are scored by
+  `HEADLINE_WEIGHTS` (revenue tasks per project, a test closed or started, the biggest week-over-week moves, capped; top
+  `HEADLINE_MAX`), a first guess meant to be tuned. The plan is open tasks due in the 7 days from today (a past week: from
+  its cutoff) by project, Top 3 tasks with no date, and tests ending. `db.save_growth(ws, headlines, plan, projects_shown,
+  headlines_md=, plan_md=, reset=)` (API `PUT /api/growth`, MCP `save_growth_update` with markdown) stores them in
+  `weekly_updates.headlines_doc` / `plan_doc` / `projects_shown` (+ `growth_edited_at`), only what is passed. Logged
+  `growth_edited` at most once per week per actor per 30 min. v16 also adds the `organic_key_events` metric (no feed yet,
+  so its card says No data yet).
   Front end: `web/growth.js` (ES module, imports TipTap like notebook.js) + `growth.css` (classes `gu-`), injected last by
-  build_web.py. It mounts `.gu` at the top of `#v-weekly` and hides the mockup's email (`.vhead`, `.wk`, still run by
-  live.js); "Email to Chad" (`gu-mail`) swaps the email back in. Cards and test rows reuse Today's classes (`.score .sc
-  .sc-l .sc-v .sc-d .dl .flow`, `.live .lt .lt-n .lt-p .lt-m`; test_web.py checks they exist). Editors save 0.8 s after
-  typing (PUT, keepalive on unload); Refresh puts the page's pick back (asks first if you edited). Projects are brick
-  towers, one brick per task (earlier / this week on top / to do); the picker saves `projects_shown`. It re-pulls every
-  60 s and on focus and only swaps an editor's text when you haven't edited it and aren't in it. `window.__growth`.
+  build_web.py; it fills the mockup's empty `#v-weekly`. Cards and test rows reuse Today's classes (`.score .sc .sc-l
+  .sc-v .sc-d .dl .flow`, `.live .lt .lt-n .lt-p .lt-m`; test_web.py checks they exist). Editors save 0.8 s after typing
+  (PUT, keepalive on unload); Refresh puts the page's pick back (asks first if you edited). Projects are brick towers, one
+  brick per task (earlier / this week on top / to do); the picker saves `projects_shown`. The clock button sets the cutoff
+  (PUT `/api/weekly/schedule`). It re-pulls every 60 s and on focus and only swaps an editor's text when you haven't
+  edited it and aren't in it. `window.__growth`.
+  PDF: Export PDF calls `GET /api/growth/pdf?week_start=` -> `app/pdfexport.py` (no SQL) runs Edge (else Chrome;
+  `DASHBOARD_BROWSER` overrides) headless with a throwaway profile, `--window-size=1280,2400`, `--print-to-pdf` of
+  `web/print.html?week=` and returns one tall page (file name `pdfexport.filename`: "Growth Update – Jack – Oct 19–23.pdf"),
+  then marks the week exported. api.py runs `threaded=True` because Edge loads the server's own page meanwhile.
+  `web/print.html` is generated by build_web.py (`build_print`, gitignored): the mockup's `<style>` and icon sprite,
+  growth.css, a starting `@page` of 1280px and growth.js, none of the app's other scripts (no session pings, no
+  rollover). There growth.js runs in print mode (`body.gu-print`): one week from `?week=`, editors read-only, no
+  controls, the wide layout pinned (`.gu-print` rules), and once fonts and drawing settle it sets `@page{size:1280px
+  <height>px}` so the PDF is a single page. If the server can't make the PDF (503 with `fallback: print`), the page opens
+  `print.html?week=..&dialog=1`, which calls `window.print()` and on `afterprint` POSTs `/api/growth/<ws>/exported`
+  (how=print). MCP `export_growth_pdf(week_start, folder)` saves the same PDF (default ~/Downloads); it needs the app
+  running.
 - Schema v7: `tasks.position` / `tests.position` hold the manual order (drag to reorder); lists come back
   in that order. `db.reorder_items(kind, project, ids)` orders one group (and moves any listed item in
   from another group), `db.reorder_subtasks`, and `set_groups` orders the groups. The loop rule is no
@@ -159,8 +165,8 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `/api/<entity>s/<id>/attachments` + `DELETE /api/attachments/<id>`; MCP `add_attachment` / `list_attachments` /
   `delete_attachment`. UI: a Links section at the top of the comment drawer (mockup `renderThread` / `postLink`, items in
   `x.at`) and a link count on the row's comment cell. live.js `mkAt` / `withAts` / `syncAttachments`: new links save
-  at once, removals wait out the 7 s Undo like row deletes. The Friday update lists a finished task's / closed test's links after its line
-  (`week_facts` adds `attachments` to `completed_tasks` and `closed_tests`; weekly.py `mail_links`). Not built yet: file uploads.
+  at once, removals wait out the 7 s Undo like row deletes. `week_facts` adds `attachments` to `completed_tasks` and
+  `closed_tests`. Not built yet: file uploads.
 - Completion moment (mockup, all project boards): `P.hideDone` (default true, Filter popover "Hide completed", saved per
   campaign board in campaigns.js `pstate`) drops Completed tasks from `visibleTasks()`. Marking a task Completed in `setStatus`
   puts it in `LINGER` for `FW_HOLD`+`FW_LEAVE` ms (warm tint, `FW` canvas sparks anchored on the status pill / card, then
@@ -324,7 +330,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   (+ `/<card>` GET/PATCH), MCP `get_card`, `set_card_code`, `add_card`. `onLinkOpen` turns a card's link icon into "open
   its code". Attachments: `add_attachment` also takes `#notebook/<id>` and `#notebook/<id>/card/<card>` (`NOTE_LINK`;
   kind `note`, title = the page / "card name · board", note = Page / Board / Code card; any other `#...` is refused);
-  weekly.py `mail_links` already skips them (web links only). notebook.js `ap` is the "Attach to a task…" picker (open
+  notebook.js `ap` is the "Attach to a task…" picker (open
   tasks + campaigns not Closed, POSTs the link, then `L.pull(true)`); `hookLinks` wraps the mockup's `safeHref` so these
   links survive and opens them in place (closing the comment drawer); `hashCard()` + `NB.board.openCard` open a card from
   `#notebook/<id>/card/<card>` (boards.js waits for Excalidraw with `wantCard`).

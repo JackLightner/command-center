@@ -198,8 +198,8 @@
     var nd = f.next_day_label;
     view.innerHTML =
       '<div class="vhead"><div><h1 tabindex="-1">Wrap up</h1><p>' + esc(longDate(f.day)) + '</p></div></div>' +
-      (S.weekly && S.weekly.ready ? '<div class="wr-nudge" role="status">' + icon('mail', 'lead') +
-        '<span class="grow">Chad\'s update hasn\'t gone to Outlook yet.</span><a class="btn sm" href="#weekly">Review it</a></div>' : '') +
+      (S.weekly && S.weekly.ready ? '<div class="wr-nudge" role="status">' + icon('chart', 'lead') +
+        '<span class="grow">This week\'s Growth Update hasn\'t been exported yet.</span><a class="btn sm" href="#weekly">Open it</a></div>' : '') +
       '<div class="wr-grid"><div class="wr-main">' +
       '<section class="wr-sec" aria-labelledby="wuHDone"><div class="sec-h"><h2 id="wuHDone">What got done today</h2></div>' +
       doneHtml + tickHtml + '</section>' +
@@ -325,8 +325,8 @@
     }
     var wk = S.weekly;
     if (wk && wk.ready && !remember(dismissKey('weekly'))) {
-      html += '<div class="wr-nudge" role="status">' + icon('mail', 'lead') + '<span class="grow">Your update for Chad is ready. Review it and send it from Outlook.</span>' +
-        '<a class="btn sm" href="#weekly">Review</a><button class="btn ghost sm" data-act="dismiss-weekly" aria-label="Not today">' + icon('x') + '</button></div>';
+      html += '<div class="wr-nudge" role="status">' + icon('chart', 'lead') + '<span class="grow">This week\'s Growth Update is ready.</span>' +
+        '<a class="btn sm" href="#weekly">Open it</a><button class="btn ghost sm" data-act="dismiss-weekly" aria-label="Not today">' + icon('x') + '</button></div>';
     }
     host.innerHTML = html;
 
@@ -361,7 +361,7 @@
     var b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'dismiss-note') remember(dismissKey('note'), '1');
     if (b.dataset.act === 'dismiss-nudge') remember(dismissKey('nudge'), '1');
-    if (b.dataset.act === 'dismiss-weekly') remember(dismissKey('weekly'), '1');      // back tomorrow until it's drafted
+    if (b.dataset.act === 'dismiss-weekly') remember(dismissKey('weekly'), '1');      // back tomorrow until it's exported
     todayExtras();
   }
 

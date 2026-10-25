@@ -193,20 +193,25 @@ for marker in ("data-adel", "#lkPost", "target=\"_blank\" rel=\"noopener norefer
 live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
 for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(", "/attachments"):
     assert marker in live, "live.js lost part of the links feature: " + marker
-assert "def mail_links(" in open(os.path.join(HERE, "weekly.py"), encoding="utf-8").read(), "links reach the weekly email"
-# the weekly update: the server builds the email; live.js shows it in the mockup's Weekly view and wrapup.js nudges
-for marker in ('id="v-weekly"', 'class="mail-b"', 'class="mail-h"', 'class="src"', 'class="seg-ctl"', 'class="acts"'):
-    assert marker in mock, "live.js shows the weekly update in the mockup's " + marker
-wk = re.search(r'id="v-weekly".*?</section>', mock, re.S).group(0)
-assert wk.count('class="btn') >= 3, "Weekly update needs its Regenerate, Copy and Create Outlook draft buttons, in that order"
-for marker in ("/weekly/status", "/weekly/generate", "/drafted", "/weekly/schedule", "wkWhen", "wkCovers", "S.weekly = boot.weekly"):
-    assert marker in live, "live.js lost part of the weekly schedule: " + marker
-assert "dismiss-weekly" in open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read(), "Today nudges when the update is ready"
-# the Growth Update takes over the Weekly view (the email stays inside it, behind "Email to Chad") and reuses
+# the Growth Update fills the mockup's (empty) Weekly view, exports as a PDF and sets the weekly cutoff; it reuses
 # Today's own card and Live tests classes, so those must keep their names in the mockup
+assert re.search(r'<section class="view" id="v-weekly"[^>]*></section>', mock), "growth.js fills the mockup's Weekly view"
+assert not re.search(r'class="(mail|mail-b|mail-h|wk)"', mock), "the email to Chad is gone"
+assert "S.weekly = boot.weekly" in live and "loadWeekly" not in live and "/weekly/generate" not in live
+wjs = open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read()
+assert "dismiss-weekly" in wjs and "Outlook" not in wjs, "Today and Wrap up nudge until the update is exported"
 assert html.index('<script type="module" src="growth.js">') > html.index('src="notebook.js"') and 'href="growth.css"' in html
 gjs = open(os.path.join(ROOT, "web", "growth.js"), encoding="utf-8").read()
-assert "/growth" in gjs and "v-weekly" in gjs and "./vendor/tiptap/index.js" in gjs and "__live.weekly" in gjs
+for marker in ("/growth", "v-weekly", "./vendor/tiptap/index.js", "/growth/pdf", "print.html?week=", "dialog=1",
+               "/weekly/schedule", "gu-print", "@page{size:", "__live.pull"):
+    assert marker in gjs, "growth.js lost " + marker
+# the PDF's page: the mockup's styles and icons, growth.css and growth.js, none of the app's other scripts
+pr = c.get("/print.html", headers=H)
+assert pr.status_code == 200
+ptxt = pr.get_data(as_text=True)
+assert 'class="gu-print"' in ptxt and 'id="v-weekly"' in ptxt and 'src="growth.js"' in ptxt and 'href="growth.css"' in ptxt
+assert 'id="i-up"' in ptxt and "--bg:" in ptxt and "live.js" not in ptxt and "notebook.js" not in ptxt
+assert ".gu-print" in open(os.path.join(ROOT, "web", "growth.css"), encoding="utf-8").read()
 for cls in (".score{", ".score-b{", ".sc{", ".sc-l{", ".sc-v{", ".sc-d{", ".flow{", ".dl{", ".live{", ".lt{", ".lt-n{", ".lt-p{", ".lt-m{",
             'id="i-up"', 'id="i-down"', 'id="i-chev"'):
     assert cls in mock, "growth.js reuses Today's " + cls
@@ -214,9 +219,6 @@ r = c.get("/growth.js", headers=H)
 assert r.status_code == 200 and r.mimetype in ("text/javascript", "application/javascript")
 r = c.get("/api/growth", headers=H)
 assert r.status_code == 200 and {"cards", "projects", "tests", "log", "weeks", "auto_headlines"} <= set(r.get_json())
-ours = set(re.findall(r"\.(wk-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "live.css"), encoding="utf-8").read()))
-clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
-assert ours and not clash, "live.css reuses weekly class names the mockup already styles: " + ", ".join(clash)
 # owners: live.js tracks the list ('owns') and loads people from the bootstrap, and the mockup's pickers use them
 live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
 assert "'owns'" in live and "setPeople(boot.people)" in live and "window.livePeople" in live,     "live.js must track owners as a list, load people from the server and expose livePeople"

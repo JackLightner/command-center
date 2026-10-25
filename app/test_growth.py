@@ -101,9 +101,11 @@ assert g["headlines"] is None and g["projects_shown"] is None and g["plan"] is n
 with db.tx() as c:
     assert c.execute("SELECT COUNT(*) FROM activity_log WHERE kind='growth_edited'").fetchone()[0] == 1, "logged once per 30 min"
 
-# ---- the weekly email is built as before and doesn't wipe the page's text
-w = db.generate_weekly("2026-10-19")
-assert w["options"]["html"] and db.growth_update()["plan"] is not None
+# ---- the cutoff fixes the week's window without touching the page's text
+clock.now = datetime(2026, 10, 23, 8, 0, 0)
+assert db.run_weekly_if_due() == {"status": "generated", "week": "2026-10-19"}
+assert db.growth_update("2026-10-19")["plan"] is not None
+clock.now = datetime(2026, 10, 21, 10, 0, 0)
 
 # ---- bad input is refused and nothing changes
 assert raises(db.save_growth, "2026-10-19", headlines={"type": "nope"})
@@ -114,12 +116,32 @@ assert db.growth_update()["plan"] is not None
 
 # ---- next week: last week is still there to pick, labelled with the days it covered
 clock.now = datetime(2026, 10, 27, 9, 0, 0)
-db.mark_weekly_drafted("2026-10-19")
-assert db.growth_update()["week"] == "2026-10-19", "a report drafted today stays on the page for the day"
+assert db.weekly_status()["ready"], "due and not exported: Today and Wrap up remind you"
+assert raises(db.mark_weekly_exported, "2026-10-19", "outlook")
+assert db.mark_weekly_exported("2026-10-19", "pdf")["drafted_at"] == "2026-10-27 09:00:00"
+assert db.mark_weekly_exported("2026-10-19", "print")["drafted_at"] == "2026-10-27 09:00:00", "only the first export counts"
+assert len(db.get_activity("2026-10-01", "2026-11-30", kind="weekly_exported")) == 1
+assert not db.weekly_status()["ready"] and db.growth_update()["exported_at"]
+assert db.growth_update()["week"] == "2026-10-19", "a report exported today stays on the page for the day"
 clock.now = datetime(2026, 10, 28, 9, 0, 0)
 g = db.growth_update()
 assert g["week"] == "2026-10-26" and g["done_count"] == 0 and g["headlines_md"].startswith("- ")
 assert [w["week"] for w in g["weeks"]] == ["2026-10-26", "2026-10-19"] and g["weeks"][1]["label"] == "Oct 19 – 23"
 old = db.growth_update("2026-10-19")
 assert not old["is_current"] and old["done_count"] == 2 and old["plan"] is not None
+# ---- the PDF: the browser's command line, the file name, and no browser = a clear error (no Edge started here)
+import pdfexport  # noqa: E402
+cmd = pdfexport.command("edge.exe", "http://127.0.0.1:5000/print.html?week=2026-10-19", "out.pdf", "prof")
+assert cmd[0] == "edge.exe" and "--headless=new" in cmd and "--print-to-pdf=out.pdf" in cmd and "--no-pdf-header-footer" in cmd
+assert cmd[-1].endswith("week=2026-10-19") and "--user-data-dir=prof" in cmd, "its own throwaway profile, never Jack's"
+assert pdfexport.filename("Jack", "Oct 19 – 23") == "Growth Update – Jack – Oct 19–23.pdf"
+assert pdfexport.filename(None, "Oct 30 – Nov 6") == "Growth Update – Oct 30–Nov 6.pdf"
+assert pdfexport.filename("A/B:C", "x") == "Growth Update – ABC – x.pdf"
+os.environ["DASHBOARD_BROWSER"] = os.path.join(tempfile.mkdtemp(), "missing.exe")
+assert pdfexport.find_browser() is None
+try:
+    pdfexport.render("http://127.0.0.1:5000/print.html")
+    raise AssertionError("no browser must raise")
+except pdfexport.PdfError as e:
+    assert "no Edge or Chrome" in str(e)
 print("growth update test passed")

@@ -1035,32 +1035,12 @@ details[open] .car{transform:rotate(90deg)}
 .gapbox ul{list-style:none;padding:0;margin-top:10px;display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--text-2)}
 .gapbox li{display:flex;gap:8px;align-items:center;justify-content:space-between}
 
-/* Weekly */
-.wk{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:30px;align-items:start}
-.mail{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.mail-h{padding:14px 22px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:9px;font-size:14px}
-.mail-h div{display:flex;gap:12px;color:var(--text-2)}
-.mail-h label{width:56px;color:var(--text-3)}
-.mail-b{padding:24px 28px 30px;max-width:760px;font-size:15.5px;line-height:1.6;color:var(--text-2)}
-.mail-b h2{font-size:14px;font-weight:600;color:var(--text);margin:22px 0 8px;letter-spacing:.01em}
-.mail-b h2:first-child{margin-top:0}
-.mail-b p{margin-bottom:8px}
-.mail-b p b,.mail-b li b{color:var(--text);font-weight:500}
-.mail-b ul{padding-left:20px;display:flex;flex-direction:column;gap:6px}
-.mail-b [contenteditable]{outline:none;border-radius:6px;padding:1px 4px;margin:0 -4px}
-.mail-b [contenteditable]:hover{background:rgba(250,246,236,.04)}
-.mail-b [contenteditable]:focus{background:rgba(250,246,236,.06)}
+/* Weekly: the page is web/growth.js + growth.css */
 .mt{width:100%;border-collapse:collapse;margin:4px 0 6px;font-size:14px}
 .mt th{text-align:left;font-weight:500;color:var(--text-3);font-size:13px;padding:6px 8px 6px 0;border-bottom:1px solid var(--line-2)}
 .mt td{padding:7px 8px 7px 0;border-bottom:1px solid var(--line);color:var(--text-2)}
 .mt td:first-child{color:var(--text)}
 .mt .n{text-align:right;padding-right:14px}
-.src{display:flex;flex-direction:column;gap:2px}
-.src label{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:8px;font-size:14px;color:var(--text-2);cursor:pointer}
-.src label:hover{background:rgba(250,246,236,.04)}
-.src input{accent-color:var(--accent);width:15px;height:15px}
-.src small{margin-left:auto;color:var(--text-3)}
-.wk-side{display:flex;flex-direction:column;gap:16px;position:sticky;top:76px}
 .recap{padding:15px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .recap h3{font-size:14px;font-weight:600;margin-bottom:10px;display:flex;gap:8px;align-items:center}
 .recap dl{display:grid;grid-template-columns:1fr auto;gap:7px 10px;font-size:14px;color:var(--text-2)}
@@ -1327,45 +1307,7 @@ details[open] .car{transform:rotate(90deg)}
 </section>
 
 <!-- ============ WEEKLY ============ -->
-<section class="view" id="v-weekly" data-view="weekly">
-  <div class="vhead"><div><h1>Weekly update</h1><p>Built from what you finished and what moved. Edit anything, then send it from Outlook.</p></div><div class="acts"><button class="btn"><svg class="ic"><use href="#i-zap"/></svg>Regenerate</button><button class="btn"><svg class="ic"><use href="#i-copy"/></svg>Copy</button><button class="btn primary"><svg class="ic"><use href="#i-mail"/></svg>Create Outlook draft</button></div></div>
-  <div class="wk">
-    <div class="mail">
-      <div class="mail-h"><div><label>To</label><span class="tag">Chad</span></div><div><label>Subject</label><span style="color:var(--text)" contenteditable="true" spellcheck="false">Growth update: week of Oct 5, and priorities for Oct 12</span></div></div>
-      <div class="mail-b">
-        <h2>Headline</h2>
-        <p contenteditable="true" spellcheck="false">Trial starts reached <b>2,140 (+9% WoW)</b>, ahead of target. Trial-to-paid softened to <b>28.6% (−1.2 pt)</b>, so next week's focus is the first five days of the trial.</p>
-        <h2>Wins</h2>
-        <ul contenteditable="true" spellcheck="false">
-          <li>Closed T-18: urgency vs. value in the trial-end email. <b>Value framing won, +11% paid conversion.</b></li>
-          <li>Shipped pricing FAQ schema and internal links to the trial CTA (GL1).</li>
-          <li>Annual-upgrade banner test is at 92% of the way to significance.</li>
-        </ul>
-        <h2>KPI movement</h2>
-        <table class="mt"><thead><tr><th>Metric</th><th class="n">This week</th><th class="n">WoW</th><th class="n">vs target</th></tr></thead><tbody>
-          <tr><td>Organic clicks</td><td class="n">48.2k</td><td class="n">+4.8%</td><td class="n">96%</td></tr>
-          <tr><td>AI search referrals</td><td class="n">1,340</td><td class="n">+22%</td><td class="n">89%</td></tr>
-          <tr><td>Free trial starts</td><td class="n">2,140</td><td class="n">+9.0%</td><td class="n">102%</td></tr>
-          <tr><td>Lifecycle revenue</td><td class="n">$41.8k</td><td class="n">+3.0%</td><td class="n">93%</td></tr>
-          <tr><td>Campaign revenue</td><td class="n">$18.4k</td><td class="n">−7.0%</td><td class="n">92%</td></tr>
-          <tr><td>Upgrades</td><td class="n">189</td><td class="n">+12%</td><td class="n">105%</td></tr></tbody></table>
-        <h2>Priorities for next week</h2>
-        <ul contenteditable="true" spellcheck="false">
-          <li><b>GL2:</b> ship day-5 nudge variant B and read the first three days of data.</li>
-          <li><b>GL3:</b> launch the Full Journey Pass banner test on monthly members.</li>
-          <li><b>GL4:</b> relaunch the referral reminder; referred paid is 18% behind.</li>
-        </ul>
-        <h2>Risks and asks</h2>
-        <p contenteditable="true" spellcheck="false">The onboarding video swap needs Design by Oct 14 to stay inside the trial test window.</p>
-      </div>
-    </div>
-    <aside class="wk-side">
-      <div class="panel" style="padding:12px 12px 10px"><h2 style="padding:0 6px 6px">Included</h2>
-        <div class="src"><label><input type="checkbox" checked>Finished tasks<small>11</small></label><label><input type="checkbox" checked>KPI snapshot<small>6</small></label><label><input type="checkbox" checked>Test results<small>4</small></label><label><input type="checkbox" checked>Next week's priorities<small>3</small></label><label><input type="checkbox">Churn call themes<small>Balto</small></label></div></div>
-      <div class="panel" style="padding:14px 16px"><h2>Length</h2><div class="seg-ctl" style="margin-top:8px;width:100%"><button aria-pressed="true" style="flex:1;justify-content:center">Short</button><button aria-pressed="false" style="flex:1;justify-content:center">Standard</button><button aria-pressed="false" style="flex:1;justify-content:center">Detailed</button></div></div>
-    </aside>
-  </div>
-</section>
+<section class="view" id="v-weekly" data-view="weekly"></section>  <!-- the Growth Update: web/growth.js fills this -->
 
 </main>
 </div>
@@ -3818,7 +3760,7 @@ var TILES=[
  ['tests','Tests','The same board model, built for experiments.',['Groups, toolbar and inline editing like Projects','Click a test for its full, editable page','Closed tests roll up out of the way']],
  ['calendar','Calendar','Tests, projects and events on one timeline.',['Updates from the Tests and Projects boards','Today, this week, this month, 6 months or the year','Add an event, test or project, then jump back']],
  ['loops','Reporting: by loop','A tab inside Reporting.',['Funnel, trend, and the chain from work to revenue','Gap box lists work with no revenue link','Same layout for every loop']],
- ['weekly','Weekly update','The email to Chad, drafted for you.',['Pulls finished tasks, KPIs, tests, priorities','Editable in place, draft-only to Outlook','Weekly recap sits beside it']]
+ ['weekly','Weekly update','The Growth Update you show Chad, as a PDF.',['Key numbers, headlines, projects, next week, tests','Write and format the headlines and plan','Export as one tall PDF page']]
 ];
 (function(){
   var out='';

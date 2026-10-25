@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 
 import db  # noqa: E402
+import pdfexport  # noqa: E402
 
 db.init_db()  # safe/idempotent; creates or upgrades the database
 db.set_default_actor("claude")  # the activity record notes that these changes came from Claude
@@ -173,16 +174,9 @@ def get_loop(loop: str, period: str = "30d", compare: str = "yoy") -> dict:
 
 @mcp.tool()
 def get_week_facts(week_start: str | None = None) -> dict:
-    """Raw material for the weekly update to Chad: completed tasks, closed/running tests,
-    open tasks, KPI summary. Write the prose yourself, then save with save_weekly_draft."""
+    """Raw material behind the Growth Update (the weekly page Jack shows Chad): completed tasks, closed/running
+    tests, open tasks, KPI summary. To write the page's Headlines or Plan, use save_growth_update."""
     return db.week_facts(week_start)
-
-
-@mcp.tool()
-def get_weekly_update(week_start: str | None = None) -> dict | None:
-    """The saved weekly update draft for the week containing the given date. options.html is the email
-    as the Weekly update page shows it; summary is the same as plain text."""
-    return db.get_weekly(week_start)
 
 
 @mcp.tool()
@@ -211,31 +205,39 @@ def save_growth_update(week_start: str | None = None, headlines_md: str | None =
 
 @mcp.tool()
 def get_weekly_status() -> dict:
-    """Where Chad's weekly update stands: schedule (day, time), the week the page shows, its period
-    (period_start to period_end, the cutoff), due, built, ready (built and waiting for Jack to draft it in
-    Outlook), next_cutoff, and generated / edited / drafted times. Builds the update first if it is due."""
+    """Where the weekly Growth Update stands: schedule (day, time), the week the page shows, its period
+    (period_start to period_end, the cutoff), due, built (its window is fixed), ready (due and not yet exported
+    as a PDF; drafted_at = when it was exported), next_cutoff."""
     return db.weekly_status()
 
 
 @mcp.tool()
 def get_weekly_schedule() -> dict:
-    """When the weekly update builds itself: {"day": "Fri", "time": "08:00"}."""
+    """The weekly cutoff (when a week's Growth Update window closes): {"day": "Fri", "time": "08:00"}."""
     return db.get_weekly_schedule()
 
 
 @mcp.tool()
 def set_weekly_schedule(day: str, time: str) -> dict:
-    """Choose when the weekly update builds itself: day Mon..Sun, time HH:MM (24 hour). It is only ever
-    a draft: nothing is sent. If this week's update is already built, the new day applies from next week."""
+    """Choose the weekly cutoff: day Mon..Sun, time HH:MM (24 hour). A week whose window is already fixed keeps
+    it; the new day applies from next week. Nothing is ever sent."""
     return db.set_weekly_schedule(day, time)
 
 
 @mcp.tool()
-def generate_weekly(week_start: str | None = None, options: dict | None = None, force: bool = False) -> dict:
-    """Build the weekly update from the week's facts now and save it (default: the week the page shows).
-    options: {"length": "Short" | "Standard" | "Detailed", "included": {"Tests": false, ...}}; default is the
-    last choice. A draft Jack edited is only replaced with force=true: ask him first."""
-    return db.generate_weekly(week_start, options, force)
+def export_growth_pdf(week_start: str | None = None, folder: str | None = None) -> dict:
+    """Save the week's Growth Update as a PDF, exactly as the page looks (one tall page), into `folder`
+    (default: Jack's Downloads). Needs the dashboard app running (Edge prints its page). Counts as exported:
+    the reminders stop. Returns the file's path."""
+    g = db.growth_update(week_start)
+    data = pdfexport.render(f"http://127.0.0.1:{os.environ.get('PORT', 5000)}/print.html?week={g['week']}")
+    out_dir = folder or os.path.join(os.path.expanduser("~"), "Downloads")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, pdfexport.filename((g.get("person") or {}).get("name"), g.get("label")))
+    with open(path, "wb") as f:
+        f.write(data)
+    db.mark_weekly_exported(g["week"], "pdf")
+    return {"path": path, "bytes": len(data), "week": g["week"]}
 
 
 @mcp.tool()
@@ -870,14 +872,6 @@ def replace_schedule(day: str, events: list[dict]) -> list[dict]:
 def add_event(day: str, start_time: str, title: str, end_time: str | None = None) -> dict:
     """Add a manual timed block to a day's schedule."""
     return db.add_event(day, start_time, title, end_time)
-
-
-@mcp.tool()
-def save_weekly_draft(week_start: str, summary: str, priorities: str,
-                      options: dict | None = None) -> dict:
-    """Save the weekly update draft for Chad. Always saved as 'draft'; Jack reviews and sends.
-    options: included sections and length."""
-    return db.save_weekly_draft(week_start, summary, priorities, "draft", options)
 
 
 @mcp.tool()

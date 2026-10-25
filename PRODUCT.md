@@ -12,11 +12,11 @@ Local Python (Flask + SQLite) web app served on localhost, with a plain HTML/CSS
 
 ## Users
 
-One primary user: Jack, a growth marketer who owns SEO, AI search, lifecycle (Klaviyo), CRO, and campaigns at a subscription business. Works on a Windows work machine, has ADHD, and uses the tool every day as a command center. Secondary audience: Chad (manager), who receives a generated weekly update email and never opens the app.
+One primary user: Jack, a growth marketer who owns SEO, AI search, lifecycle (Klaviyo), CRO, and campaigns at a subscription business. Works on a Windows work machine, has ADHD, and uses the tool every day as a command center. Secondary audience: Chad (manager), who sees the weekly Growth Update in their 1-on-1 (on screen or as a PDF) and never opens the app.
 
 ## Product Purpose
 
-A personal daily dashboard that shows what matters today, keeps growth work tied to revenue, and makes finishing tasks feel rewarding. Success: Jack opens it daily by choice, every task and test is tagged to a growth loop with a revenue linkage, and the weekly email to Chad takes under two minutes.
+A personal daily dashboard that shows what matters today, keeps growth work tied to revenue, and makes finishing tasks feel rewarding. Success: Jack opens it daily by choice, every task and test is tagged to a growth loop with a revenue linkage, and the weekly Growth Update for Chad takes under two minutes.
 
 ## Positioning
 
@@ -28,11 +28,11 @@ Built around the business's five growth and defense loops rather than generic pr
 - Channels per task: SEO, AI search, Lifecycle, CRO, Campaigns. KPIs split Owned vs Earned.
 - Data sources: Google Search Console, GA4, Power BI (free trials, cohorts), Klaviyo, Outlook calendar; AI-search source undecided. Manual entry and CSV import are first-class.
 - Runs standalone on the work machine and is also drivable from Claude.
-- Weekly cadence: summary plus new-week priorities emailed to Chad as a draft Jack reviews, not auto-sent.
+- Weekly cadence: the Growth Update (key numbers, headlines, projects, next week's plan, tests, everything finished) Jack shows Chad in their 1-on-1, exported as a PDF; nothing is sent automatically.
 
 ## Capabilities and Constraints
 
-Reporting section (organic search, AI search, Klaviyo) holds the deep metrics; the KPIs block on Today is a rollup of it, and Reporting will eventually replace the Growth Loops block in the left nav. Organic: impressions, clicks. AI search: AI crawler activity, SEMrush AI score, GSC AI impressions, Bing AI impressions and clicks. Klaviyo: flow and campaign performance. Views: Dashboard (KPIs at a glance, day laid out with schedule and tasks, Top 3), Project/Task board (with channel breakdown, quick add, optional timeline/Gantt later), Test board (hypothesis, informing data, status, result; open tests expanded, closed collapsed), Analytics boards per loop (tie every input to revenue or a leading metric), Weekly update email generator. Gamification (XP, streaks, levels, quests) is paused and removed from the UI for now. Task statuses: Planned, In progress, Review, Engineering review, Completed. Constraints: localhost only, aggregates not customer-level data, no admin install rights, credentials never hard-coded.
+Reporting section (organic search, AI search, Klaviyo) holds the deep metrics; the KPIs block on Today is a rollup of it, and Reporting will eventually replace the Growth Loops block in the left nav. Organic: impressions, clicks. AI search: AI crawler activity, SEMrush AI score, GSC AI impressions, Bing AI impressions and clicks. Klaviyo: flow and campaign performance. Views: Dashboard (KPIs at a glance, day laid out with schedule and tasks, Top 3), Project/Task board (with channel breakdown, quick add, optional timeline/Gantt later), Test board (hypothesis, informing data, status, result; open tests expanded, closed collapsed), Analytics boards per loop (tie every input to revenue or a leading metric), Weekly Growth Update (exports as a PDF). Gamification (XP, streaks, levels, quests) is paused and removed from the UI for now. Task statuses: Planned, In progress, Review, Engineering review, Completed. Constraints: localhost only, aggregates not customer-level data, no admin install rights, credentials never hard-coded.
 
 ## Brand Commitments
 
