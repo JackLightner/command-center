@@ -591,8 +591,8 @@
     });
   }
 
-  /* Under each At A Glance card: a warning only when its feed is stale or the last pull failed
-     (data_feeds, written by the morning routine's files). */
+  /* Beside each At A Glance card's name: a warning mark only when its feed is stale or the last pull failed
+     (data_feeds, written by the morning routine's files); the reason is its tooltip. */
   var FEED_OF = { trials: 'trials', paid: 'trials', sales: 'sales' };
   function feedNote(n) {
     var f = S.feeds.filter(function (x) { return x.feed === FEED_OF[n]; })[0];
@@ -603,10 +603,14 @@
   }
   function cardNotes() {
     $$('.sc[data-m]').forEach(function (el) {
-      var n = el.dataset.m, note = el.querySelector('.live-asof'), fn = feedNote(n);
-      if (!note) { note = document.createElement('div'); note.className = 'live-asof'; el.insertBefore(note, el.querySelector('.yb')); }
-      note.innerHTML = fn ? '<span class="live-feed ' + fn.cls + '" title="' + esc(fn.tip) + '">' + esc(fn.txt) + '</span>' : '';
-      note.hidden = !fn;
+      var fn = feedNote(el.dataset.m), lab = el.querySelector('.sc-l'), old = el.querySelector('.live-mark');
+      if (old) old.remove();
+      if (!fn || !lab) return;
+      var mk = document.createElement('span'), why = fn.txt + (fn.tip ? '\n' + fn.tip : '');
+      mk.className = 'live-mark ' + fn.cls; mk.setAttribute('role', 'img'); mk.setAttribute('aria-label', why); mk.title = why;
+      mk.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">'
+        + '<path d="M8 2.2L14.5 13.5H1.5Z"/><path d="M8 6.5v3.2M8 11.6v.1" stroke-linecap="round" stroke-width="1.8"/></svg>';
+      lab.insertBefore(mk, lab.querySelector('.go'));
     });
   }
   window.renderGlance = (function (orig) { return function () { var r = orig.apply(this, arguments); cardNotes(); drawToday(); return r; }; })(window.renderGlance);

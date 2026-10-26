@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.41.2 — 2026-10-25 — A quieter warning on Today's numbers
+### Changed
+- When a number's data didn't arrive or is out of date, a small warning mark now sits beside its name instead of a line of text under it. Hover the mark to see what went wrong.
+
 ## 0.41.1 — 2026-10-25 — A calmer top of the Growth Update
 ### Changed
 - Export PDF is the only button beside the title now. The week sits on the line under it, next to your name, the way
