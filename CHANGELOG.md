@@ -68,6 +68,15 @@ The page you show Chad in your 1-on-1: the week's numbers, what you'd talk about
 ### Changed
 - The email to Chad is still there: Email to Chad shows it, with Copy, Create Outlook draft and the schedule as before.
 
+## 0.38.0 — 2026-10-23 — Test tabs that read as questions
+Each tab on a test's page now asks the question its fields answer, with the answer beside it.
+### Changed
+- Design asks What changes?, Who sees it? and How many do we need? The control and each variant sit side by side as before and after, and the split is a small chip under the audience.
+- Results asks What's happening?, How should we read it? and What do we do next? A closed test asks What happened? and What did we learn?
+- Evidence asks Why do we think it'll work? and What did we see?, with each source's name above what it showed.
+- The log groups its entries by week of the test.
+- On a narrow screen each question sits above its answer.
+
 ## 0.37.1 — 2026-10-23 — Claude no longer stalls reading the changelog
 ### Fixed
 - Asking Claude for the changelog could freeze its connection to the dashboard until restarted. It now answers right away.
