@@ -151,8 +151,14 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   own filters when you leave. Keep those mockup function and element names stable (test_web.py checks them).
   Dragging uses reorder.js unchanged: in the campaign view it asks `window.RD_WS` (from campaigns.js) which workstream a task
   is in and saves a new workstream order on the campaign; "No workstream" is fixed last and renaming it turns it into a real one.
-  Overview is the at-a-glance page: progress split by status, in progress now,
-  needs a look, workstreams, and a timeline of the window, key dates and every dated task) and a campaign tag on task rows / Today's Top 3 / a Today strip.
+  The section tabs sit on their own row (`.cmp-tabs`) under the toolbar. Overview is laid out like Today (`.cmp-ovg`, a 340px
+  side column) from Today's own classes (`.score .sc .sc-l .sc-v`, `.live .live-h .lt .lt-m .lt-p`): At A Glance (task
+  completion, finished in the last 14 days, due in the next 7, each with a day-bar chart), then a calendar of whole weeks
+  (`calendarHTML` / `calRange`, max 12, arrows move 4 weeks; key dates = `keyDates()`: Ready by + the campaign's calendar
+  items, white chips; open tasks on their due day; finished tasks as dots on their `dd` day; every item has a hover `.cmp-tip`),
+  Details (objective lives here) and Delete; down the right Key dates (add / edit / remove = the campaign's calendar items),
+  Workstreams and In progress. Orange there only marks a task due tomorrow or sooner (`soon()`).
+  Plus a campaign tag on task rows / Today's Top 3 / a Today strip.
   Tasks live in the board's TASKS global with `cid` / `ws` (tracked in live.js `FT`, so edits save like any
   task field); campaign details, key dates and notes go straight to the API, then `settle()` + `pull(true)`.
   The weekly update has a Campaigns section (`weekly.build`).

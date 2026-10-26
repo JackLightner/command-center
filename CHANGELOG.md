@@ -13,6 +13,21 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.42.0 — 2026-10-25 — A Campaigns overview laid out like Today
+One page that shows how a campaign is going, what's moving and what's coming, with a calendar of the whole campaign.
+### Added
+- A calendar of the campaign's weeks: key dates, open tasks on the day they're due and a dot for each task on the day it
+  was finished. Point at anything to see what it is. The arrows move it four weeks at a time.
+- Add key dates from the Key dates card on the right, and edit or remove them there.
+- At A Glance: task completion, tasks finished in the last 14 days and tasks due in the next 7, each with a small chart like Today's.
+### Changed
+- Overview, Tasks and Notes sit on their own row under the campaign menu.
+- Key dates, workstreams and what's in progress are cards down the right, like on Today.
+- Orange is kept for the buttons and for a task due tomorrow or sooner.
+- The objective moved into Details.
+### Removed
+- The Needs a look list and the old timeline. The calendar takes the timeline's place.
+
 ## 0.41.2 — 2026-10-25 — A quieter warning on Today's numbers
 ### Changed
 - When a number's data didn't arrive or is out of date, a small warning mark now sits beside its name instead of a line of text under it. Hover the mark to see what went wrong.

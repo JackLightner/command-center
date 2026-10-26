@@ -15,7 +15,7 @@
   var S = L.state, api = L.api;
 
   var C = { sel: null, tab: 'overview', pstates: {}, closing: false, creating: false,
-    adding: false, addQ: '', editM: null, tlAll: false, detOpen: false };
+    adding: false, addQ: '', editM: null, addKD: false, calOff: 0, detOpen: false };
   var TABS = [['overview', 'Overview'], ['tasks', 'Tasks'], ['notes', 'Notes']];
   var view, body;
 
@@ -143,7 +143,7 @@
     drawToday();
   }
 
-  /* One toolbar row, built like Projects': the campaign menu, its status, the three sections, then the actions. */
+  /* A toolbar row built like Projects' (the campaign menu, its status, then the actions), and the three sections on their own row under it. */
   function toolbarHTML(c) {
     var all = camps();
     if (!all.length) return '<div class="ptb cmp-pick"><button class="btn primary" data-act="new">New campaign</button></div>';
@@ -156,15 +156,15 @@
       }).join('') + '<button class="opt clear" data-act="new">' + icon('plus') + '<span>New campaign</span></button></div></div>';
     if (!c) return '<div class="ptb cmp-pick">' + menu + '</div>';
     var pill = '<span class="pill ' + (c.status === 'Open' ? 'run' : c.status === 'Planning' ? 'plan' : 'flat') + '">' + esc(c.status) + '</span>';
-    var tabs = '<div class="seg-ctl cmp-tabs" role="tablist" aria-label="Campaign sections">' + TABS.map(function (t) {
+    var tabs = '<div class="cmp-tabs" role="tablist" aria-label="Campaign sections">' + TABS.map(function (t) {
       var on = C.tab === t[0];
       return '<button role="tab" id="cmp-t-' + t[0] + '" data-tab="' + t[0] + '" aria-selected="' + on + '" aria-controls="cmp-panel" tabindex="' + (on ? 0 : -1) + '">' + t[1] + '</button>';
     }).join('') + '</div>';
     var state = c.status === 'Closed' ? '<button class="tb view" data-act="reopen">Reopen</button>'
       : c.status === 'Open' ? '<button class="tb" data-act="closing">Close campaign</button>'
         : '<button class="tb view" data-act="open">Open campaign</button>';
-    return '<div class="ptb cmp-pick">' + menu + pill + tabs + '<span class="cmp-right">' + state +
-      (C.tab === 'tasks' ? '' : '<button class="btn primary" data-act="add-task">' + icon('plus') + 'Add task</button>') + '</span></div>';
+    return '<div class="ptb cmp-pick">' + menu + pill + '<span class="cmp-right">' + state +
+      (C.tab === 'tasks' ? '' : '<button class="btn primary" data-act="add-task">' + icon('plus') + 'Add task</button>') + '</span></div>' + tabs;
   }
 
   function newFormHTML() {
@@ -178,73 +178,152 @@
   }
 
   /* ---------------------------------------------------------------- overview */
+  /* Laid out like Today: At A Glance and the calendar on the left, then key dates, workstreams and what is in
+     progress down the right. White and grey carry the progress; orange is kept for the buttons and for a task due
+     tomorrow or sooner, the one thing on this page that needs you. */
   function kv(label, f, v, o) {
     o = o || {};
     return '<div class="cmp-kv"><label for="cmpf-' + f + '"' + (o.tip ? ' title="' + esc(o.tip) + '"' : '') + '>' + label + '</label>' +
       '<input id="cmpf-' + f + '"' + (o.type ? ' type="' + o.type + '"' : '') + ' data-f="' + f + '" value="' + esc(v || '') + '" placeholder="' + esc(o.ph || 'Not set') + '" autocomplete="off"></div>';
   }
   function secHead(title, extra) { return '<div class="sec-h"><h2>' + title + '</h2>' + (extra ? '<span>' + extra + '</span>' : '') + '</div>'; }
+  function isoOfDone(x) { return x.col === 4 && x.dd ? md2iso(x.dd) : ''; }
+  function sunday(iso) { return addDays(iso, -new Date(iso + 'T00:00:00Z').getUTCDay()); }
+  function untilText(iso) { var n = daysTo(iso); return n < 0 ? 'Passed' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n + ' days'; }
+  function soon(x) { var d = isoOfDue(x); return x.col !== 4 && !!d && daysTo(d) <= 1; }
+  function tip(title, sub) { return '<span class="cmp-tip" role="tooltip"><b>' + esc(title) + '</b>' + (sub ? esc(sub) : '') + '</span>'; }
 
-  /* The headline: how far along, split by where the work is, and the three dates that matter. */
-  function heroHTML(c, h) {
-    var ts = tasksOf(c.id), n = { done: 0, review: 0, prog: 0, plan: 0 };
-    ts.forEach(function (x) { if (x.col === 4) n.done++; else if (x.col === 2 || x.col === 3) n.review++; else if (x.col === 1) n.prog++; else n.plan++; });
-    var pct = h.total ? Math.round(h.done / h.total * 100) : 0;
-    var labels = [['done', 'Done'], ['review', 'In review'], ['prog', 'In progress'], ['plan', 'Planned']];
-    var left;
-    if (!h.total) left = '<div class="cmp-big"><span>No tasks yet. Add some in the Tasks tab.</span></div>';
-    else left = '<div class="cmp-big"><b>' + pct + '%</b><span>' + h.done + ' of ' + h.total + ' tasks done</span></div>' +
-      '<div class="cmp-seg" role="img" aria-label="' + labels.map(function (l) { return l[1] + ' ' + n[l[0]]; }).join(', ') + '">' +
-      labels.map(function (l) { return n[l[0]] ? '<i class="s-' + l[0] + '" style="width:' + Math.max(2, n[l[0]] / h.total * 100) + '%"></i>' : ''; }).join('') + '</div>' +
-      '<ul class="cmp-leg">' + labels.map(function (l) { return '<li><i class="s-' + l[0] + '" aria-hidden="true"></i>' + l[1] + ' <b>' + n[l[0]] + '</b></li>'; }).join('') + '</ul>';
-    var f = [];
-    if (c.status === 'Closed') {
-      f.push(['Closed', esc(md(c.closed_at)), '']);
-      if (h.open) f.push(['Left open', String(h.open), 'tasks']);
-    } else {
-      if (c.ready_by) { var r = daysTo(c.ready_by); f.push(['Ready by', esc(md(c.ready_by)), r === 0 ? 'today' : r > 0 ? plural(r, 'day') + ' left' : plural(-r, 'day') + ' past', r < 0 && h.open]); }
-      if (c.start_date) { var s0 = daysTo(c.start_date); f.push([s0 > 0 ? 'Starts' : 'Started', esc(md(c.start_date)), whenText(s0)]); }
-      var nm = nextMilestone(c);
-      if (nm) f.push(['Next key date', esc(nm.title), esc(md(nm.start_date)) + ', ' + whenText(daysTo(nm.start_date))]);
-    }
-    var facts = f.length ? '<div class="cmp-facts">' + f.map(function (r) {
-      return '<p><span>' + r[0] + '</span><b>' + r[1] + '</b>' + (r[2] ? '<em' + (r[3] ? ' class="warn"' : '') + '>' + r[2] + '</em>' : '') + '</p>';
-    }).join('') + '</div>' : '';
-    return '<div class="cmp-hero"><div class="cmp-hl">' + left + '</div>' + facts + '</div>';
+  /* Key dates: Ready by (set in Details) and the campaign's own calendar items, in date order. */
+  function keyDates(c) {
+    var ks = milestones(c).map(function (m) { return { id: m.id, title: m.title, start: m.start_date, end: m.end_date }; });
+    if (c.ready_by) ks.push({ id: 0, title: 'Ready by', start: c.ready_by, end: c.ready_by });
+    return ks.sort(function (a, b) { return a.start.localeCompare(b.start) || a.id - b.id; });
   }
 
-  function inFlightHTML(c) {                                         // what is moving right now, soonest due first
-    var rows = tasksOf(c.id).filter(function (x) { return x.col >= 1 && x.col <= 3; })
-      .sort(function (a, b) { return (isoOfDue(a) || '9999').localeCompare(isoOfDue(b) || '9999'); });
-    var out = '<section class="cmp-sec"><div class="sec-h"><h2>In progress now</h2><button class="cmp-link" data-go-tab="tasks">All tasks</button></div>';
-    out += rows.length ? '<ul class="cmp-rows">' + rows.slice(0, 5).map(function (x) {
-      var d = isoOfDue(x);
-      return '<li class="cmp-nw">' + avatars(x) + '<span class="cmp-nt">' + esc(x.t) + (x.ws ? '<small>' + esc(x.ws) + '</small>' : '') + '</span>' +
-        '<span class="cmp-ns">' + esc(STATUS_OF[x.col]) + '</span><span class="cmp-nd' + (d && d < today() ? ' over' : '') + '">' + (d ? esc(md(d)) : '') + '</span></li>';
-    }).join('') + '</ul>' + (rows.length > 5 ? '<p class="cmp-more">+ ' + (rows.length - 5) + ' more</p>' : '') : '<p class="cmp-none">Nothing in progress right now.</p>';
+  /* A bar per day, drawn like the charts under Today's cards: grey, with today's in white. */
+  function dayBars(from, n, count, nowIdx) {
+    var vals = [], max = 0, k;
+    for (k = 0; k < n; k++) { vals.push(count(addDays(from, k))); max = Math.max(max, vals[k]); }
+    return '<div class="cmp-bars">' + vals.map(function (v, i) {
+      return '<span class="cmp-bx' + (i === nowIdx ? ' now' : '') + (v ? '' : ' zero') + '"><b style="height:' + (v ? Math.max(8, v / max * 100) : 0) + '%"></b>' +
+        tip(md(addDays(from, i)), plural(v, 'task')) + '</span>';
+    }).join('') + '</div>';
+  }
+
+  function glanceHTML(c, h) {
+    var ts = tasksOf(c.id), t0 = today(), n = { done: 0, prog: 0, plan: 0 };
+    ts.forEach(function (x) { if (x.col === 4) n.done++; else if (x.col >= 1) n.prog++; else n.plan++; });
+    var from = addDays(t0, -13), next = addDays(t0, 6);
+    var fin = ts.filter(function (x) { var d = isoOfDone(x); return d && d >= from && d <= t0; });
+    var due = ts.filter(function (x) { var d = isoOfDue(x); return x.col !== 4 && d && d >= t0 && d <= next; });
+    var bar = h.total ? '<i class="w" style="width:' + (n.done / h.total * 100) + '%"></i><i class="g" style="width:' + (n.prog / h.total * 100) + '%"></i>' : '';
+    var one = '<div class="sc"><p class="sc-l">Task completion</p><p class="sc-v">' + (h.total ? Math.round(h.done / h.total * 100) + '%' : '—') + '</p>' +
+      '<div class="cmp-pbar" role="img" aria-label="' + n.done + ' done, ' + n.prog + ' in progress, ' + n.plan + ' to do">' + bar + '</div>' +
+      '<p class="cmp-cnts"><span title="Done"><i class="cmp-d dn"></i>' + n.done + '</span><span title="In progress"><i class="cmp-d ip"></i>' + n.prog + '</span>' +
+      '<span title="To do"><i class="cmp-d pl"></i>' + n.plan + '</span></p></div>';
+    var two = '<div class="sc"><p class="sc-l">Finished, last 14 days</p><p class="sc-v">' + fin.length + '</p>' +
+      dayBars(from, 14, function (d) { return fin.filter(function (x) { return isoOfDone(x) === d; }).length; }, 13) + '</div>';
+    var three = '<div class="sc"><p class="sc-l">Due next 7 days</p><p class="sc-v">' + due.length + '</p>' +
+      dayBars(t0, 7, function (d) { return due.filter(function (x) { return isoOfDue(x) === d; }).length; }, -1) + '</div>';
+    return '<section class="score cmp-glance" aria-label="At a glance"><div class="score-h"><h2>At A Glance</h2></div><div class="score-b">' + one + two + three + '</div></section>';
+  }
+
+  /* ---------------------------------------------------------------- calendar */
+  /* Whole weeks (Sunday first) around everything the campaign has a date for, every day drawn the same. Key dates are
+     white chips, open tasks sit on their due day, finished tasks are dots on the day they were done; hovering any of
+     them says what it is. Over 12 weeks it starts two weeks before today; the arrows move it 4 weeks at a time. */
+  function calRange(c) {
+    var t0 = today(), d = [t0];
+    [c.start_date, c.end_date, c.ready_by, c.opened_at && c.opened_at.slice(0, 10)].forEach(function (v) { if (v) d.push(v); });
+    milestones(c).forEach(function (m) { d.push(m.start_date, m.end_date); });
+    tasksOf(c.id).forEach(function (x) { var a = isoOfDue(x), b = isoOfDone(x); if (a) d.push(a); if (b) d.push(b); });
+    d.sort();
+    var s = sunday(d[0]), weeks = daysBetween(s, sunday(d[d.length - 1])) / 7 + 1;
+    if (weeks > 12) { s = sunday(addDays(t0, -14)); weeks = 12; }
+    return { s: addDays(s, C.calOff * 7), weeks: Math.max(4, weeks) };
+  }
+
+  function calendarHTML(c) {
+    var r = calRange(c), t0 = today(), ev = {}, dots = {}, k;
+    function put(day, e) { (ev[day] = ev[day] || []).push(e); }
+    if (c.opened_at) put(c.opened_at.slice(0, 10), { cls: 'mute', t: 'Opened', tt: 'Campaign opened', ts: md(c.opened_at) });
+    keyDates(c).forEach(function (m) {
+      put(m.start, { cls: 'ms', t: m.title, tt: m.title, ts: md(m.start) + (m.end !== m.start ? ' – ' + md(m.end) : '') + ' · ' + untilText(m.start) });
+    });
+    tasksOf(c.id).forEach(function (x) {
+      var done = isoOfDone(x), due = isoOfDue(x), where = x.ws ? ' · ' + x.ws : '';
+      if (done) (dots[done] = dots[done] || []).push({ tt: x.t, ts: 'Finished ' + md(done) + where });
+      else if (due) put(due, { cls: 'tk' + (soon(x) ? ' att' : ''), dot: x.col ? 'ip' : 'pl', t: x.t, tt: x.t, ts: STATUS_OF[x.col] + where + ' · Due ' + whenText(daysTo(due)) });
+    });
+    function chip(e) {
+      return '<span class="cmp-tp"><span class="cmp-ev ' + e.cls + '">' + (e.dot ? '<i class="cmp-d ' + e.dot + '"></i>' : '') + esc(e.t) + '</span>' + tip(e.tt, e.ts) + '</span>';
+    }
+    var end = addDays(r.s, r.weeks * 7 - 1);
+    var out = '<section class="cmp-cal-s" aria-label="Calendar"><div class="sec-h"><h2>Calendar</h2><span class="cmp-nv">' +
+      '<button class="btn ghost sm cmp-prev" data-act="cal-prev" aria-label="Earlier weeks">' + icon('chev') + '</button>' +
+      (C.calOff ? '<button class="cmp-rng" data-act="cal-reset" title="Back to the campaign">' : '<span class="cmp-rng">') + esc(md(r.s) + ' – ' + md(end)) + (C.calOff ? '</button>' : '</span>') +
+      '<button class="btn ghost sm" data-act="cal-next" aria-label="Later weeks">' + icon('chev') + '</button></span></div>';
+    out += '<div class="cmp-calbox"><div class="cmp-cal">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(function (w) { return '<span class="cmp-dw">' + w + '</span>'; }).join('');
+    for (k = 0; k < r.weeks * 7; k++) {
+      var day = addDays(r.s, k), dn = +day.slice(8), es = ev[day] || [], ds = dots[day] || [];
+      var shown = es.length > 3 ? es.slice(0, 2) : es, rest = es.slice(shown.length);
+      out += '<div class="cmp-cd' + (day === t0 ? ' td' : '') + (k < 7 ? ' top' : '') + (k === r.weeks * 7 - 7 ? ' bl' : k === r.weeks * 7 - 1 ? ' br' : '') + '"><span class="cmp-num"><b>' + dn + '</b>' +
+        (dn === 1 || k === 0 ? '<em>' + esc(md(day).split(' ')[0]) + '</em>' : '') + '</span>' + shown.map(chip).join('') +
+        (rest.length ? '<span class="cmp-tp"><span class="cmp-ev mute">+' + rest.length + ' more</span>' + tip(rest.map(function (e) { return e.t; }).join(', '), '') + '</span>' : '') +
+        (ds.length ? '<div class="cmp-dots">' + ds.map(function (x) { return '<span class="cmp-tp"><i></i>' + tip(x.tt, x.ts) + '</span>'; }).join('') + '</div>' : '') + '</div>';
+    }
+    return out + '</div></div></section>';
+  }
+
+  /* ---------------------------------------------------------------- the right-hand column */
+  function keyDatesHTML(c) {
+    var ks = keyDates(c);
+    var out = '<section class="live cmp-card" aria-label="Key dates"><div class="live-h"><h2>Key dates</h2>' + (ks.length ? '<span class="live-n">' + ks.length + '</span>' : '') +
+      '<button class="btn ghost sm cmp-add" data-act="kd-add" aria-expanded="' + !!C.addKD + '">' + icon('plus') + 'Add</button></div>';
+    if (C.addKD) out += '<form class="cmp-kdf" data-form="milestone"><input name="title" placeholder="Key date" aria-label="Key date name" autocomplete="off" data-focus>' +
+      '<input type="date" name="start_date" aria-label="Date"><span class="cmp-kdb"><button class="btn sm" type="button" data-act="kd-cancel">Cancel</button>' +
+      '<button class="btn sm cmp-wh" type="submit">Add</button></span></form>';
+    out += ks.map(function (m) {
+      if (m.id && C.editM === m.id) {
+        return '<div class="cmp-kdf" data-mid="' + m.id + '"><input data-m="title" value="' + esc(m.title) + '" aria-label="Key date name" autocomplete="off">' +
+          '<input type="date" data-m="start" value="' + esc(m.start) + '" aria-label="Date"><span class="cmp-kdb"><button class="btn sm" data-act="m-cancel">Cancel</button>' +
+          '<button class="btn sm cmp-wh" data-act="m-save">Save</button></span></div>';
+      }
+      var p = md(m.start).split(' ');
+      return '<div class="cmp-kd' + (m.end < today() ? ' past' : '') + '"' + (m.id ? ' data-mid="' + m.id + '"' : '') + '>' +
+        '<span class="cmp-kdd"><small>' + esc(p[0].toUpperCase()) + '</small><b>' + esc(p[1]) + '</b></span><span class="cmp-kdt">' + esc(m.title) + '</span><em>' + untilText(m.start) + '</em>' +
+        '<span class="cmp-wa">' + (m.id ? '<button class="btn ghost sm" data-act="m-edit" aria-label="Edit ' + esc(m.title) + '">' + icon('pen') + '</button>' +
+          '<button class="btn ghost sm" data-act="m-del" aria-label="Remove ' + esc(m.title) + '">' + icon('x') + '</button>' : '') + '</span></div>';
+    }).join('');
+    if (!ks.length && !C.addKD) out += '<p class="live-empty">No key dates yet.</p>';
     return out + '</section>';
   }
 
-  function needsLookHTML(c, h) {                                     // named tasks, worst first; nothing at all when all is well
-    if (c.status === 'Closed') return '';
-    var t0 = today(), items = [];
-    tasksOf(c.id).filter(function (x) { return x.col !== 4; }).forEach(function (x) {
-      var d = isoOfDue(x), why = '', k = 9;
-      if (d && d < t0) { why = 'Due ' + md(d) + ', ' + plural(daysTo(t0) - daysTo(d), 'day') + ' overdue'; k = 0; }
-      else if (c.ready_by && d && d > c.ready_by) { why = 'Due ' + md(d) + ', after ready-by'; k = 1; }
-      else if (!ownsOf(x).length) { why = 'No owner'; k = 2; }
-      if (k < 9) items.push({ x: x, why: why, k: k });
-    });
-    items.sort(function (a, b) { return a.k - b.k; });
-    var more = [];
-    if (h.noDate) more.push('<button class="cmp-link" data-go-filter="noDate">' + h.noDate + ' without a due date</button>');
-    if (h.noRev) more.push('<button class="cmp-link" data-go-filter="noRev">' + h.noRev + ' without a revenue link</button>');
-    if (!items.length && !more.length) return '';
-    var out = '<section class="cmp-sec"><div class="sec-h"><h2>Needs a look</h2></div>';
-    if (items.length) out += '<ul class="cmp-rows">' + items.slice(0, 5).map(function (i) {
-      return '<li class="cmp-nw cmp-nd2"><span class="cmp-nt">' + esc(i.x.t) + '<small' + (i.k === 0 ? ' class="warn"' : '') + '>' + esc(i.why) + '</small></span></li>';
-    }).join('') + '</ul>' + (items.length > 5 ? '<p class="cmp-more">+ ' + (items.length - 5) + ' more</p>' : '');
-    if (more.length) out += '<p class="cmp-minor">' + more.join('<i aria-hidden="true">·</i>') + '</p>';
+  function workstreamsHTML(c, h) {
+    var out = '<section class="live cmp-card" aria-label="Workstreams"><div class="live-h"><h2>Workstreams</h2>' + (h.ws.length ? '<span class="live-n">' + h.ws.length + '</span>' : '') + '</div>';
+    out += h.ws.map(function (w) {
+      var pct = w.total ? Math.round(w.done / w.total * 100) : 0;
+      return '<div class="lt cmp-wsr"><div class="lt-m"><span class="cmp-wn">' + esc(w.name || 'Unassigned') + '</span>' +
+        (w.name ? '<span class="cmp-wa"><button class="btn ghost sm" data-act="ws-rename" data-name="' + esc(w.name) + '" aria-label="Rename ' + esc(w.name) + '">' + icon('pen') + '</button>' +
+          '<button class="btn ghost sm" data-act="ws-remove" data-name="' + esc(w.name) + '" aria-label="Remove ' + esc(w.name) + '">' + icon('x') + '</button></span>' : '') +
+        '<span>' + w.done + ' of ' + w.total + '</span></div><div class="lt-p"><i style="--p:' + pct + '%"></i></div></div>';
+    }).join('');
+    return out + '<form class="cmp-addrow cmp-wsadd" data-form="ws">' + icon('plus') + '<input name="name" placeholder="Add workstream" aria-label="Add workstream" autocomplete="off"></form></section>';
+  }
+
+  function inProgressHTML(c) {                                       // soonest due first; a task due tomorrow or sooner says so in orange
+    var rows = tasksOf(c.id).filter(function (x) { return x.col >= 1 && x.col <= 3; })
+      .sort(function (a, b) { return (isoOfDue(a) || '9999').localeCompare(isoOfDue(b) || '9999'); });
+    var out = '<section class="live cmp-card" aria-label="In progress"><div class="live-h"><h2>In progress</h2>' + (rows.length ? '<span class="live-n">' + rows.length + '</span>' : '') +
+      '<a class="drill" href="#campaigns/' + c.id + '/tasks">All tasks' + icon('chev') + '</a></div>';
+    out += rows.slice(0, 6).map(function (x) {
+      var d = isoOfDue(x), n = d ? daysTo(d) : null;
+      var when = !d ? 'No date' : n < 0 ? 'Overdue' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : md(d);
+      return '<div class="lt cmp-ipr"><p class="lt-n">' + esc(x.t) + '</p><div class="lt-m">' + avatars(x) + '<span class="cmp-ipw">' + esc(x.ws || '') + '</span>' +
+        '<span' + (soon(x) ? ' class="cmp-att"' : '') + '>' + when + '</span></div></div>';
+    }).join('');
+    if (rows.length > 6) out += '<p class="live-empty">+ ' + (rows.length - 6) + ' more</p>';
+    if (!rows.length) out += '<p class="live-empty">Nothing in progress.</p>';
     return out + '</section>';
   }
 
@@ -256,54 +335,21 @@
         '<div class="cmp-act"><button class="btn primary" data-act="close-confirm">Close campaign</button><button class="btn" data-act="close-cancel">Cancel</button>' +
         '<small>' + (h.open ? plural(h.open, 'task') + ' still open. They keep their tag.' : 'Every task is finished.') + '</small></div></div>';
     }
-    out += '<textarea class="cmp-obj" data-f="objective" rows="2" placeholder="What is this campaign for?" aria-label="Objective">' + esc(c.objective || '') + '</textarea>';
-    out += heroHTML(c, h);
+    out += '<div class="cmp-ovg"><div class="cmp-main">' + glanceHTML(c, h);
     if (c.status === 'Closed') out += '<section class="cmp-sec">' + secHead('Close-out') +
       '<textarea class="cmp-ta" data-f="close_note" rows="3" placeholder="What happened, and what would you change next time?" aria-label="Close-out note">' + esc(c.close_note || '') + '</textarea></section>';
-    if (h.total && c.status !== 'Closed') {
-      var need = needsLookHTML(c, h);
-      out += need ? '<div class="cmp-two">' + inFlightHTML(c) + need + '</div>' : inFlightHTML(c);
-    }
-    out += '<section class="cmp-sec">' + secHead('Workstreams') + workstreamRows(c, h) + '</section>';
-    out += '<section class="cmp-sec">' + secHead('Timeline') + timelineHTML(c) + '</section>';
+    out += calendarHTML(c);
     out += '<details class="cmp-det"' + (C.detOpen ? ' open' : '') + '><summary>Details</summary>' +
       kv('Name', 'name', c.name, { ph: 'Campaign name' }) +
+      kv('Objective', 'objective', c.objective, { ph: 'What is this campaign for?' }) +
       kv('Success metric', 'success_metric', c.success_metric, { ph: 'e.g. Full Journey Pass sales' }) +
       kv('Target', 'target', c.target) + kv('Why it matters', 'why', c.why, { ph: 'How this moves revenue' }) +
       kv('Starts', 'start_date', c.start_date, { type: 'date', tip: 'First day it is live to customers' }) +
       kv('Ends', 'end_date', c.end_date, { type: 'date', tip: 'Last day it is live' }) +
-      kv('Ready by', 'ready_by', c.ready_by, { type: 'date', tip: 'Everything built and scheduled by this date' }) +
-      '<h3 class="cmp-dh">Key dates</h3>' + milestoneRows(c) + '</details>';
-    out += '<p class="cmp-foot"><button class="btn ghost sm" data-act="delete">Delete campaign</button></p>';
+      kv('Ready by', 'ready_by', c.ready_by, { type: 'date', tip: 'Everything built and scheduled by this date' }) + '</details>';
+    out += '<p class="cmp-foot"><button class="btn ghost sm" data-act="delete">Delete campaign</button></p></div>';
+    out += '<aside class="cmp-side">' + keyDatesHTML(c) + workstreamsHTML(c, h) + inProgressHTML(c) + '</aside></div>';
     return out;
-  }
-
-  function workstreamRows(c, h) {
-    var rows = h.ws.map(function (w) {
-      var pct = w.total ? Math.round(w.done / w.total * 100) : 0, name = w.name || 'Unassigned';
-      return '<li class="cmp-ws"><span class="cmp-wn">' + esc(name) + '</span><span class="cmp-bar-s"><i style="width:' + pct + '%"></i></span><span class="cmp-wc">' + w.done + ' of ' + w.total + '</span>' +
-        (w.name ? '<span class="cmp-wa"><button class="btn ghost sm" data-act="ws-rename" data-name="' + esc(w.name) + '" aria-label="Rename ' + esc(w.name) + '">' + icon('pen') + '</button>' +
-          '<button class="btn ghost sm" data-act="ws-remove" data-name="' + esc(w.name) + '" aria-label="Remove ' + esc(w.name) + '">' + icon('x') + '</button></span>' : '<span class="cmp-wa"></span>') + '</li>';
-    }).join('');
-    return (rows ? '<ul class="cmp-rows">' + rows + '</ul>' : '') +
-      '<form class="cmp-addrow" data-form="ws">' + icon('plus') + '<input name="name" placeholder="Add workstream" aria-label="Add workstream" autocomplete="off"></form>';
-  }
-
-  function milestoneRows(c) {
-    var t0 = today();
-    var rows = milestones(c).map(function (m) {
-      if (C.editM === m.id) {
-        return '<li class="cmp-ms editing" data-mid="' + m.id + '"><input data-m="title" value="' + esc(m.title) + '" aria-label="Key date name" autocomplete="off">' +
-          '<input type="date" data-m="start" value="' + esc(m.start_date) + '" aria-label="Date"><span class="cmp-wa"><button class="btn sm primary" data-act="m-save">Save</button><button class="btn sm" data-act="m-cancel">Cancel</button></span></li>';
-      }
-      var past = m.end_date < t0;
-      return '<li class="cmp-ms' + (past ? ' past' : '') + '" data-mid="' + m.id + '"><span class="cmp-md">' + esc(md(m.start_date)) + (m.end_date !== m.start_date ? ' – ' + esc(md(m.end_date)) : '') +
-        '</span><span class="cmp-mt">' + esc(m.title) + '</span><span class="cmp-mw">' + (past ? '' : whenText(daysTo(m.start_date))) + '</span>' +
-        '<span class="cmp-wa"><button class="btn ghost sm" data-act="m-edit" aria-label="Edit ' + esc(m.title) + '">' + icon('pen') + '</button><button class="btn ghost sm" data-act="m-del" aria-label="Delete ' + esc(m.title) + '">' + icon('trash') + '</button></span></li>';
-    }).join('');
-    return (rows ? '<ul class="cmp-rows">' + rows + '</ul>' : '') +
-      '<form class="cmp-addrow" data-form="milestone">' + icon('plus') + '<input name="title" placeholder="Add key date" aria-label="Add key date" autocomplete="off">' +
-      '<input type="date" name="start_date" aria-label="Date"><button class="btn sm" type="submit">Add</button></form>';
   }
 
   /* ---------------------------------------------------------------- tasks */
@@ -319,58 +365,6 @@
       '<ul class="cmp-rows">' + (hits.length ? hits.map(function (x) {
         return '<li><span>' + esc(x.t) + '</span><button class="btn sm" data-act="attach" data-id="' + esc(x.id) + '">Add</button></li>';
       }).join('') : '<li class="cmp-none">' + (q ? 'No open task matches.' : 'Every open task is already in a campaign.') + '</li>') + '</ul></div>';
-  }
-
-  /* ---------------------------------------------------------------- calendar */
-  /* One date line for the whole campaign: its window, its key dates, and every task that has a date. */
-  function timelineHTML(c) {
-    var items = [], t0 = today();
-    if (c.start_date || c.end_date) {
-      var cs = c.start_date || c.end_date;
-      items.push({ kind: 'camp', title: c.name, start: cs, end: c.end_date && c.end_date >= cs ? c.end_date : cs });
-    }
-    milestones(c).forEach(function (m) { items.push({ kind: 'event', title: m.title, start: m.start_date, end: m.end_date }); });
-    var ts = [];
-    tasksOf(c.id).forEach(function (x) {
-      var p = tlParse(x.tl), d = isoOfDue(x), s0 = p[0] || d; if (!s0) return;
-      var e0 = p[1] || d || s0;
-      ts.push({ kind: 'task', title: x.t, start: s0, end: e0 < s0 ? s0 : e0, done: x.col === 4, workstream: x.ws });
-    });
-    ts.sort(function (a, b) { return (a.done - b.done) || a.start.localeCompare(b.start); });
-    var hidden = C.tlAll ? 0 : Math.max(0, ts.length - 8);
-    items = items.concat(hidden ? ts.slice(0, 8) : ts);
-    if (!items.length) return '<p class="cmp-none">Nothing dated yet. Add a start date, key dates, or due dates on tasks.</p>';
-    var s = items[0].start, e = items[0].end;
-    items.forEach(function (i) { if (i.start < s) s = i.start; if (i.end > e) e = i.end; });
-    if (t0 < s && daysBetween(t0, s) < 30) s = t0;
-    if (t0 > e && daysBetween(e, t0) < 30) e = t0;
-    s = addDays(s, -2); e = addDays(e, 2);
-    var span = Math.min(180, Math.max(14, daysBetween(s, e) + 1));
-    if (daysBetween(s, e) + 1 > span) e = addDays(s, span - 1);
-    function pos(i) {
-      var a = i.start < s ? s : i.start, b = i.end > e ? e : i.end;
-      return { l: daysBetween(s, a) / span * 100, w: (daysBetween(a, b) + 1) / span * 100 };
-    }
-    var ticks = '', head = '', step = span > 70 ? 14 : 7;
-    for (var k = 0; k < span; k += step) { head += '<span style="left:' + (k / span * 100) + '%">' + esc(md(addDays(s, k))) + '</span>'; ticks += '<i class="cmp-g" style="left:' + (k / span * 100) + '%"></i>'; }
-    var out = '<div class="cmp-tl"><div class="cmp-tr cmp-th"><div class="cmp-tn"></div><div class="cmp-tz">' + head + '</div></div>';
-    [['camp', ''], ['event', 'Key dates'], ['task', 'Tasks']].forEach(function (sc) {
-      var rows = items.filter(function (i) { return i.kind === sc[0]; });
-      if (!rows.length) return;
-      if (sc[1]) out += '<h3 class="cmp-ts">' + sc[1] + '</h3>';
-      rows.forEach(function (i) {
-        var p = pos(i), single = i.start === i.end && i.kind === 'event', rng = md(i.start) + (i.end !== i.start ? ' – ' + md(i.end) : '');
-        out += '<div class="cmp-tr"><div class="cmp-tn"><b>' + esc(i.title) + '</b><small>' + esc(rng) + (i.workstream ? ' · ' + esc(i.workstream) : '') + '</small></div><div class="cmp-tz">' +
-          (single ? '<span class="cmp-dia" style="left:' + (p.l + p.w / 2) + '%" title="' + esc(i.title + ' · ' + rng) + '"></span>'
-            : '<span class="cmp-b ' + i.kind + (i.done ? ' dim' : '') + '" style="left:' + p.l + '%;width:' + p.w + '%" title="' + esc(i.title + ' · ' + rng) + '"></span>') + '</div></div>';
-      });
-    });
-    out += '<div class="cmp-ov" aria-hidden="true">' + ticks +
-      (t0 >= s && t0 <= e ? '<i class="cmp-today-l" style="left:' + ((daysBetween(s, t0) + .5) / span * 100) + '%"><b>Today</b></i>' : '') + '</div>';
-    out += '</div>';
-    if (hidden) out += '<button class="cmp-link cmp-showall" data-act="tl-all">Show all ' + ts.length + ' dated tasks</button>';
-    else if (C.tlAll && ts.length > 8) out += '<button class="cmp-link cmp-showall" data-act="tl-all">Show fewer</button>';
-    return out;
   }
 
   /* ---------------------------------------------------------------- notes */
@@ -441,15 +435,9 @@
 
   function onClick(e) {
     var t = e.target;
-    var sel = t.closest('[data-sel]'); if (sel) { closePop(); C.closing = false; C.editM = null; go(+sel.dataset.sel, C.tab); return; }
+    var sel = t.closest('[data-sel]'); if (sel) { closePop(); C.closing = false; C.editM = null; C.addKD = false; C.calOff = 0; go(+sel.dataset.sel, C.tab); return; }
     var tb = t.closest('[data-tab]'); if (tb) { C.closing = false; C.tab = tb.dataset.tab; var c0 = cur(); if (c0) go(c0.id, C.tab); return; }
     var gt = t.closest('[data-go-tab]'); if (gt) { C.tab = gt.dataset.goTab; var c2 = cur(); if (c2) go(c2.id, C.tab); return; }
-    var gf = t.closest('[data-go-filter]');                          // Overview's "needs a look" links open the board sorted to show those tasks first
-    if (gf) {
-      var c1 = cur(), how = { overdue: ['due', 1], late: ['due', 1], noDate: ['due', -1], noOwner: ['own', 1] }[gf.dataset.goFilter] || ['none', 1];
-      if (c1) { C.pstates[c1.id] = freshState(how[0]); C.pstates[c1.id].dir = how[1]; C.tab = 'tasks'; go(c1.id, 'tasks'); }
-      return;
-    }
     var b = t.closest('[data-act]'); if (!b) return;
     var act = b.dataset.act, c = cur();
     if (act === 'new') { closePop(); C.creating = true; draw(); return; }
@@ -492,7 +480,11 @@
       settle().then(function () { return patch(c.id, { workstreams: keep }); }).then(refresh, fail);
       return;
     }
-    if (act === 'm-edit') { C.editM = +b.closest('[data-mid]').dataset.mid; draw(); return; }
+    if (act === 'kd-add') { C.addKD = !C.addKD; C.editM = null; draw(); return; }
+    if (act === 'kd-cancel') { C.addKD = false; draw(); return; }
+    if (act === 'cal-prev' || act === 'cal-next') { C.calOff += act === 'cal-next' ? 4 : -4; draw(); return; }
+    if (act === 'cal-reset') { C.calOff = 0; draw(); return; }
+    if (act === 'm-edit') { C.editM = +b.closest('[data-mid]').dataset.mid; C.addKD = false; draw(); return; }
     if (act === 'm-cancel') { C.editM = null; draw(); return; }
     if (act === 'm-save') {
       var li = b.closest('[data-mid]'), title = li.querySelector('[data-m=title]').value.trim(), start = li.querySelector('[data-m=start]').value;
@@ -506,7 +498,6 @@
       var mid = b.closest('[data-mid]').dataset.mid;
       api('DELETE', '/calendar/items/' + mid).then(refresh, fail); return;
     }
-    if (act === 'tl-all') { C.tlAll = !C.tlAll; draw(); return; }
     if (act === 'adding') { C.adding = !C.adding; C.addQ = ''; draw(); return; }
     if (act === 'attach') {
       var y = taskById(b.dataset.id); if (!y) return;
@@ -557,6 +548,7 @@
       if (C.closing) { C.closing = false; draw(); }
       else if (C.creating) { C.creating = false; draw(); }
       else if (C.adding) { C.adding = false; draw(); }
+      else if (C.addKD || C.editM) { C.addKD = false; C.editM = null; draw(); }
     }
   }
 
@@ -575,7 +567,8 @@
       patch(c.id, { workstreams: (c.workstreams || []).concat([fd.name]) }).then(function () { draw(); var i = view.querySelector('[data-form=ws] input'); if (i) i.focus(); }, fail);
     } else if (kind === 'milestone') {
       if (!fd.title || !fd.start_date) { toast('A key date needs a name and a date.'); return; }
-      api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.start_date, kind: 'event', campaign_id: c.id }).then(refresh, fail);
+      api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.start_date, kind: 'event', campaign_id: c.id })
+        .then(function () { C.addKD = false; return refresh(); }, fail);
     } else if (kind === 'comment') {
       if (!fd.body) return;
       api('POST', '/campaigns/' + c.id + '/comments', { author: 'Jack', body: fd.body }).then(function () { return loadComments(c); }, fail);
@@ -857,7 +850,7 @@
 
   /* ============================================================ wire up */
   mount();
-  function onRoute() { if (parseHash()) { C.closing = false; C.editM = null; } draw(); }
+  function onRoute() { if (parseHash()) { C.closing = false; C.editM = null; C.addKD = false; } draw(); }
   window.addEventListener('hashchange', onRoute);
   document.addEventListener('live:ready', function () { parseHash(); draw(); });
   document.addEventListener('live:render', function () { if (!L.editing()) draw(); else chromeBits(); });
