@@ -435,4 +435,32 @@ assert ap["actions"] == [{"action": "slash/h1", "n": 1}]
 empty = db.usage_report("2026-01-05")
 assert empty["focus"]["sessions"] == 0 and empty["focus"]["habits"]["planned_minutes"] is None and empty["app"]["pages"] == []
 assert raises(db.usage_report, "next week")
+
+# ------------------------------------------------ time logged by hand, and before / after a release
+clock.at(2026, 10, 23, 15, 0)
+lt = db.log_time(et["id"], 45, "2026-10-23 14:30")
+assert lt["source"] == "manual" and lt["outcome"] == "logged" and lt["picked"] == "direct" and lt["focused_seconds"] == 2700
+assert lt["started_at"] == "2026-10-23 13:45:00" and lt["ended_at"] == "2026-10-23 14:30:00" and lt["day"] == "2026-10-23"
+assert db.log_time(et["id"], 20)["ended_at"] == "2026-10-23 15:00:00", "default: ending now"
+assert db.get_activity("2026-10-23", "2026-10-23", kind="focus_session")[0]["detail"]["outcome"] == "logged"
+for bad in ((et["id"], 0), (et["id"], 721), (et["id"], 2.5), (et["id"], 30, "2026-10-23 16:00"), (et["id"], 30, "2026-08-01 10:00"),
+            (et["id"], 30, "yesterday"), (999999, 30)):
+    assert raises(db.log_time, *bad), bad
+ur2 = db.usage_report("2026-10-23")
+hb = ur2["focus"]["habits"]
+assert hb["manual_sessions"] == 2 and hb["manual_seconds"] == 3900 and hb["timed"] == ur2["focus"]["sessions"] - 2
+assert hb["outcomes"]["logged"] == 2 and ur2["focus"]["seconds"] == ur["focus"]["seconds"] + 3900, "logged time counts as focus"
+assert all(r["week_start"] <= "2026-10-19" for r in ur2["releases"]) and all(r["date"] <= "2026-10-25" for r in ur2["releases"])
+
+clock.at(2026, 11, 5, 9, 0)                                           # after the newest release in CHANGELOG.md
+ri = db.release_impact()
+assert ri["release"]["date"] <= "2026-11-05" and ri["after"]["start"] == ri["release"]["date"]
+assert ri["before"]["days"] == 14 and ri["after"]["end"] <= "2026-11-05" and ri["releases"][0]["version"] == ri["release"]["version"]
+fig = {f["key"]: f for f in ri["figures"]}
+assert set(db.IMPACT_FIGURES) <= set(fig) and fig["undo"]["better"] == "down" and fig["focus_minutes"]["better"] == "up"
+assert fig["searches"]["before"] is None, "page events started after the before window opened: not recorded, not zero"
+assert all(f["change"] is None or f["before"] for f in ri["figures"])
+older = ri["releases"][-1]["version"]
+assert db.release_impact(older, days=7)["before"]["days"] == 7
+assert raises(db.release_impact, "9.9.9") and raises(db.release_impact, None, 2) and raises(db.release_impact, None, 61)
 print("wrap-up and usage tests passed")

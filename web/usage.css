@@ -45,6 +45,11 @@
 .us-tc i{display:block;width:100%;border-radius:4px 4px 0 0;background:var(--text-3);opacity:.55;transition:opacity .15s}
 .us-tc.now i{background:var(--text);opacity:.9}
 .us-tc:hover i{opacity:1}
+.us-trm{display:flex;gap:6px;height:14px;margin-bottom:4px}
+.us-trm span{flex:1;display:flex;justify-content:center;align-items:center}
+.us-rm{width:8px;height:8px;padding:0;border:0;border-radius:50%;background:var(--text-3);cursor:pointer}
+.us-rm.ms{background:transparent;box-shadow:inset 0 0 0 2px var(--text-2)}
+.us-rm:hover,.us-rm:focus-visible{background:var(--text);outline:none;box-shadow:0 0 0 3px rgba(250,246,236,.12)}
 .us-tax{display:flex;gap:6px;margin-top:6px;font-size:12px;color:var(--text-3)}
 .us-tax span{flex:1;min-width:0;white-space:nowrap;overflow:visible;text-align:center}
 
@@ -83,6 +88,17 @@
 .us-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}
 .us-list li{display:flex;justify-content:space-between;gap:12px;color:var(--text-2)}
 .us-list b{font-weight:500;color:var(--text-3);font-variant-numeric:tabular-nums}
+
+/* before and after a release */
+.us-ih{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.us-ih h2{margin:0}
+.us-sel{max-width:min(420px,100%);height:32px;padding:0 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line-2);color:var(--text);font:inherit;font-size:13px}
+.us-iw{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--text-3);margin:0 0 12px}
+.us-itbl{max-width:720px}
+.us-itbl .dl{font-size:13px;justify-content:flex-end}
+.us-itbl .dl .ic{width:13px;height:13px}
+.us-ig th{padding:16px 0 6px;color:var(--text-3);font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}
+.us-ov{font-size:13px;color:var(--text-3);margin:12px 0 0}
 
 @media (max-width:1280px){
   .us-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}

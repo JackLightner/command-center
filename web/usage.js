@@ -2,13 +2,14 @@
    Injected by build_web.py after admin.js; it adds its own `.adm-page[data-page="usage"]` to #v-admin and asks
    admin.js to route again. Top: five cards in Today's At A Glance style (.score .sc .sc-l .sc-v .sc-d .dl). Then
    Focus (12-week bars, a weekday x hour heatmap, top tasks, timer habits; by loop / channel / project down the
-   side), Work (the activity record) and The app (page events). One neutral tone throughout: loops share one colour
-   in this app, and orange is kept for actions. Re-pulls on focus while shown. Classes all start `us-`. */
+   side), Work (the activity record), The app (page events) and Before and after a release (GET /api/usage/release,
+   db.release_impact; the dots over the 12 weeks are releases and pick one). One neutral tone throughout: loops share
+   one colour in this app, and orange is kept for actions. Re-pulls on focus while shown. Classes all start `us-`. */
 (function () {
   'use strict';
   var view = document.getElementById('v-admin');
   if (!view || !window.__admin) { console.error('usage.js: Admin view not found; Usage left out.'); return; }
-  var U = { week: null, data: null, loading: null, on: false, err: false };
+  var U = { week: null, data: null, loading: null, on: false, err: false, rel: null, impact: null, iload: null };
   var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var PAGES = {
     board: 'UI board', today: 'Today', projects: 'Projects', tests: 'Tests', test: 'A test', calendar: 'Calendar',
@@ -28,7 +29,7 @@
     workstreams: 'Workstreams', close_note: 'Close-out note', kind: 'Kind', order: 'Order', dd: 'Done date'
   };
   var OUTCOMES = [['done', 'Done'], ['stopped', 'Stopped'], ['skipped', 'Skipped'], ['switched', 'Switched task'],
-    ['respun', 'Spun again'], ['abandoned', 'Left open'], ['running', 'Running']];
+    ['respun', 'Spun again'], ['abandoned', 'Left open'], ['logged', 'Logged by hand'], ['running', 'Running']];
   var BOARD = { mode: 'View', sort: 'Sort', group: 'Group by', filter: 'Filters', hide_done: 'Hide completed', search: 'Board search' };
   var PICKS = { task: 'a task', test: 'a test', note: 'a note', campaign: 'a campaign', report: 'a report', page: 'a page' };
 
@@ -72,14 +73,19 @@
   var body = page.querySelector('.us-body');
 
   page.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-us]'); if (!b || !U.data) return;
-    var a = b.dataset.us, w = U.data.week;
+    var b = e.target.closest('[data-us]'); if (!b) return;
+    var a = b.dataset.us, w = U.data && U.data.week;
+    if (a === 'retry') return load();
+    if (a === 'rel') { U.rel = b.dataset.v; loadImpact(true); return; }
+    if (!w) return;
     if (a === 'prev') U.week = w.prev;
     else if (a === 'next' && w.next) U.week = w.next;
     else if (a === 'now') U.week = null;
-    else if (a === 'retry') U.week = U.week;
     else return;
     load();
+  });
+  page.addEventListener('change', function (e) {
+    if (e.target.matches('[data-us-rel]')) { U.rel = e.target.value; loadImpact(false); }
   });
 
   function load() {
@@ -88,11 +94,27 @@
     if (!U.data) body.innerHTML = '<p class="us-note" role="status">Loading…</p>';
     return fetch('/api/usage' + (want ? '?week=' + encodeURIComponent(want) : ''), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (d) { if (U.loading !== me) return; U.data = d; U.err = false; draw(); })
+      .then(function (d) { if (U.loading !== me) return; U.data = d; U.err = false; draw(); if (!U.impact) loadImpact(false); })
       .catch(function () {
         if (U.loading !== me) return;
         U.err = true;
         if (!U.data) body.innerHTML = '<div class="adm-err" role="alert"><b>Couldn’t load your usage.</b><p>Is the dashboard server running?</p><button class="btn" data-us="retry">Try again</button></div>';
+      });
+  }
+
+  function loadImpact(show) {                       // the before / after table for U.rel (null = the newest release)
+    var me = {};
+    U.iload = me;
+    return fetch('/api/usage/release' + (U.rel ? '?version=' + encodeURIComponent(U.rel) : ''), { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error); return j; }); })
+      .then(function (d) {
+        if (U.iload !== me) return;
+        U.impact = d; U.rel = d.release.version; drawImpact();
+        var el = page.querySelector('.us-impact');
+        if (show && el) el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      }, function (err) {
+        if (U.iload !== me) return;
+        U.impact = { error: err.message || 'Couldn’t compare that release.' }; drawImpact();
       });
   }
 
@@ -109,9 +131,13 @@
         Math.max(2, v / max * 100).toFixed(1) + '%"></i></span><span class="us-bv">' + fmt(v, r) + '</span></li>';
     }).join('') + '</ul>';
   }
-  function trend(rows, current) {                   // 12 weekly columns in HTML (labels stay full size), the week shown in full ink
-    var n = rows.length, max = Math.max.apply(null, rows.map(function (r) { return r.seconds; })) || 1, cols = '', axis = '';
+  function trend(rows, current, releases) {         // 12 weekly columns in HTML (labels stay full size), the week shown in full ink
+    var n = rows.length, max = Math.max.apply(null, rows.map(function (r) { return r.seconds; })) || 1, cols = '', axis = '', dots = '';
     rows.forEach(function (r, i) {
+      var rs = (releases || []).filter(function (x) { return x.week_start === r.week_start; });
+      dots += '<span>' + (rs.length ? '<button class="us-rm' + (rs.some(function (x) { return x.milestone; }) ? ' ms' : '') + '" data-us="rel" data-v="' + h(rs[0].version) +
+        '" title="' + h(rs.slice(0, 6).map(function (x) { return 'v' + x.version + ' ' + x.title; }).join('\n') + (rs.length > 6 ? '\n+' + (rs.length - 6) + ' more' : '')) +
+        '" aria-label="' + rs.length + (rs.length === 1 ? ' release' : ' releases') + ', newest v' + h(rs[0].version) + '"></button>' : '') + '</span>';
       var last = i === n - 1, d = new Date(r.week_start + 'T00:00:00'), lbl = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       var tip = 'Week of ' + lbl + ': ' + dur(r.seconds);
       cols += '<div class="us-tc' + (last ? ' now' : '') + '" title="' + tip + '">' +
@@ -119,7 +145,7 @@
       axis += '<span>' + (i % 3 === (n - 1) % 3 ? (last && current ? 'This week' : lbl) : '') + '</span>';
     });
     return '<div class="us-trend" role="img" aria-label="Focused time per week, last ' + n + ' weeks: ' +
-      rows.map(function (r) { return dur(r.seconds); }).join(', ') + '"><div class="us-tcs">' + cols + '</div><div class="us-tax" aria-hidden="true">' + axis + '</div></div>';
+      rows.map(function (r) { return dur(r.seconds); }).join(', ') + '"><div class="us-trm">' + dots + '</div><div class="us-tcs">' + cols + '</div><div class="us-tax" aria-hidden="true">' + axis + '</div></div>';
   }
   function heat(m) {                                // weekday x hour, the hours you ever focused in this week (8 to 18 at least)
     var lo = 8, hi = 18, max = 0;
@@ -161,14 +187,15 @@
       }).join('') + '</tbody></table>' : '<p class="us-empty">No focus sessions this week.</p>';
     var outc = OUTCOMES.filter(function (o) { return hb.outcomes[o[0]]; });
     var habits = f.sessions ? '<dl class="us-dl">' +
-      stat('Planned → focused', Math.round(hb.planned_minutes) + 'm → ' + Math.round(hb.focused_minutes) + 'm') +
-      stat('Time added', hb.added_sessions ? hb.added_sessions + ' of ' + f.sessions + ' · +' + hb.added_minutes + 'm' : 'None') +
-      stat('Paused', hb.paused_sessions ? hb.paused_sessions + ' of ' + f.sessions + ' · ' + hb.pauses + (hb.pauses === 1 ? ' pause' : ' pauses') : 'Never') +
+      (hb.timed ? stat('Planned → focused', Math.round(hb.planned_minutes) + 'm → ' + Math.round(hb.focused_minutes) + 'm') +
+        stat('Time added', hb.added_sessions ? hb.added_sessions + ' of ' + hb.timed + ' · +' + hb.added_minutes + 'm' : 'None') +
+        stat('Paused', hb.paused_sessions ? hb.paused_sessions + ' of ' + hb.timed + ' · ' + hb.pauses + (hb.pauses === 1 ? ' pause' : ' pauses') : 'Never') : '') +
+      (hb.manual_sessions ? stat('Logged by hand', hb.manual_sessions + ' · ' + dur(hb.manual_seconds)) : '') +
       stat('Time’s up', hb.time_up ? hb.time_up + ' · kept going ' + hb.keep_going + ', +5 ' + hb.more : 'Never') +
       stat('Stepped away', hb.stepped_away ? num(hb.stepped_away) : 'Never') +
       '</dl>' + bars(outc, function (o) { return o[1]; }, function (o) { return hb.outcomes[o[0]]; }, function (v) { return num(v); }, '') : '<p class="us-empty">No focus sessions this week.</p>';
     out += '<div class="us-grid"><div class="us-main">' +
-      section('Focused time', trend(f.trend, d.week.current), 'us-wide') +
+      section('Focused time', trend(f.trend, d.week.current, d.releases), 'us-wide') +
       section('When you focus', f.seconds ? '<div class="us-scroll">' + heat(f.heat) + '</div>' : '<p class="us-empty">No focus sessions this week.</p>') +
       section('Top tasks', tasks) +
       section('Timer habits', habits) +
@@ -213,7 +240,49 @@
         stat('Comment drawers', num(a.threads)) + stat('Undo', num(a.undo)) + '</dl>' +
         (a.fields.length ? '<h3>Fields opened</h3>' + bars(a.fields, function (r) { return h(fieldName(r.field)); }, function (r) { return r.n; }, num, '') : '')) +
       '</div></div>';
+    out += '<section class="us-card us-impact" aria-label="Before and after a release"></section>';
     body.innerHTML = out;
+    drawImpact();
+  }
+
+  function per(key, v) {                             // a per-day figure: minutes as time, counts to one decimal
+    if (v == null) return '<span class="us-mute" title="Not recorded yet">—</span>';
+    return /^(focus_minutes|app_minutes|page:)/.test(key) ? dur(v * 60) : String(Math.round(v * 10) / 10);
+  }
+  function change(f) {
+    if (f.change == null) return '';
+    var good = f.better == null || !f.change ? 'neu' : ((f.change > 0) === (f.better === 'up') ? 'up' : 'down');
+    return '<span class="dl ' + good + '">' + (f.change ? ic(f.change > 0 ? 'up' : 'down') : '') + '<b>' + Math.abs(f.change) + '%</b></span>';
+  }
+  function range(a, b) {
+    var f = function (x) { return new Date(x + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+    return a === b ? f(a) : f(a) + ' – ' + f(b);
+  }
+  function drawImpact() {
+    var el = page.querySelector('.us-impact'); if (!el) return;
+    var d = U.impact;
+    if (!d) { el.innerHTML = '<h2>Before and after a release</h2><p class="us-empty">Loading…</p>'; return; }
+    if (d.error) { el.innerHTML = '<h2>Before and after a release</h2><p class="us-empty">' + h(d.error) + '</p>'; return; }
+    var groups = [['', function (k) { return k.indexOf(':') < 0; }], ['Minutes per page', function (k) { return k.indexOf('page:') === 0; }],
+      ['Buttons', function (k) { return k.indexOf('action:') === 0; }]];
+    var rows = groups.map(function (g) {
+      var fs = d.figures.filter(function (f) { return g[1](f.key); });
+      if (!fs.length) return '';
+      return (g[0] ? '<tr class="us-ig"><th colspan="4">' + g[0] + '</th></tr>' : '') + fs.map(function (f) {
+        var label = f.key.indexOf('page:') === 0 ? pageName(f.label) : f.key.indexOf('action:') === 0 ? actName(f.label) : f.label;
+        return '<tr><td>' + h(label) + '</td><td class="n">' + per(f.key, f.before) + '</td><td class="n">' + per(f.key, f.after) +
+          '</td><td class="n">' + change(f) + '</td></tr>';
+      }).join('');
+    }).join('');
+    var ov = d.overlaps.length ? '<p class="us-ov">Also released in these days: ' + d.overlaps.slice(0, 4).map(function (v) { return 'v' + h(v); }).join(', ') +
+      (d.overlaps.length > 4 ? ' and ' + (d.overlaps.length - 4) + ' more' : '') + '</p>' : '';
+    el.innerHTML = '<div class="us-ih"><h2>Before and after a release</h2><select class="us-sel" data-us-rel aria-label="Release">' +
+      d.releases.map(function (r) {
+        return '<option value="' + h(r.version) + '"' + (r.version === d.release.version ? ' selected' : '') + '>v' + h(r.version) + ' · ' + h(r.title) + '</option>';
+      }).join('') + '</select></div>' +
+      '<p class="us-iw">' + d.before.days + ' days before · ' + range(d.before.start, d.before.end) + '<span>' + d.after.days + (d.after.days === 1 ? ' day' : ' days') +
+      ' after · ' + range(d.after.start, d.after.end) + '</span></p>' +
+      '<table class="us-tbl us-itbl"><thead><tr><th>Per day</th><th class="n">Before</th><th class="n">After</th><th class="n"></th></tr></thead><tbody>' + rows + '</tbody></table>' + ov;
   }
 
   /* ---------------------------------------------------------------- routing */
@@ -221,7 +290,7 @@
     U.on = e.detail === 'usage';
     if (U.on) load();
   });
-  window.addEventListener('focus', function () { if (U.on && !document.hidden) load(); });
+  window.addEventListener('focus', function () { if (U.on && !document.hidden) { load(); if (U.impact) loadImpact(false); } });
   window.__admin.route();                           // the address may already be #admin/usage
   window.__usage = U;
 })();

@@ -130,6 +130,12 @@ us = call("get", "/api/usage")
 assert us.status_code == 200 and us.json["week"]["current"] and us.json["app"]["pages"][0]["page"] == "projects"
 assert call("get", "/api/usage?week=2026-10-07").json["week"]["start"] == "2026-10-05"
 assert call("get", "/api/usage?week=soon").status_code == 400
+lg = call("post", "/api/focus/log", json={"task_id": w1["id"], "minutes": 25})
+assert lg.status_code == 201 and lg.json["source"] == "manual" and lg.json["focused_seconds"] == 1500
+assert call("post", "/api/focus/log", json={"task_id": w1["id"], "minutes": 0}).status_code == 400
+rl = call("get", "/api/usage/release")
+assert rl.status_code == 200 and rl.json["figures"] and rl.json["release"]["version"]
+assert call("get", "/api/usage/release?version=0.0.0").status_code == 400
 facts = call("get", "/api/wrapup/facts").json
 assert any(t["title"] == "Wrap A" for t in facts["completed"]["tasks"]) and facts["session"]["sessions"] == 1
 assert facts["next_day_label"] in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")

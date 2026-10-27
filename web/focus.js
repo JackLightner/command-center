@@ -3,7 +3,7 @@
    - Takes over the mockup's #nextBtn (cloned, so its old click handler is gone) and hides #focusbar.
    - Any open task can start one directly: a play button shows on hover on Projects rows and board cards
      (also in a campaign's Tasks tab, which is the same board). It skips the choice and spin, and never
-     touches the Top 3.
+     touches the Top 3. Beside it a clock button logs time spent without the timer (POST /api/focus/log, `lp`).
    - The clock works from timestamps (endAt), so a hidden tab or a reload never loses time; the session
      lives in localStorage 'focus.session' (per browser, like the board views).
    - The server keeps the session as it runs: POST /api/focus/sessions when the clock starts, /events for
@@ -541,19 +541,20 @@
     show(from);
     spin([id], 0);
   }
-  var GO = '<button class="fo-go" data-fo-go aria-label="Focus on this" title="Focus on this">' + ICON.play + '</button>';
+  var GO = '<button class="fo-go" data-fo-go aria-label="Focus on this" title="Focus on this">' + ICON.play + '</button>' +
+    '<button class="fo-go fo-log" data-fo-log aria-label="Log time" title="Log time"><svg class="ic"><use href="#i-clock"/></svg></button>';
   function addGo() {
     [].forEach.call(document.querySelectorAll('#ptable .mrow[data-id]:not(.sub):not(.mhead):not(.done) .c-task'), function (c) {
-      if (!c.querySelector('.fo-go')) c.insertAdjacentHTML('beforeend', GO);
+      if (!c.querySelector('[data-fo-go]')) c.insertAdjacentHTML('beforeend', GO);
     });
     [].forEach.call(document.querySelectorAll('#pboard .card[data-id]:not(.donecard)'), function (c) {
-      if (!c.querySelector('.fo-go')) c.insertAdjacentHTML('beforeend', GO);
+      if (!c.querySelector('[data-fo-go]')) c.insertAdjacentHTML('beforeend', GO);
     });
   }
   ['renderTable', 'renderBoard'].forEach(function (fn) {        // the board redraws often: add the buttons after every draw
     if (typeof window[fn] !== 'function') return;
     var orig = window[fn];
-    window[fn] = function () { var r = orig.apply(this, arguments); addGo(); return r; };
+    window[fn] = function () { var r = orig.apply(this, arguments); addGo(); logPlace(); return r; };
   });
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-fo-go]'); if (!b) return;
@@ -562,6 +563,77 @@
     if (x) startOn(x.id, host.classList.contains('card') ? 'card' : 'row', host.getBoundingClientRect());
   }, true);
   addGo();
+
+  /* ---------- logging time by hand: the clock button opens a small form under it ---------- */
+  var lp = null;
+  function localIso(d) {
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function logClose() { if (lp) { var back = lp._btn; lp.remove(); lp = null; if (back && document.contains(back)) back.focus({ preventScroll: true }); } }
+  function logOpen(x, btn) {
+    if (lp) lp.remove();
+    var now = localIso(new Date());
+    lp = document.createElement('form');
+    lp.className = 'fo-lp'; lp.setAttribute('role', 'dialog'); lp.setAttribute('aria-label', 'Log time on ' + x.t); lp.noValidate = true;
+    lp.innerHTML = '<b class="fo-lp-t">' + esc(x.t) + '</b><div class="fo-lp-pre" role="group" aria-label="Minutes">' +
+      [15, 30, 45, 60, 90].map(function (m) { return '<button type="button" data-lpm="' + m + '" aria-pressed="' + (m === 30) + '">' + m + 'm</button>'; }).join('') + '</div>' +
+      '<label class="fo-lp-f"><span>Minutes</span><input name="m" type="number" inputmode="numeric" min="1" max="720" step="1" value="30"></label>' +
+      '<label class="fo-lp-f"><span>Ended</span><input name="e" type="datetime-local" value="' + now + '" max="' + now + '"></label>' +
+      '<p class="fo-lp-err" role="alert" hidden></p><div class="fo-lp-a"><button type="button" class="btn ghost sm" data-lpx>Cancel</button>' +
+      '<button class="btn sm primary">Log</button></div>';
+    lp._btn = btn; lp._id = x.id;
+    document.body.appendChild(lp);
+    logPlace();
+    var m = lp.querySelector('[name=m]'); m.focus(); m.select();
+  }
+  function logPlace() {                    // under its button; the board redraws every pull, so find the row's new button
+    if (!lp) return;
+    if (!document.contains(lp._btn)) {
+      var nb = document.querySelector('#ptable .mrow[data-id="' + lp._id + '"] [data-fo-log], #pboard .card[data-id="' + lp._id + '"] [data-fo-log]');
+      if (nb) lp._btn = nb;
+    }
+    if (!document.contains(lp._btn)) return;
+    var r = lp._btn.getBoundingClientRect(), w = lp.offsetWidth, hgt = lp.offsetHeight;
+    lp.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.right - w)) + 'px';
+    lp.style.top = (r.bottom + 6 + hgt > innerHeight - 12 ? Math.max(12, r.top - 6 - hgt) : r.bottom + 6) + 'px';
+  }
+  function logSay(msg) { var e = lp.querySelector('.fo-lp-err'); e.textContent = msg; e.hidden = !msg; }
+  function logSave() {
+    var x = taskById(lp._id), m = parseInt(lp.querySelector('[name=m]').value, 10), e = lp.querySelector('[name=e]').value;
+    if (!x) { logClose(); return; }
+    if (!(m >= 1 && m <= 720)) return logSay('Minutes go from 1 to 720.');
+    if (!x._sid) return logSay('This task is still saving. Try again in a moment.');
+    var me = lp, go = lp.querySelector('.primary'); go.disabled = true;
+    post('/focus/log', { task_id: x._sid, minutes: m, ended_at: e ? e.replace('T', ' ') : null }).then(function () {
+      if (lp !== me) return;
+      logClose(); toast('Logged ' + (m >= 60 ? Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + m % 60 + 'm' : '') : m + 'm') + '.');
+    }, function (err) { if (lp === me) { go.disabled = false; logSay(err.message || 'Couldn\u2019t log that. Try again.'); } });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-fo-log]');
+    if (b) {
+      e.preventDefault(); e.stopPropagation();
+      var host = b.closest('[data-id]'), x = host && taskById(host.dataset.id);
+      if (x) { if (lp && lp._btn === b) logClose(); else logOpen(x, b); }
+      return;
+    }
+    if (!lp) return;
+    if (!lp.contains(e.target)) { logClose(); return; }
+    var pm = e.target.closest('[data-lpm]');
+    if (pm) {
+      lp.querySelector('[name=m]').value = pm.dataset.lpm;
+      [].forEach.call(lp.querySelectorAll('[data-lpm]'), function (k) { k.setAttribute('aria-pressed', String(k === pm)); });
+    } else if (e.target.closest('[data-lpx]')) logClose();
+  }, true);
+  document.addEventListener('input', function (e) {
+    if (lp && e.target.name === 'm' && lp.contains(e.target))
+      [].forEach.call(lp.querySelectorAll('[data-lpm]'), function (k) { k.setAttribute('aria-pressed', String(k.dataset.lpm === e.target.value)); });
+  });
+  document.addEventListener('submit', function (e) { if (lp && e.target === lp) { e.preventDefault(); logSave(); } });
+  document.addEventListener('keydown', function (e) { if (lp && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); logClose(); } }, true);
+  addEventListener('scroll', logPlace, true);
+  addEventListener('resize', logPlace);
 
   /* ---------- events ---------- */
   nextBtn.addEventListener('click', function () { open(); });

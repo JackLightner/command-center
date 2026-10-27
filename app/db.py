@@ -3969,6 +3969,39 @@ def log_focus(task_id, planned_minutes, focused_seconds, outcome, picked="spin")
     return {**row, "detail": json.loads(row["detail"])}
 
 
+LOG_TIME_MAX = 720                     # minutes one entry can log
+LOG_TIME_BACK = 60                     # days back an entry may end
+
+
+def log_time(task_id, minutes, ended_at=None):
+    """Log time spent on a task by hand (the timer wasn't running): `minutes` (1-720) that ended at `ended_at`
+    ('YYYY-MM-DD HH:MM', default now; not in the future, at most 60 days back). Saved as a finished focus session with
+    source 'manual', picked 'direct' and outcome 'logged' (the task's tags copied as they are now), so it counts in
+    Usage like timed focus; timer habits leave it out. Logged as 'focus_session' in the activity record."""
+    mins = _whole(minutes, "minutes")
+    if not 1 <= mins <= LOG_TIME_MAX:
+        raise DashboardError(f"minutes must be between 1 and {LOG_TIME_MAX}")
+    now = _nowdt().replace(microsecond=0)
+    if ended_at in (None, ""):
+        end = now
+    else:
+        try:
+            end = datetime.strptime(str(ended_at).strip().replace("T", " ")[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            raise DashboardError("ended_at must look like 2026-10-27 14:30")
+        if end > now + timedelta(minutes=1):
+            raise DashboardError("ended_at can't be in the future")
+        if end < now - timedelta(days=LOG_TIME_BACK):
+            raise DashboardError(f"ended_at can be at most {LOG_TIME_BACK} days back")
+    start = end - timedelta(minutes=mins)
+    fmt = "%Y-%m-%d %H:%M:%S"
+    with tx() as c:
+        t = _focus_task(c, task_id)
+        s = _insert_focus(c, t, start.strftime(fmt), end.strftime(fmt), mins, "direct", "manual", mins * 60)
+        _end_focus(c, s, "logged", at=end.strftime(fmt))
+        return _focus_out(_one(c.execute("SELECT * FROM focus_sessions WHERE id=?", (s["id"],))))
+
+
 def list_focus_sessions(start=None, end=None, task_id=None, events=True):
     """Focus sessions that started between start and end (YYYY-MM-DD, default the last 7 days), oldest first, each
     with the task's tags as they were and (events=True) everything done with the clock. Closes any session the
@@ -4091,6 +4124,102 @@ def list_ui_events(start=None, end=None, kind=None, limit=1000):
     return rows
 
 
+# ---------------------------------------------------------------- before and after a release
+
+IMPACT_DAYS = 14                       # days compared on each side of a release
+# key -> (label, better: 'up' | 'down' | None). Pages and buttons are added per release as page:<view> / action:<area/action>.
+IMPACT_FIGURES = {
+    "focus_minutes": ("Focused minutes", "up"), "focus_sessions": ("Focus sessions", "up"),
+    "app_minutes": ("Minutes in the app", None), "tasks_completed": ("Tasks finished", "up"),
+    "tasks_created": ("Tasks created", None), "edits": ("Edits", None), "reschedules": ("Due dates moved", "down"),
+    "searches": ("Searches", None), "search_misses": ("Searches with nothing opened", "down"),
+    "board_changes": ("Board changes", None), "drawers": ("Comment drawers opened", None), "undo": ("Undo", "down"),
+}
+
+
+def release_impact(version=None, days=IMPACT_DAYS):
+    """Usage per day in the `days` before a release against the `days` from its date on (today at most), from the
+    same records as the Usage page. version: e.g. '0.48.0' (default the newest release dated today or earlier).
+    Returns release {version, title, date, milestone}, before / after {start, end, days}, figures [{key, label,
+    before, after, change (percent, None when before is 0 or not recorded), better}], with the top pages (minutes)
+    and buttons of both windows added; a figure whose record started after the before window opened has before
+    None. `overlaps` = other releases inside either window; `releases` = what can be picked (newest first)."""
+    days = _whole(days, "days")
+    if not 3 <= days <= 60:
+        raise DashboardError("days must be between 3 and 60")
+    rels, _ = _changelog_now()
+    today = _today()
+    dated = [r for r in rels if not r["approx"] and r["date"] <= today]
+    if not dated:
+        raise DashboardError("no releases to compare yet")
+    rel = dated[0] if version in (None, "") else next((r for r in dated if r["version"] == version), None)
+    if not rel:
+        raise DashboardError(f"release {version} not found (or not out yet)")
+    d = _d(rel["date"])
+    b0, b1 = (d - timedelta(days=days)).isoformat(), (d - timedelta(days=1)).isoformat()
+    a0, a1 = d.isoformat(), min(today, (d + timedelta(days=days - 1)).isoformat())
+    nb, na = days, (_d(a1) - d).days + 1
+
+    def counts(c, s, e):
+        f = c.execute("SELECT COALESCE(SUM(focused_seconds), 0), COUNT(*) FROM focus_sessions WHERE day BETWEEN ? AND ?",
+                      (s, e)).fetchone()
+        k = dict(c.execute("SELECT kind, COUNT(*) FROM activity_log WHERE day BETWEEN ? AND ? GROUP BY kind", (s, e)).fetchall())
+        app = c.execute("SELECT COALESCE(SUM(active_seconds), 0) FROM sessions WHERE day BETWEEN ? AND ?", (s, e)).fetchone()[0]
+        out = {"focus_minutes": f[0] / 60, "focus_sessions": f[1], "app_minutes": app / 60,
+               "tasks_completed": k.get("task_completed", 0), "tasks_created": k.get("task_created", 0),
+               "edits": sum(v for kk, v in k.items() if kk.endswith("_edited")), "reschedules": k.get("task_rescheduled", 0),
+               "searches": 0, "search_misses": 0, "board_changes": 0, "drawers": 0, "undo": 0}
+        for kind, view, det in c.execute("SELECT kind, view, detail FROM ui_events WHERE day BETWEEN ? AND ?", (s, e)):
+            det = json.loads(det) if det else {}
+            if kind == "view":
+                key = "page:" + (view or "other")
+                out[key] = out.get(key, 0) + det.get("seconds", 0) / 60
+            elif kind == "search":
+                out["searches"] += 1
+                out["search_misses"] += det.get("picked") in (None, "none")
+            elif kind == "board":
+                out["board_changes"] += 1
+            elif kind == "open" and det.get("what") == "thread":
+                out["drawers"] += 1
+            elif kind == "undo":
+                out["undo"] += 1
+            elif kind == "action":
+                key = f"action:{det.get('area')}/{det.get('action')}"
+                out[key] = out.get(key, 0) + 1
+        return out
+
+    with tx() as c:
+        since = {"focus": c.execute("SELECT MIN(day) FROM focus_sessions").fetchone()[0],
+                 "activity": c.execute("SELECT MIN(day) FROM activity_log").fetchone()[0],
+                 "app": c.execute("SELECT MIN(day) FROM sessions").fetchone()[0],
+                 "ui": c.execute("SELECT MIN(day) FROM ui_events").fetchone()[0]}
+        # what each figure is counted from: the page records only exist since 0.50, edits since 0.49
+        edits_since = c.execute("SELECT MIN(day) FROM activity_log WHERE kind LIKE '%\\_edited' ESCAPE '\\'").fetchone()[0]
+        bef, aft = counts(c, b0, b1), counts(c, a0, a1)
+    src = {"focus_minutes": "focus", "focus_sessions": "focus", "app_minutes": "app", "tasks_completed": "activity",
+           "tasks_created": "activity", "edits": "edits", "reschedules": "edits"}
+    since["edits"] = edits_since
+
+    def top(prefix, n):
+        keys = {k for k in list(bef) + list(aft) if k.startswith(prefix)}
+        return sorted(keys, key=lambda k: -(bef.get(k, 0) / nb + aft.get(k, 0) / na))[:n]
+
+    figures = []
+    for key in list(IMPACT_FIGURES) + top("page:", 6) + top("action:", 6):
+        label, better = IMPACT_FIGURES[key] if key in IMPACT_FIGURES else (key.split(":", 1)[1], None)
+        first = since.get(src.get(key, "ui"))
+        recorded = first is not None and first <= b0
+        b = round(bef.get(key, 0) / nb, 1) if recorded else None
+        a = round(aft.get(key, 0) / na, 1) if na else None
+        figures.append({"key": key, "label": label, "better": better, "before": b, "after": a,
+                        "change": round((a - b) / b * 100) if b and a is not None else None})
+    overlaps = [r["version"] for r in dated if r["version"] != rel["version"] and b0 <= r["date"] <= a1]
+    return {"release": {k: rel[k] for k in ("version", "title", "date", "milestone")},
+            "before": {"start": b0, "end": b1, "days": nb}, "after": {"start": a0, "end": a1, "days": na},
+            "figures": figures, "overlaps": overlaps,
+            "releases": [{k: r[k] for k in ("version", "title", "date", "milestone")} for r in dated[:60]]}
+
+
 # ---------------------------------------------------------------- usage report (Admin > Usage)
 
 USAGE_WEEKS = 12                       # weeks of focused time in the trend
@@ -4138,7 +4267,8 @@ def usage_report(week_start=None):
     tests_closed, comments, edits, fields (most edited), reschedules, rescheduled_days, slipping (tasks moved most),
     actors (ui / claude)}; app {active_seconds, prior_active_seconds, days_used, pages (seconds and visits per page),
     searches, misses, missed (queries that found nothing or were left), picked, board (changes by kind), threads,
-    fields, undo, actions}. Tags are as they were when each session started."""
+    fields, undo, actions}; releases (dated releases inside the 12 trend weeks, with their week_start). Tags are as
+    they were when each session started; time logged by hand counts as focus but not in the timer habits."""
     ws = _monday(_d(_check_date(week_start) or _today()))
     we = ws + timedelta(days=6)
     S, E = ws.isoformat(), we.isoformat()
@@ -4188,6 +4318,7 @@ def usage_report(week_start=None):
         picked[s["picked"]] = picked.get(s["picked"], 0) + 1
         end = _dt(s["ended_at"] or s["last_seen_at"])
         _spread_hours(heat, _dt(s["started_at"]), end, secs)
+    timed = [s for s in sess if s["source"] != "manual"]
     ev_kinds, added_sessions, added_min, paused_sessions = {}, set(), 0, set()
     for e in events:
         ev_kinds[e["kind"]] = ev_kinds.get(e["kind"], 0) + 1
@@ -4214,9 +4345,11 @@ def usage_report(week_start=None):
                    "seconds": weekly.get((ws - timedelta(weeks=i)).isoformat(), 0)} for i in range(USAGE_WEEKS - 1, -1, -1)],
         "heat": [[round(v) for v in row] for row in heat],
         "habits": {
-            "planned_minutes": avg([s["planned_minutes"] for s in sess]),
-            "final_minutes": avg([s["final_minutes"] for s in sess]),
-            "focused_minutes": avg([s["focused_seconds"] / 60 for s in sess]),
+            "timed": len(timed), "manual_sessions": n - len(timed),
+            "manual_seconds": sum(s["focused_seconds"] for s in sess if s["source"] == "manual"),
+            "planned_minutes": avg([s["planned_minutes"] for s in timed]),
+            "final_minutes": avg([s["final_minutes"] for s in timed]),
+            "focused_minutes": avg([s["focused_seconds"] / 60 for s in timed]),
             "added_sessions": len(added_sessions), "added_minutes": added_min,
             "set_time": ev_kinds.get("set_time", 0),
             "pauses": ev_kinds.get("pause", 0), "paused_sessions": len(paused_sessions),
@@ -4291,7 +4424,12 @@ def usage_report(week_start=None):
         "board": board, "threads": threads, "fields": _top(flds, "field"), "undo": undo,
         "actions": _top(actions, "action", 15),
     }
+    rels, _ = _changelog_now()
+    releases = [{"version": r["version"], "title": r["title"], "date": r["date"], "milestone": r["milestone"],
+                 "week_start": _monday(_d(r["date"])).isoformat()}
+                for r in rels if not r["approx"] and t0 <= r["date"] <= E]
     return {
+        "releases": releases,
         "week": {"start": S, "end": E, "label": _week_label(ws, we), "prev": (ws - timedelta(days=7)).isoformat(),
                  "next": (ws + timedelta(days=7)).isoformat() if ws < this_monday else None,
                  "current": ws == this_monday},

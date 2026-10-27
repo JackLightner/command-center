@@ -63,6 +63,10 @@ focusjs = open(os.path.join(ROOT, "web", "focus.js"), encoding="utf-8").read()
 focuscss = open(os.path.join(ROOT, "web", "focus.css"), encoding="utf-8").read()
 assert 'data-fo="spinnow"' in focusjs and "putTime" in focusjs and 'data-tl="8"' in focuscss, "choice screen / long clock"
 # focus on any task: a play button on board rows and cards, a session kept on the server as it runs
+# log time by hand (focus.js) and the release before / after (usage.js)
+assert "data-fo-log" in focusjs and "'/focus/log'" in focusjs and ".fo-lp" in focuscss and 'id="i-clock"' in html
+usagejs = open(os.path.join(ROOT, "web", "usage.js"), encoding="utf-8").read()
+assert "/api/usage/release" in usagejs and "us-impact" in usagejs and "data-us-rel" in usagejs
 # Admin > Usage: usage.js after admin.js, a page of its own inside #v-admin, Today's card classes
 assert html.index('src="usage.js"') > html.index('src="admin.js"') and 'href="usage.css"' in html
 r = c.get("/usage.js", headers=H)

@@ -234,6 +234,17 @@ def ui_events_list():
     return jsonify(db.list_ui_events(a.get("start"), a.get("end"), a.get("kind"), qint("limit", 1000)))
 
 
+@app.post("/api/focus/log")
+def focus_log_time():
+    b = body()
+    return jsonify(db.log_time(b.get("task_id"), b.get("minutes"), b.get("ended_at"))), 201
+
+
+@app.get("/api/usage/release")
+def usage_release():
+    return jsonify(db.release_impact(request.args.get("version"), qint("days", db.IMPACT_DAYS)))
+
+
 @app.get("/api/usage")
 def usage():
     return jsonify(db.usage_report(request.args.get("week")))

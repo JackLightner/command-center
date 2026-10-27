@@ -73,6 +73,16 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   one in the address (`#admin` -> usage), fires `admin:page`, and `__admin.route()` lets a later script re-route.
   `web/usage.js` + `usage.css` (classes `us-`, injected after admin.js) add the usage page: Today's `.score .sc` cards,
   HTML bars (`bars`, `trend`), the heatmap (`heat`), one neutral ink (loops share one colour, orange is for actions).
+  0.52: `db.log_time(task_id, minutes, ended_at)` (API `POST /api/focus/log`, MCP `log_time`) saves a finished
+  session with source `manual`, outcome `logged` (1-720 min, up to 60 days back, never future); usage_report counts it
+  as focus but `habits` averages only timed sessions (`timed`, `manual_sessions`, `manual_seconds`) and returns
+  `releases` (dated ones in the 12 weeks, with `week_start`). focus.js puts a `.fo-log` clock button beside play and
+  opens `lp` (a fixed form, re-anchored by `logPlace` after each board redraw and on scroll). `db.release_impact(version,
+  days=14)` (API `GET /api/usage/release`, MCP `get_release_impact`): per-day figures for the days before a release
+  against the days from its date (to today), `IMPACT_FIGURES` (label, better up/down/None) plus top `page:` minutes and
+  `action:` buttons; a figure whose record began after the before window opened has before None; `overlaps` lists
+  other releases in the windows. usage.js `loadImpact` / `drawImpact` (`.us-impact`, picker `data-us-rel`); the dots
+  over the trend (`.us-rm`, `data-us="rel"`) pick a release.
   open and active (page pings once a minute while you are using it; a reload within 30 minutes
   continues the session). `wrapups` has the note and `finished_at` (set the first time only).
   `daily_plans` has kind `plan` (tomorrow's Top 3 chosen at wrap-up) and kind `snapshot` (who was in a

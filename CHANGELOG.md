@@ -13,6 +13,22 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.52.0 — 2026-10-27 — Log time by hand, and see what a release changed
+Add time you spent without the timer, and compare how you worked before and after any release.
+### Added
+- A clock button sits beside the play button when you hover a task on Projects or a campaign board. It opens a small
+  form: pick 15, 30, 45, 60 or 90 minutes (or type any amount up to 12 hours) and when you finished, then Log.
+- Logged time counts as focus time on the Usage page and shows as "Logged by hand" under timer habits, which
+  otherwise only look at timed sessions.
+- Usage has a "Before and after a release" section: pick a release and see, per day, your focus time, sessions,
+  time in the app, tasks, edits, due dates moved, searches, board changes and Undo for the two weeks before against
+  the days since, plus your most used pages and buttons. Better moves show in green and worse ones in red.
+- Dots above the twelve-week focus chart mark the weeks with releases; click one to compare that week's newest release.
+- A dash means that figure wasn't recorded yet before the release, and other releases in the same days are listed.
+- Claude can log time with log_time and run the same comparison with get_release_impact.
+### Fixed
+- Try again on the Usage page now retries when the first load fails.
+
 ## 0.51.0 — 2026-10-27 — Usage — milestone
 A new Usage page under Admin shows where your week went: your focus time, your work and how you use the app.
 ### Added

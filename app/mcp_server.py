@@ -396,6 +396,23 @@ def get_focus_sessions(start: str | None = None, end: str | None = None, task_id
 
 
 @mcp.tool()
+def log_time(task_id: int, minutes: int, ended_at: str | None = None) -> dict:
+    """Log time Jack spent on a task without the timer: minutes (1-720) ending at ended_at ('YYYY-MM-DD HH:MM',
+    default now; up to 60 days back). It counts as focused time in Usage (source 'manual', outcome 'logged')."""
+    return db.log_time(task_id, minutes, ended_at)
+
+
+@mcp.tool()
+def get_release_impact(version: str | None = None, days: int = 14) -> dict:
+    """Did a release change how Jack works? Usage per day in the `days` before a release against the days after
+    (default the newest release): focused minutes, sessions, time in the app, tasks finished / created, edits, due
+    dates moved, searches and misses, board changes, drawers, Undo, plus the top pages (minutes) and buttons. A
+    figure recorded only after the before window opened has before None. `overlaps` lists other releases in the
+    windows (they muddy the comparison)."""
+    return db.release_impact(version, days)
+
+
+@mcp.tool()
 def get_usage_report(week_start: str | None = None) -> dict:
     """The Usage page's numbers for one week (Monday to Sunday; any day picks its week; default this week): focused
     time (total, vs last week, by loop / channel / project with tags as they were when each session started, top

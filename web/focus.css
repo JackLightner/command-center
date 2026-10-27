@@ -153,6 +153,23 @@ html.fo-on .toast { z-index: 80; }
 .mrow:hover .fo-go, .card:hover .fo-go { opacity: 1; }
 #pboard .card { position: relative; }
 #pboard .card .fo-go { top: 8px; right: 8px; margin-top: 0; }
+.fo-log { right: 70px; }
+#pboard .card .fo-log { right: 40px; }
+
+/* log time by hand: a small form under the clock button */
+.fo-lp {
+  position: fixed; z-index: 60; width: 272px; padding: 14px; border-radius: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface-3); border: 1px solid var(--line-2); box-shadow: 0 14px 40px rgba(0, 0, 0, .5);
+}
+.fo-lp-t { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fo-lp-pre { display: flex; gap: 4px; }
+.fo-lp-pre button { flex: 1; height: 28px; border-radius: 7px; font-size: 13px; color: var(--text-2); background: rgba(250, 246, 236, .05); }
+.fo-lp-pre button:hover { color: var(--text); }
+.fo-lp-pre button[aria-pressed="true"] { background: rgba(250, 246, 236, .14); color: var(--text); }
+.fo-lp-f { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.fo-lp-f input { height: 32px; min-width: 0; padding: 0 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; color-scheme: dark; }
+.fo-lp-err { margin: 0; font-size: 13px; color: var(--bad); }
+.fo-lp-a { display: flex; justify-content: flex-end; gap: 6px; }
 
 @media (max-width: 640px) {
   .fo-dlg { padding: 14px 18px 18px; gap: 14px; }
