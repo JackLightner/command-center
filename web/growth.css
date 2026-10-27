@@ -104,11 +104,11 @@
 .gu-picklist span{flex:1}
 .gu-towers{display:flex;flex-wrap:wrap;align-items:flex-end;gap:28px 36px;padding-top:6px}
 .gu-tower{display:flex;flex-direction:column;align-items:center;width:96px}
-.gu-bricks{display:flex;flex-direction:column-reverse;justify-content:flex-start;gap:2px;height:var(--stack);padding-bottom:6px;width:100%;align-items:center;border-bottom:1px solid var(--line-2)}
+.gu-bricks{display:flex;flex-direction:column-reverse;justify-content:flex-start;gap:var(--gap,2px);height:var(--stack);padding-bottom:6px;width:100%;align-items:center;border-bottom:1px solid var(--line-2)}
 .gu-bricks i{display:block;width:64px;height:var(--bh);border-radius:2px;flex:none}
 .gu-bricks i.e,.gu-key i.e{background:#6b6860}
 .gu-bricks i.w,.gu-key i.w{background:var(--text)}
-.gu-bricks i.o,.gu-key i.o{box-shadow:inset 0 0 0 1px rgba(250,246,236,.22)}
+.gu-bricks i.o,.gu-key i.o{box-sizing:border-box;border:1px solid rgba(250,246,236,.22)}
 .gu-pn{margin-top:10px;font-size:13px;line-height:1.3;color:var(--text-2);text-align:center;overflow-wrap:anywhere}
 .gu-key{display:flex;gap:22px;margin-top:20px;font-size:12.5px;color:var(--text-3)}
 .gu-key span{display:inline-flex;align-items:center;gap:7px}

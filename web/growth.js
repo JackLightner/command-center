@@ -231,8 +231,12 @@ function renderProjects() {
       '<small>' + (p.week ? '+' + p.week + ' this week' : 'None this week') + '</small></label>').join('') + '</div>';
   const box = $('.gu-proj', G.root);
   if (!shown.length) { box.innerHTML = '<p class="live-empty">' + (d.projects_shown ? 'No projects chosen. Pick some from the list above.' : 'No project had a task finished this week.') + '</p>'; return; }
-  const maxN = Math.max.apply(null, shown.map(p => p.total)), bh = Math.max(2, Math.min(6, Math.floor(240 / maxN) - 2));
-  box.innerHTML = '<div class="gu-towers" style="--bh:' + bh + 'px;--stack:' + (maxN * (bh + 2)) + 'px">' + shown.map(p => {
+  // Brick height and gap are whole screen pixels (devicePixelRatio, so Windows display scaling counts); in CSS pixels a
+  // 5px brick on a 125% screen is 6.25 device pixels and each brick rounds its own way, so some look thicker.
+  const dpr = window.devicePixelRatio || 1, maxN = Math.max.apply(null, shown.map(p => p.total));
+  const gapD = Math.max(1, Math.round(2 * dpr)), bhD = Math.max(2, Math.min(Math.round(6 * dpr), Math.floor(240 * dpr / maxN) - gapD));
+  const bh = bhD / dpr, gap = gapD / dpr;
+  box.innerHTML = '<div class="gu-towers" style="--bh:' + bh + 'px;--gap:' + gap + 'px;--stack:' + (maxN * (bhD + gapD) / dpr) + 'px">' + shown.map(p => {
     let b = '';
     for (let k = 0; k < p.total; k++) b += '<i class="' + (k < p.done - p.week ? 'e' : k < p.done ? 'w' : 'o') + '"></i>';
     return '<div class="gu-tower" title="' + esc(p.name + ': ' + p.done + ' of ' + p.total + ' tasks done, ' + p.week + ' this week') + '">' +
@@ -391,6 +395,14 @@ function onChange(e) {
   if (again) again.focus();
   queue('projects', names);
 }
+
+// zooming or moving the window to another screen changes devicePixelRatio: size the bricks again
+let lastDpr = window.devicePixelRatio;
+window.addEventListener('resize', () => {
+  if (window.devicePixelRatio === lastDpr) return;
+  lastDpr = window.devicePixelRatio;
+  if (G.data && $('.gu-proj', G.root)) renderProjects();
+});
 
 /* ================================================================ routing */
 function onRoute() {

@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.52.1 — 2026-10-27 — Even bricks on the Growth Update
+### Fixed
+- The project towers on the Growth Update draw every brick the same height with even gaps; on scaled displays some
+  looked thicker than others, and the empty "to do" bricks looked uneven.
+
 ## 0.52.0 — 2026-10-27 — Log time by hand, and see what a release changed
 Add time you spent without the timer, and compare how you worked before and after any release.
 ### Added
