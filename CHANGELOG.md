@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.53.4 — 2026-10-27 — Top 3 picker column names
+### Fixed
+- Revenue, Due and Priority in the Top 3 picker now sit on the same line as the first group's name (Campaigns),
+  right above the columns they describe, instead of floating above the list.
+
 ## 0.53.3 — 2026-10-27 — Easier to scan Top 3 picker
 ### Changed
 - The Top 3 picker has a larger serif heading, serif channel names with more room above them, and slightly larger, heavier

@@ -39,12 +39,10 @@
       '<p class="wr-full" hidden>Top 3 is full. Remove one to swap it for another.</p></div>' +
       '<div class="wr-sugg">' +
       '<label class="wr-find">' + icon('search') + '<input type="search" placeholder="Find another task" autocomplete="off" aria-label="Find another task"></label>' +
-      '<div class="wr-cols" aria-hidden="true"><span></span><span>Revenue</span><span>Due</span><span>Priority</span><span></span></div>' +
       '<div class="wr-groups"></div>' +
       '<ul class="wr-list wr-results" role="list" hidden></ul></div></div><div class="sr" aria-live="polite"></div>';
     var slots = root.querySelector('.wr-slots'), full = root.querySelector('.wr-full'), sugg = root.querySelector('.wr-sugg'),
-      suggList = sugg.querySelector('.wr-groups'), input = root.querySelector('input'), results = root.querySelector('.wr-results'),
-      cols = sugg.querySelector('.wr-cols');
+      suggList = sugg.querySelector('.wr-groups'), input = root.querySelector('input'), results = root.querySelector('.wr-results');
 
     function info(id) {
       var c = P.cands.filter(function (x) { return x.id === id; })[0];
@@ -86,7 +84,7 @@
     }
     function drawSugg() {
       var list = P.cands.filter(function (c) { return P.picks.indexOf(c.id) < 0; }).slice(0, 8), groups = [], by = {};
-      suggList.hidden = cols.hidden = !list.length || !!P.q.trim();
+      suggList.hidden = !list.length || !!P.q.trim();
       list.forEach(function (c) {                                     // grouped by channel, the best-scored channel first; a picked task leaves the list
         var i = info(c.id), name = (i.cats || []).filter(Boolean).join(', ') || 'No channel';
         if (!by[name]) { by[name] = { name: name, rows: [] }; groups.push(by[name]); }
@@ -94,8 +92,10 @@
       });
       function pin(g) { return g.name === 'Campaigns' ? 0 : /\bCampaigns\b/.test(g.name) ? 1 : 2; }   // Campaigns always lead
       groups = groups.map(function (g, n) { return { g: g, n: n }; }).sort(function (a, b) { return pin(a.g) - pin(b.g) || a.n - b.n; }).map(function (x) { return x.g; });
-      suggList.innerHTML = groups.map(function (g) {
-        return '<section class="wr-group"><h3 class="wr-sub">' + esc(g.name) + '</h3><ul class="wr-list" role="list">' + g.rows.join('') + '</ul></section>';
+      suggList.innerHTML = groups.map(function (g, n) {               // the column names sit on the first group's heading line
+        return '<section class="wr-group"><div class="wr-ghead"><h3 class="wr-sub">' + esc(g.name) + '</h3>' +
+          (n === 0 ? '<span aria-hidden="true">Revenue</span><span aria-hidden="true">Due</span><span aria-hidden="true">Priority</span>' : '') +
+          '</div><ul class="wr-list" role="list">' + g.rows.join('') + '</ul></section>';
       }).join('');
     }
     function drawResults() {
