@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 17
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -430,5 +430,35 @@ assert db.get_task(4)["campaign_id"] is None, "a loose task in the project is no
 assert "Spring" in [g["name"] for g in db.list_groups("task")]
 db.init_db()   # second run is a no-op
 print("v16 -> latest migration passed")
+
+# ---- a version-17 database: focus sessions only in the activity log
+path17 = os.path.join(tempfile.mkdtemp(), "v17.db")
+db.DB_PATH = path17
+db.init_db()
+conn = sqlite3.connect(path17)
+conn.executescript("""
+DROP TABLE focus_sessions; DROP TABLE focus_events;
+INSERT INTO tasks (id, title, loop, channels, project, priority, revenue_linked)
+  VALUES (7, 'Rewrite pricing page', 'GL2', '["CRO"]', 'Site', 'High', 1);
+INSERT INTO activity_log (at, day, kind, entity_type, entity_id, title, actor, detail) VALUES
+  ('2026-10-20 10:25:00', '2026-10-20', 'focus_session', 'task', 7, 'Pricing page', 'ui',
+   '{"planned_minutes": 25, "focused_seconds": 1500, "outcome": "done", "picked": "spin"}'),
+  ('2026-10-21 09:05:00', '2026-10-21', 'focus_session', 'task', 99, 'Gone task', 'ui',
+   '{"planned_minutes": 15, "focused_seconds": 300, "outcome": "stopped", "picked": "chosen"}');
+PRAGMA user_version = 17;
+""")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+got = db.list_focus_sessions("2026-10-19", "2026-10-25")
+assert len(got) == 2 and all(x["source"] == "next" and x["events"] == [] for x in got)
+a, b = got
+assert a["started_at"] == "2026-10-20 10:00:00" and a["ended_at"] == "2026-10-20 10:25:00" and a["title"] == "Pricing page"
+assert a["loop"] == "GL2" and a["channels"] == ["CRO"] and a["revenue_linked"] == 1 and a["outcome"] == "done"
+assert b["loop"] is None and b["channels"] == [] and b["picked"] == "chosen" and b["focused_seconds"] == 300
+db.init_db()   # second run is a no-op
+assert len(db.list_focus_sessions("2026-10-19", "2026-10-25")) == 2
+print("v17 -> latest migration passed")
 
 print("migration test passed")

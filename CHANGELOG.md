@@ -13,6 +13,22 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.48.0 — 2026-10-27 — Focus on any task
+Start the focus timer from any task, and every session is now kept as it happens.
+### Added
+- Hover over a task on the Projects board (table or cards, campaign boards too) and a play button appears beside
+  Delete. It opens the timer on that task straight away, with no choosing or spinning, and leaves your Top 3 alone.
+- Starting a task while another session is running ends that one and switches to the new task.
+- Each session is recorded the moment the timer starts, along with everything you do on the clock: pausing, resuming,
+  adding or changing time, time's up, keep going, stepping away and coming back, and how it ended.
+- A session keeps the task's loop, channels, project, campaign, priority and revenue link as they were when you
+  started, so re-tagging a task later never changes your past weeks.
+- If the app goes quiet for two hours in the middle of a session (laptop closed), that session is closed as
+  abandoned at the last moment it was seen. Coming back starts a fresh session on the same task.
+- Claude can read your sessions with get_focus_sessions.
+### Changed
+- Your earlier focus sessions are copied into the new record, so nothing from before is lost.
+
 ## 0.47.0 — 2026-10-27 — Command Center branding on notebook PDFs
 A notebook page's PDF now starts with a Command Center strip, and you choose whether it appears.
 ### Added

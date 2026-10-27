@@ -31,6 +31,11 @@ def _bad_request(e):
     return jsonify(error=str(e)), 400
 
 
+@app.errorhandler(db.FocusEndedError)
+def _focus_ended(e):
+    return jsonify(error=str(e)), 409     # the page starts a new session for the same task
+
+
 @app.errorhandler(db.ConflictError)
 def _conflict(e):
     return jsonify(error=str(e), current=e.current), 409     # the page reloads `current` instead of overwriting
@@ -190,6 +195,32 @@ def focus_log():
     b = body()
     return jsonify(db.log_focus(b.get("task_id"), b.get("planned_minutes"), b.get("focused_seconds"),
                                 b.get("outcome"), b.get("picked", "spin"))), 201
+
+
+@app.post("/api/focus/sessions")
+def focus_start():
+    b = body()
+    return jsonify(db.start_focus(b.get("task_id"), b.get("planned_minutes"), b.get("picked", "direct"),
+                                  b.get("source", "row"))), 201
+
+
+@app.get("/api/focus/sessions")
+def focus_sessions():
+    a = request.args
+    return jsonify(db.list_focus_sessions(a.get("start"), a.get("end"), qint("task_id"), qbool("events") is not False))
+
+
+@app.post("/api/focus/sessions/<int:sid>/events")
+def focus_event(sid):
+    b = body()
+    return jsonify(db.focus_event(sid, b.get("kind"), b.get("minutes"), b.get("left_seconds"),
+                                  b.get("focused_seconds"), b.get("final_minutes")))
+
+
+@app.post("/api/focus/sessions/<int:sid>/end")
+def focus_end(sid):
+    b = body()
+    return jsonify(db.end_focus(sid, b.get("outcome"), b.get("focused_seconds"), b.get("final_minutes")))
 
 
 @app.get("/api/stats")

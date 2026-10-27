@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -157,6 +157,7 @@ def init_db():
         _migrate_v14_to_v15(conn)
         _migrate_v15_to_v16(conn)
         _migrate_v16_to_v17(conn)
+        _migrate_v17_to_v18(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -366,6 +367,25 @@ def _migrate_v16_to_v17(conn):
         top = conn.execute("SELECT project FROM tasks WHERE campaign_id=? AND project IS NOT NULL AND TRIM(project)!='' "
                            "GROUP BY project ORDER BY COUNT(*) DESC, MIN(position) LIMIT 1", (cid,)).fetchone()
         _link_project(conn, cid, top[0] if top else name)
+
+def _migrate_v17_to_v18(conn):
+    """v18: focus sessions get their own table. Each 'focus_session' row already in the activity log becomes a
+    finished session (no events; it started focused_seconds before it was logged, tags as the task has them now)."""
+    if conn.execute("SELECT 1 FROM focus_sessions LIMIT 1").fetchone():
+        return
+    for r in conn.execute("SELECT at, day, entity_id, title, actor, detail FROM activity_log "
+                          "WHERE kind='focus_session' ORDER BY id").fetchall():
+        d = json.loads(r[5] or "{}")
+        secs = int(d.get("focused_seconds") or 0)
+        start = (datetime.strptime(r[0], "%Y-%m-%d %H:%M:%S") - timedelta(seconds=secs)).strftime("%Y-%m-%d %H:%M:%S")
+        t = conn.execute("SELECT loop, channels, project, campaign_id, priority, status, revenue_linked FROM tasks "
+                         "WHERE id=?", (r[2],)).fetchone()
+        planned = int(d.get("planned_minutes") or 1)
+        conn.execute("INSERT INTO focus_sessions (task_id,title,day,started_at,ended_at,last_seen_at,planned_minutes,"
+                     "final_minutes,focused_seconds,outcome,picked,source,actor,loop,channels,project,campaign_id,"
+                     "priority,status,revenue_linked) VALUES (?,?,?,?,?,?,?,?,?,?,?,'next',?,?,?,?,?,?,?,?)",
+                     (r[2], r[3], start[:10], start, r[0], r[0], planned, planned, secs, d.get("outcome"),
+                      d.get("picked") or "spin", r[4] or "ui", *(tuple(t) if t else (None, "[]", None, None, None, None, 0))))
 
 
 def _split_person(raw):
@@ -3655,31 +3675,198 @@ def session_ping(session_id=None, source="ui"):
     return {**s, "new": new, "first_open_today": first}
 
 
-FOCUS_OUTCOMES = ("done", "skipped", "stopped")
-FOCUS_PICKS = ("spin", "chosen")
+FOCUS_OUTCOMES = ("done", "skipped", "stopped", "switched", "respun")   # how a session can be ended
+FOCUS_PICKS = ("spin", "chosen", "direct")
+FOCUS_SOURCES = ("next", "row", "card")
+FOCUS_EVENTS = ("pause", "resume", "add_time", "set_time", "time_up", "more", "keep_going", "minimize", "restore",
+                "ping")
+FOCUS_STALE = timedelta(hours=2)       # a session the page hasn't checked in on for this long is closed as abandoned
+_TASK_TAGS = ("loop", "channels", "project", "campaign_id", "priority", "status", "top3_rank", "revenue_linked")
+
+
+class FocusEndedError(DashboardError):
+    """The focus session already ended (finished, or closed as abandoned). API 409: the page starts a new one."""
+
+
+def _focus_minutes(v, name):
+    v = _whole(v, name)
+    if not 1 <= v <= 240:
+        raise DashboardError(f"{name} must be between 1 and 240")
+    return v
+
+
+def _focus_seconds(v, name="focused_seconds"):
+    if v is None:
+        return None
+    v = _whole(v, name)
+    if not 0 <= v <= 86400:
+        raise DashboardError(f"{name} must be between 0 and 86400")
+    return v
+
+
+def _focus_out(r):
+    return {**r, "channels": json.loads(r["channels"] or "[]")} if r else None
+
+
+def _focus_event(c, sid, kind, at=None, minutes=None, left_seconds=None, focused_seconds=None):
+    c.execute("INSERT INTO focus_events (session_id,at,kind,minutes,left_seconds,focused_seconds) VALUES (?,?,?,?,?,?)",
+              (sid, at or _now(), kind, minutes, left_seconds, focused_seconds))
+
+
+def _end_focus(c, s, outcome, focused=None, final=None, at=None):
+    """Close session row `s` (a dict) and log it as 'focus_session' in the activity record."""
+    at = at or _now()
+    focused = s["focused_seconds"] if focused is None else focused
+    final = s["final_minutes"] if final is None else final
+    cur = c.execute("UPDATE focus_sessions SET ended_at=?, outcome=?, focused_seconds=?, final_minutes=?, last_seen_at=? "
+                    "WHERE id=? AND ended_at IS NULL", (at, outcome, focused, final, max(at, s["last_seen_at"]), s["id"]))
+    if not cur.rowcount:                    # ended meanwhile by another request
+        raise FocusEndedError(f"focus session {s['id']} already ended")
+    _focus_event(c, s["id"], outcome, at, focused_seconds=focused)
+    _log(c, "focus_session", "task", s["task_id"], s["title"], planned_minutes=final, focused_seconds=focused,
+         outcome=outcome, picked=s["picked"], session_id=s["id"])
+
+
+def _close_stale_focus(c):
+    cut = (_nowdt() - FOCUS_STALE).strftime("%Y-%m-%d %H:%M:%S")
+    for s in _rows(c.execute("SELECT * FROM focus_sessions WHERE ended_at IS NULL AND last_seen_at < ?", (cut,))):
+        _abandon(c, s, s["last_seen_at"])
+
+
+def _abandon(c, s, at=None):
+    try:
+        _end_focus(c, s, "abandoned", at=at)
+    except FocusEndedError:                 # it ended on its own meanwhile; nothing was written
+        pass
+
+
+def _open_focus(c, session_id):
+    s = _one(c.execute("SELECT * FROM focus_sessions WHERE id=?", (session_id,)))
+    if not s:
+        raise DashboardError(f"focus session {session_id} not found")
+    if s["ended_at"]:
+        raise FocusEndedError(f"focus session {session_id} already ended ({s['outcome']})")
+    return s
+
+
+def _focus_task(c, task_id):
+    t = _one(c.execute("SELECT id, title, " + ", ".join(_TASK_TAGS) + " FROM tasks WHERE id=?", (task_id,)))
+    if not t:
+        raise DashboardError(f"task {task_id} not found")
+    return t
+
+
+def _insert_focus(c, t, start, seen, planned, picked, source, focused=0):
+    c.execute("INSERT INTO focus_sessions (task_id,title,day,started_at,last_seen_at,planned_minutes,final_minutes,"
+              "focused_seconds,picked,source,actor," + ",".join(_TASK_TAGS) + ") VALUES (?,?,?,?,?,?,?,?,?,?,?," +
+              ",".join("?" * len(_TASK_TAGS)) + ")",
+              (t["id"], t["title"], start[:10], start, seen, planned, planned, focused, picked, source,
+               _ACTOR.get() or DEFAULT_ACTOR, *(t[k] for k in _TASK_TAGS)))
+    return _one(c.execute("SELECT * FROM focus_sessions WHERE id=last_insert_rowid()"))
+
+
+def start_focus(task_id, planned_minutes, picked="direct", source="row"):
+    """Start a focus session on a task: the clock is set to planned_minutes (1-240). picked: spin | chosen (Next
+    action) | direct (started from the task itself). source: next | row | card. The task's tags are copied now.
+    Only one session runs at a time: any other still open was left behind and is closed as abandoned."""
+    planned = _focus_minutes(planned_minutes, "planned_minutes")
+    _check(picked, FOCUS_PICKS, "picked", nullable=False)
+    _check(source, FOCUS_SOURCES, "source", nullable=False)
+    with tx() as c:
+        t = _focus_task(c, task_id)
+        _close_stale_focus(c)
+        for s in _rows(c.execute("SELECT * FROM focus_sessions WHERE ended_at IS NULL")):
+            _abandon(c, s)
+        now = _now()
+        s = _insert_focus(c, t, now, now, planned, picked, source)
+        _focus_event(c, s["id"], "start", now, minutes=planned, left_seconds=planned * 60, focused_seconds=0)
+        _log(c, "focus_started", "task", t["id"], t["title"], session_id=s["id"], planned_minutes=planned,
+             picked=picked, source=source)
+        return _focus_out(s)
+
+
+def focus_event(session_id, kind, minutes=None, left_seconds=None, focused_seconds=None, final_minutes=None):
+    """Record something done with the clock during a running session. kind: pause | resume | add_time (minutes
+    added, negative = taken off) | set_time (minutes = the new length) | time_up | more (+5 after time's up) |
+    keep_going | minimize | restore | ping (only says the page is still there; no event row). left_seconds: what the
+    clock showed; focused_seconds: time on the clock so far; final_minutes: the clock's whole length now.
+    A session that already ended raises FocusEndedError."""
+    _check(kind, FOCUS_EVENTS, "kind", nullable=False)
+    if minutes is not None:
+        minutes = _whole(minutes, "minutes")
+        if not -240 <= minutes <= 240:
+            raise DashboardError("minutes must be between -240 and 240")
+    left = _focus_seconds(left_seconds, "left_seconds")
+    focused = _focus_seconds(focused_seconds)
+    final = None if final_minutes is None else _focus_minutes(final_minutes, "final_minutes")
+    with tx() as c:
+        s = _open_focus(c, session_id)
+        now = _now()
+        cur = c.execute("UPDATE focus_sessions SET last_seen_at=?, focused_seconds=COALESCE(?, focused_seconds), "
+                        "final_minutes=COALESCE(?, final_minutes) WHERE id=? AND ended_at IS NULL",
+                        (now, focused, final, s["id"]))
+        if not cur.rowcount:
+            raise FocusEndedError(f"focus session {s['id']} already ended")
+        if kind != "ping":
+            _focus_event(c, s["id"], kind, now, minutes, left, focused)
+        return _focus_out(_one(c.execute("SELECT * FROM focus_sessions WHERE id=?", (s["id"],))))
+
+
+def end_focus(session_id, outcome, focused_seconds=None, final_minutes=None):
+    """End a running session. outcome: done | skipped | stopped | switched (you started another task) | respun
+    (Next action spun again). focused_seconds: time on the clock, pauses left out; final_minutes: the clock's whole
+    length by the end. Logged as 'focus_session' in the activity record. Ending twice raises FocusEndedError."""
+    _check(outcome, FOCUS_OUTCOMES, "outcome", nullable=False)
+    focused = _focus_seconds(focused_seconds)
+    final = None if final_minutes is None else _focus_minutes(final_minutes, "final_minutes")
+    with tx() as c:
+        s = _open_focus(c, session_id)
+        _end_focus(c, s, outcome, focused, final)
+        return _focus_out(_one(c.execute("SELECT * FROM focus_sessions WHERE id=?", (s["id"],))))
 
 
 def log_focus(task_id, planned_minutes, focused_seconds, outcome, picked="spin"):
-    """Record one focus session on a task (Next action). planned_minutes: what the clock was set to,
-    1-240. focused_seconds: time actually on the clock, pauses left out, 0-86400. outcome: done |
-    skipped | stopped. picked: spin (the wheel chose it) | chosen (picked by hand)."""
-    planned, focused = _whole(planned_minutes, "planned_minutes"), _whole(focused_seconds, "focused_seconds")
-    if not 1 <= planned <= 240:
-        raise DashboardError("planned_minutes must be between 1 and 240")
-    if not 0 <= focused <= 86400:
-        raise DashboardError("focused_seconds must be between 0 and 86400")
-    if outcome not in FOCUS_OUTCOMES:
-        raise DashboardError(f"outcome must be one of {', '.join(FOCUS_OUTCOMES)}")
-    if picked not in FOCUS_PICKS:
-        raise DashboardError(f"picked must be one of {', '.join(FOCUS_PICKS)}")
+    """Record a focus session after the fact, in one go (no clock events). planned_minutes: what the clock was set
+    to, 1-240. focused_seconds: time actually on the clock, 0-86400. outcome: done | skipped | stopped | switched |
+    respun. picked: spin | chosen | direct. Returns its 'focus_session' activity row."""
+    planned = _focus_minutes(planned_minutes, "planned_minutes")
+    focused = _focus_seconds(_whole(focused_seconds, "focused_seconds"))
+    _check(outcome, FOCUS_OUTCOMES, "outcome", nullable=False)
+    _check(picked, FOCUS_PICKS, "picked", nullable=False)
     with tx() as c:
-        t = c.execute("SELECT title FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if not t:
-            raise DashboardError(f"task {task_id} not found")
-        _log(c, "focus_session", "task", task_id, t[0], planned_minutes=planned,
-             focused_seconds=focused, outcome=outcome, picked=picked)
+        t = _focus_task(c, task_id)
+        now = _now()
+        start = (_nowdt() - timedelta(seconds=focused)).strftime("%Y-%m-%d %H:%M:%S")
+        s = _insert_focus(c, t, start, now, planned, picked, "log", focused)
+        _end_focus(c, s, outcome, at=now)
         row = _one(c.execute("SELECT * FROM activity_log WHERE id=last_insert_rowid()"))
     return {**row, "detail": json.loads(row["detail"])}
+
+
+def list_focus_sessions(start=None, end=None, task_id=None, events=True):
+    """Focus sessions that started between start and end (YYYY-MM-DD, default the last 7 days), oldest first, each
+    with the task's tags as they were and (events=True) everything done with the clock. Closes any session the
+    page stopped checking in on as abandoned first."""
+    end = _check_date(end) or _today()
+    start = _check_date(start) or (_d(end) - timedelta(days=6)).isoformat()
+    if start > end:
+        raise DashboardError("start is after end")
+    q, args = "SELECT * FROM focus_sessions WHERE day BETWEEN ? AND ?", [start, end]
+    if task_id is not None:
+        q += " AND task_id=?"
+        args.append(task_id)
+    with tx() as c:
+        _close_stale_focus(c)
+        out = _rows(c.execute(q + " ORDER BY started_at, id", args), _focus_out)
+        if events and out:
+            ev = {}
+            marks = ",".join("?" * len(out))
+            for e in _rows(c.execute(f"SELECT * FROM focus_events WHERE session_id IN ({marks}) ORDER BY id",
+                                     [s["id"] for s in out])):
+                ev.setdefault(e.pop("session_id"), []).append(e)
+            for s in out:
+                s["events"] = ev.get(s["id"], [])
+    return out
 
 
 def _whole(v, name):
@@ -4855,7 +5042,7 @@ def prune_files(min_age_days=7):
 EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "data_feeds", "breakdown_tables",
                  "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
                  "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes",
-                 "note_folders", "notes", "note_links", "files")
+                 "focus_sessions", "focus_events", "note_folders", "notes", "note_links", "files")
 
 
 def export_all():

@@ -378,10 +378,28 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   and works from timestamps (`endAt`, `pausedLeft`, `focusedMs`), phases spin | choose | run | up (time's up) | over.
   Esc / veil click = minimize to `.fo-bar`; the window owns the keyboard while open (capture listener on window). Every
   animation end has a timeout fallback (`after`) because a hidden tab stalls rAF/WAAPI. Done calls the mockup's
-  `setStatus(id, 4)` then `FW.burst` on the row. Ends are recorded by `db.log_focus(task_id, planned_minutes,
-  focused_seconds, outcome done|skipped|stopped, picked spin|chosen)` -> activity_log kind `focus_session` (API
-  `POST /api/focus`, MCP `log_focus`). live.js's session ping counts `window.__focus.running()` as activity. It wraps
-  `renderTop3` to keep `.is-focus` on the row and listens to `live:render` for a task finished or deleted elsewhere.
+  `setStatus(id, 4)` then `FW.burst` on the row. live.js's session ping counts `window.__focus.running()` as activity.
+  It wraps `renderTop3` to keep `.is-focus` on the row and listens to `live:render` for a task finished or deleted elsewhere.
+  Focus on any task (0.48): `addGo()` puts a `.fo-go` play button (hover only, beside `.del`) on every open
+  `#ptable` row (`.c-task`) and `#pboard` card after each `renderTable` / `renderBoard`; `startOn(id, source)`
+  (`__focus.start`) opens the timer on that task with `direct: true` (picked `direct`, no choice or spin, Top 3
+  untouched; skip just ends it). Starting while another session runs ends that one as `switched`. Today is not touched.
+  Focus sessions (schema v18): `focus_sessions` (one row per session, written when the clock starts: task, title,
+  day, started/ended/last_seen_at, planned_minutes / final_minutes, focused_seconds, outcome done|skipped|stopped|
+  switched|respun|abandoned, picked spin|chosen|direct, source next|row|card|log, actor, `person_id` NULL for now, and
+  the task's tags copied at the start: loop, channels, project, campaign_id, priority, status, top3_rank,
+  revenue_linked) and `focus_events` (start, pause, resume, add_time ±minutes, set_time, time_up, more, keep_going,
+  minimize, restore, then the outcome; each with left_seconds / focused_seconds). db `start_focus` (closes any other
+  open session as abandoned), `focus_event` (kind `ping` only updates last_seen / focused, no row), `end_focus`,
+  `list_focus_sessions(start, end, task_id, events)`; `log_focus` stays for an after-the-fact session (source `log`).
+  A session with no check-in for `FOCUS_STALE` (2 h) is closed as abandoned at its last_seen_at (on start / list).
+  Ending or touching an ended session raises `FocusEndedError` (API 409); the UPDATEs carry `ended_at IS NULL` so two
+  requests can't both end one. The end writes activity_log `focus_session` (detail has `session_id`), the start
+  `focus_started`. The v18 upgrade copies old `focus_session` log rows in (source `next`, no events). API
+  `POST /api/focus/sessions`, `GET` same (`events=0`), `POST .../<id>/events`, `POST .../<id>/end`; MCP
+  `get_focus_sessions` (the clock tools are the page's own). focus.js: `srvStart` when the clock starts (waits for the
+  last `ending`, so a switch reaches the server in order), `send(kind)` per clock action, a ping every 60 s and on
+  pagehide, `record(outcome)` = end; all `fetch` with keepalive. A 409 on an event starts a fresh session (`F.sid`).
 - Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
   Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.

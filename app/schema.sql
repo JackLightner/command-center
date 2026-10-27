@@ -416,3 +416,50 @@ CREATE TABLE IF NOT EXISTS files (
     original_name  TEXT,
     created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---- Focus sessions (schema version 18) ----
+-- One row per focus session on a task, written when the clock starts (so a closed laptop still leaves a
+-- record). The task's tags are copied at the start, so re-tagging a task later never changes old weeks.
+-- outcome: done | skipped | stopped | switched (started another task) | respun (spun again) |
+--          abandoned (the page stopped checking in) | NULL while it runs. The app checks the values.
+-- picked: spin | chosen (Next action) | direct (started from a task). source: next | row | card | log.
+CREATE TABLE IF NOT EXISTS focus_sessions (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id          INTEGER,
+    title            TEXT,                 -- what the task was called at the start
+    person_id        INTEGER,              -- who focused; NULL = the app's one user (kept for later)
+    day              TEXT NOT NULL,        -- YYYY-MM-DD the session started, local
+    started_at       TEXT NOT NULL,
+    ended_at         TEXT,
+    last_seen_at     TEXT NOT NULL,        -- the page's last check-in
+    planned_minutes  INTEGER NOT NULL,     -- what the clock was set to at the start
+    final_minutes    INTEGER NOT NULL,     -- what it was set to by the end (every change counted)
+    focused_seconds  INTEGER NOT NULL DEFAULT 0,   -- time on the clock, pauses left out
+    outcome          TEXT,
+    picked           TEXT NOT NULL,
+    source           TEXT NOT NULL,
+    actor            TEXT NOT NULL DEFAULT 'ui',
+    loop             TEXT,
+    channels         TEXT NOT NULL DEFAULT '[]',
+    project          TEXT,
+    campaign_id      INTEGER,
+    priority         TEXT,
+    status           TEXT,
+    top3_rank        INTEGER,
+    revenue_linked   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_focus_sessions_day ON focus_sessions(day);
+CREATE INDEX IF NOT EXISTS idx_focus_sessions_task ON focus_sessions(task_id);
+
+-- Everything you did with the clock during a session, in order. left_seconds = what the clock showed then.
+CREATE TABLE IF NOT EXISTS focus_events (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id       INTEGER NOT NULL,
+    at               TEXT NOT NULL,
+    kind             TEXT NOT NULL,        -- start, pause, resume, add_time, set_time, time_up, more, keep_going,
+                                           -- minimize, restore, then the outcome (done, skipped, ...)
+    minutes          INTEGER,              -- add_time: minutes added (negative = taken off); set_time / more: the new length
+    left_seconds     INTEGER,
+    focused_seconds  INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_focus_events_session ON focus_events(session_id);

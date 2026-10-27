@@ -377,10 +377,22 @@ def get_usage_stats(start: str | None = None, end: str | None = None) -> dict:
 @mcp.tool()
 def log_focus(task_id: int, planned_minutes: int, focused_seconds: int, outcome: str,
               picked: str = "spin") -> dict:
-    """Record a focus session on a task (the page does this itself when a Next action session
-    ends). outcome: done | skipped | stopped; picked: spin | chosen. Read them back with
-    get_activity(kind='focus_session')."""
+    """Record a finished focus session on a task after the fact (the page records its own sessions as they
+    run). outcome: done | skipped | stopped | switched | respun; picked: spin | chosen | direct. Read sessions
+    back with get_focus_sessions."""
     return db.log_focus(task_id, planned_minutes, focused_seconds, outcome, picked)
+
+
+@mcp.tool()
+def get_focus_sessions(start: str | None = None, end: str | None = None, task_id: int | None = None,
+                       events: bool = True) -> list[dict]:
+    """Focus sessions that started between start and end (default the last 7 days), oldest first: the task, its
+    loop / channels / project / campaign / priority / status / Top 3 rank / revenue link as they were when the
+    clock started, planned vs final minutes, focused_seconds (pauses left out), outcome (done, skipped, stopped,
+    switched, respun, abandoned), how it was picked (spin, chosen, direct) and where (next, row, card, log), and
+    with events=True everything done with the clock (pause, resume, add_time, set_time, time_up, more,
+    keep_going, minimize, restore, then the outcome), each with what the clock showed."""
+    return db.list_focus_sessions(start, end, task_id, events)
 
 
 @mcp.tool()

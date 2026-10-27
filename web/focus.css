@@ -141,6 +141,19 @@ html.fo-on .toast { z-index: 80; }
 .fo-bacts { display: flex; gap: 6px; }
 .fo-bacts .btn.primary svg.ic { width: 14px; height: 14px; fill: none; }
 
+/* the play button on board rows and cards: shows on hover (or keyboard focus), beside the row's delete button */
+.fo-go {
+  position: absolute; right: 38px; top: 50%; margin-top: -14px; width: 28px; height: 28px; padding: 0; border: 0;
+  display: grid; place-items: center; border-radius: 8px; background: var(--surface-3); color: var(--text-3);
+  opacity: 0; transition: opacity .15s, color .15s; cursor: pointer;
+}
+.fo-go .ic { width: 15px; height: 15px; }
+.fo-go:hover { color: var(--text); background: var(--surface-2); }
+.fo-go:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+.mrow:hover .fo-go, .card:hover .fo-go { opacity: 1; }
+#pboard .card { position: relative; }
+#pboard .card .fo-go { top: 8px; right: 8px; margin-top: 0; }
+
 @media (max-width: 640px) {
   .fo-dlg { padding: 14px 18px 18px; gap: 14px; }
   .fo-dial { width: 216px; height: 216px; }
@@ -158,7 +171,7 @@ html.fo-on .toast { z-index: 80; }
   .fo-dlg[data-tl="8"] .fo-time { font-size: 29px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app, .fo-veil, .fo-slice, .fo-mark { transition: none; }
+  .app, .fo-veil, .fo-slice, .fo-mark, .fo-go { transition: none; }
   html.fo-on .app { transform: none; }
   .fo-glow.go, .fo-title.fo-roll, .fo-dlg.landed .fo-title, .fo-dlg.up .fo-slice.win { animation: none; }
 }

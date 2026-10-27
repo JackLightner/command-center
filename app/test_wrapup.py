@@ -209,8 +209,11 @@ assert db.export_all()["activity_log"] and db.export_all()["wrapups"]
 ft = db.add_task(title="Focus on this")
 f1 = db.log_focus(ft["id"], 25, 1500, "done")
 assert f1["kind"] == "focus_session" and f1["entity_id"] == ft["id"] and f1["title"] == "Focus on this"
-assert f1["day"] == "2026-10-19" and f1["detail"] == {"planned_minutes": 25, "focused_seconds": 1500,
-                                                       "outcome": "done", "picked": "spin"}
+assert f1["day"] == "2026-10-19" and f1["detail"] == {"planned_minutes": 25, "focused_seconds": 1500, "outcome": "done",
+                                                       "picked": "spin", "session_id": f1["detail"]["session_id"]}
+logged = db.list_focus_sessions("2026-10-19", "2026-10-19", task_id=ft["id"])[0]
+assert logged["source"] == "log" and logged["started_at"] == "2026-10-19 16:10:00" and logged["ended_at"] == "2026-10-19 16:35:00"
+assert [e["kind"] for e in logged["events"]] == ["done"], "an after-the-fact session has no clock events"
 assert db.log_focus(ft["id"], 15, 0, "skipped", "chosen")["detail"]["picked"] == "chosen"
 before = len(db.get_activity(kind="focus_session"))
 for bad in ((999999, 25, 60, "done"), (ft["id"], 0, 60, "done"), (ft["id"], 241, 60, "done"),
@@ -219,4 +222,57 @@ for bad in ((999999, 25, 60, "done"), (ft["id"], 0, 60, "done"), (ft["id"], 241,
     assert raises(db.log_focus, *bad), bad
 assert raises(db.log_focus, ft["id"], 25, 60, "done", "random")
 assert len(db.get_activity(kind="focus_session")) == before, "a refused session writes nothing"
+
+# ------------------------------------------------ focus sessions as they run (start, clock events, end)
+db.update_task(ft["id"], loop="GL1", channels=["SEO", "CRO"], project="Site", priority="High", revenue_linked=True)
+clock.at(2026, 10, 20, 9, 0)
+fs = db.start_focus(ft["id"], 25)
+assert fs["picked"] == "direct" and fs["source"] == "row" and fs["outcome"] is None and fs["day"] == "2026-10-20"
+assert fs["loop"] == "GL1" and fs["channels"] == ["SEO", "CRO"] and fs["project"] == "Site" and fs["revenue_linked"] == 1
+assert fs["planned_minutes"] == fs["final_minutes"] == 25 and fs["actor"] == "ui"
+clock.at(2026, 10, 20, 9, 10)
+db.focus_event(fs["id"], "pause", left_seconds=900, focused_seconds=600)
+clock.at(2026, 10, 20, 9, 15)
+db.focus_event(fs["id"], "resume", left_seconds=900, focused_seconds=600)
+db.focus_event(fs["id"], "add_time", minutes=10, left_seconds=1500, focused_seconds=600, final_minutes=35)
+clock.at(2026, 10, 20, 9, 16)
+assert db.focus_event(fs["id"], "ping", focused_seconds=660)["last_seen_at"] == "2026-10-20 09:16:00"
+db.update_task(ft["id"], loop="GL2", project="Elsewhere")           # re-tagging later never changes the session
+clock.at(2026, 10, 20, 9, 40)
+end = db.end_focus(fs["id"], "done", focused_seconds=2100, final_minutes=35)
+assert end["outcome"] == "done" and end["ended_at"] == "2026-10-20 09:40:00" and end["focused_seconds"] == 2100
+got = db.list_focus_sessions("2026-10-20", "2026-10-20")[0]
+assert got["loop"] == "GL1" and got["project"] == "Site" and got["final_minutes"] == 35
+assert [e["kind"] for e in got["events"]] == ["start", "pause", "resume", "add_time", "done"], "a ping writes no event"
+assert got["events"][3]["minutes"] == 10 and got["events"][1]["left_seconds"] == 900
+assert raises(db.end_focus, fs["id"], "done") and raises(db.focus_event, fs["id"], "pause")
+try:
+    db.focus_event(fs["id"], "pause")
+except db.FocusEndedError:
+    pass
+else:
+    raise AssertionError("an ended session says so")
+acts = db.get_activity("2026-10-20", "2026-10-20", limit=50)
+assert [a["kind"] for a in acts if a["kind"].startswith("focus")] == ["focus_session", "focus_started"]
+assert next(a for a in acts if a["kind"] == "focus_session")["detail"]["planned_minutes"] == 35
+for bad in ((fs["id"], "nap"), (fs["id"], "add_time", 2.5), (fs["id"], "add_time", 241)):
+    assert raises(db.focus_event, *bad), bad
+for bad in ((ft["id"], 0), (ft["id"], 25, "random"), (ft["id"], 25, "direct", "sidebar"), (999999, 25)):
+    assert raises(db.start_focus, *bad), bad
+
+# one session at a time; switching ends the first; a page that stops checking in is closed as abandoned
+clock.at(2026, 10, 20, 10, 0)
+a1 = db.start_focus(ft["id"], 15, "spin", "next")
+db.end_focus(a1["id"], "switched", focused_seconds=60)
+a2 = db.start_focus(ft["id"], 15)
+clock.at(2026, 10, 20, 10, 5)
+db.focus_event(a2["id"], "ping", focused_seconds=300)
+a3 = db.start_focus(ft["id"], 45)                                  # a second tab: the open one was left behind
+assert db.list_focus_sessions("2026-10-20", "2026-10-20", events=False)[-2]["outcome"] == "abandoned"
+clock.at(2026, 10, 20, 12, 30)                                     # the laptop closed at 10:05
+gone = [x for x in db.list_focus_sessions("2026-10-20", "2026-10-20") if x["id"] == a3["id"]][0]
+assert gone["outcome"] == "abandoned" and gone["ended_at"] == "2026-10-20 10:05:00" and "events" in gone
+assert raises(db.focus_event, a3["id"], "resume")
+assert raises(db.list_focus_sessions, "2026-10-21", "2026-10-20")
+assert db.export_all()["focus_sessions"] and db.export_all()["focus_events"]
 print("wrap-up and usage tests passed")

@@ -1,9 +1,14 @@
 /* Focus mode: Next action spins a wheel made of your open Top 3 tasks, the winning slice grows into a
    timer you can set, and the rest of the page dims until you finish, skip or step away.
    - Takes over the mockup's #nextBtn (cloned, so its old click handler is gone) and hides #focusbar.
+   - Any open task can start one directly: a play button shows on hover on Projects rows and board cards
+     (also in a campaign's Tasks tab, which is the same board). It skips the choice and spin, and never
+     touches the Top 3.
    - The clock works from timestamps (endAt), so a hidden tab or a reload never loses time; the session
      lives in localStorage 'focus.session' (per browser, like the board views).
-   - Every session that ends is recorded on the server (POST /api/focus -> activity_log 'focus_session').
+   - The server keeps the session as it runs: POST /api/focus/sessions when the clock starts, /events for
+     everything done with the clock (and a ping every minute), /end with the outcome. A 409 means the server
+     closed it (the page went quiet too long), so the same task gets a fresh session.
    - window.__focus exposes state and the pick function (the fairness check in the browser uses it).
 */
 (function () {
@@ -39,9 +44,11 @@
   }
 
   /* ---------- state ---------- */
-  var F = null;          // the session: {id, title, picked, phase, setLen, endAt, pausedLeft, focusedMs, runStart, upAt, respin, respinUntil, skipped, min}
+  var F = null;          // the session: {id, title, picked, phase, setLen, endAt, pausedLeft, focusedMs, runStart, upAt, respin, respinUntil, skipped, min, direct, source, sid}
   var wheel = null;      // the spin in progress: {ids, idx, raf, from, to, t0, finish}
   var timer = 0, baseTitle = document.title, lastShown = '';
+  var pend = null;       // the server's answer to a session's start: {f: that session, p: a promise of its id or null}
+  var ending = Promise.resolve();   // the last end sent: a new start waits for it, so the server sees them in order
   function save() { store(KEY, F && F.phase !== 'choose' ? F : null); }
   function now() { return Date.now(); }
   function left() {
@@ -51,6 +58,55 @@
   }
   function focusedMs() { return F ? F.focusedMs + (F.runStart ? now() - F.runStart : 0) : 0; }
   function task() { return F && taskById(F.id); }
+
+  /* ---------- the server's record of the session ---------- */
+  function secs(ms) { return Math.max(0, Math.min(86400, Math.round(ms / 1000))); }
+  function mins(ms) { return Math.max(1, Math.min(240, Math.round(ms / MIN))); }
+  function total() { return mins(focusedMs() + (F.phase === 'run' ? Math.max(0, left()) : 0)); }   // the clock's whole length
+  function clockNow() {
+    return { left_seconds: F.phase === 'run' ? secs(Math.max(0, left())) : 0, focused_seconds: secs(focusedMs()), final_minutes: total() };
+  }
+  function post(path, body) {              // keepalive, so an end or a ping sent as the tab closes still lands
+    return fetch('/api' + path, { method: 'POST', keepalive: true, cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) {
+          if (!r.ok) { var e = new Error((j && j.error) || 'Request failed'); e.status = r.status; throw e; }
+          return j;
+        });
+      });
+  }
+  function srvStart() {
+    var x = task(), me = F; if (!x || !me || me.sid) return;
+    if (!x._sid) { setTimeout(function () { if (F === me) srvStart(); }, 1500); return; }   // a task you just added gets its server id in a moment
+    pend = { f: me, p: ending.then(function () {
+      return post('/focus/sessions', { task_id: x._sid, planned_minutes: mins(me.setLen), picked: me.picked, source: me.source || 'next' });
+    }).then(function (s) { me.sid = s.id; if (F === me) save(); return s.id; }, function () { return null; }) };
+  }
+  function sidOf(me) {                     // a promise of the server's id for session `me` (null if it never started there)
+    return me.sid ? Promise.resolve(me.sid) : pend && pend.f === me ? pend.p : Promise.resolve(null);
+  }
+  function withSid(fn) {                   // runs fn(id) once the server has this session: now, or when its start answers
+    if (!F) return;
+    var me = F;
+    sidOf(me).then(function (id) { if (id) fn(id, me); });
+  }
+  function send(kind, extra) {
+    if (!F || F.phase === 'spin' || F.phase === 'choose') return;
+    var b = clockNow(); b.kind = kind;
+    for (var k in extra || {}) b[k] = extra[k];
+    withSid(function (id, me) {
+      post('/focus/sessions/' + id + '/events', b).catch(function (e) {
+        if (e.status === 409 && F === me && me.sid === id) { me.sid = null; pend = null; srvStart(); }
+      });
+    });
+  }
+  function record(outcome) {
+    if (!F || F.phase === 'spin' || F.phase === 'choose') return;
+    var b = clockNow(); b.outcome = outcome;
+    ending = sidOf(F).then(function (id) { return id && post('/focus/sessions/' + id + '/end', b); }).catch(function () { });
+  }
+  setInterval(function () { send('ping'); }, 60000);
+  addEventListener('pagehide', function () { send('ping'); });
 
   /* ---------- sound (off unless you switch it on; made on the fly, no files) ---------- */
   var actx = null;
@@ -208,10 +264,13 @@
       var r = document.querySelector('#top3 .t3[data-id="' + F.id + '"]'); if (r) r.classList.add('is-focus');
     }
   }
-  function rowRect(id) {
-    var r = document.querySelector('#v-today #top3 .t3[data-id="' + id + '"]');
-    var b = r && r.getClientRects().length ? r.getBoundingClientRect() : null;
-    return b && b.bottom > 0 && b.top < innerHeight ? b : null;
+  function rowRect(id) {                 // the task's Top 3 row, else its row or card on the board you're looking at
+    var sel = ['#v-today #top3 .t3', '#ptable .mrow:not(.sub)', '#pboard .card'].map(function (q) { return q + '[data-id="' + id + '"]'; });
+    for (var i = 0; i < sel.length; i++) {
+      var r = document.querySelector(sel[i]), b = r && r.getClientRects().length ? r.getBoundingClientRect() : null;
+      if (b && b.bottom > 0 && b.top < innerHeight) return b;
+    }
+    return null;
   }
   function fly(el, to, reverse, ms) {      // grows el out of (or folds it into) the rect `to`
     if (reduced() || !to || !el.animate || document.hidden) return null;
@@ -275,7 +334,7 @@
     if (wheel) { cancelAnimationFrame(wheel.raf); clearTimeout(wheel.late); }
     leaveChoose();
     var n = ids.length, idx = chosenIdx != null ? chosenIdx : pick(n), w = 360 / n;
-    F.phase = 'spin'; F.picked = chosenIdx != null ? 'chosen' : 'spin';
+    F.phase = 'spin'; F.picked = F.direct ? 'direct' : chosenIdx != null ? 'chosen' : 'spin';
     F.id = ids[idx]; F.title = (taskById(F.id) || {}).t || '';
     save();                                         // a reload mid-spin lands on this result
     drawSlices(ids); glow.classList.remove('go');
@@ -325,7 +384,7 @@
       started = true; arc(win, 0, 360);
       F.phase = 'run'; F.runStart = now(); F.endAt = now() + F.setLen; F.pausedLeft = null;
       if (F.picked === 'spin' && n > 1 && !F.respin) F.respinUntil = now() + RESPIN_MS;
-      save(); drawActs(); markRow(); startTimer();
+      save(); drawActs(); markRow(); startTimer(); srvStart();
     };
     if (reduced() || n === 1 && F.picked !== 'spin') { arc(win, 0, 360); startRun(); return; }
     glow.classList.remove('go'); void glow.getBoundingClientRect(); glow.classList.add('go');
@@ -349,26 +408,28 @@
     if (!F.endAt && F.pausedLeft == null) F.setLen = ms;
     lastShown = ''; save(); paint();
   }
-  function preset(min) { store(LEN_KEY, min); setLeft(min * MIN, true); }
+  function preset(min) { store(LEN_KEY, min); setLeft(min * MIN, true); send('set_time', { minutes: min }); }
   function adjust(min) {
     if (F.phase === 'spin' || F.phase === 'choose') { var v = Math.max(1, Math.round(F.setLen / MIN) + min); store(LEN_KEY, v); return setLeft(v * MIN, true); }
     var l = left() + min * MIN; F.setLen += min * MIN; setLeft(l, false);
+    send('add_time', { minutes: min });
   }
   function togglePause() {
     if (!F || F.phase !== 'run') return;
     if (F.pausedLeft == null) { F.pausedLeft = Math.max(0, F.endAt - now()); F.focusedMs += now() - F.runStart; F.runStart = 0; }
     else { F.endAt = now() + F.pausedLeft; F.pausedLeft = null; F.runStart = now(); }
+    send(F.pausedLeft == null ? 'resume' : 'pause');
     save(); drawActs(); paint();
   }
   function timesUp() {
     F.phase = 'up'; F.upAt = F.endAt; F.focusedMs += Math.max(0, F.endAt - F.runStart); F.runStart = 0; F.respinUntil = 0;
-    save(); drawActs(); chime();
+    save(); drawActs(); chime(); send('time_up');
     dlg.classList.remove('up'); void dlg.offsetWidth; dlg.classList.add('up');
     bar.classList.add('up');
     paint();
   }
-  function more() { F.phase = 'run'; F.setLen = 5 * MIN; F.endAt = now() + F.setLen; F.runStart = now(); dlg.classList.remove('up'); bar.classList.remove('up'); save(); drawActs(); paint(); }
-  function keepGoing() { F.phase = 'over'; F.runStart = F.upAt; dlg.classList.remove('up'); bar.classList.remove('up'); save(); drawActs(); paint(); }
+  function more() { F.phase = 'run'; F.setLen = 5 * MIN; F.endAt = now() + F.setLen; F.runStart = now(); dlg.classList.remove('up'); bar.classList.remove('up'); save(); drawActs(); paint(); send('more', { minutes: 5 }); }
+  function keepGoing() { F.phase = 'over'; F.runStart = F.upAt; dlg.classList.remove('up'); bar.classList.remove('up'); save(); drawActs(); paint(); send('keep_going'); }
 
   /* ---------- editing the digits ---------- */
   function editTime() {
@@ -387,14 +448,6 @@
   inEl.addEventListener('input', function () { inEl.value = inEl.value.replace(/\D/g, ''); });
 
   /* ---------- ending ---------- */
-  function record(outcome) {
-    var x = task(); if (!x || !x._sid || !window.__live) return;
-    var spent = focusedMs(), rest = F.phase === 'run' ? Math.max(0, left()) : 0;
-    window.__live.api('POST', '/focus', {
-      task_id: x._sid, planned_minutes: Math.max(1, Math.min(240, Math.round((spent + rest) / MIN))),
-      focused_seconds: Math.max(0, Math.min(86400, Math.round(spent / 1000))), outcome: outcome, picked: F.picked
-    }).catch(function () { });
-  }
   function clear() {
     clearInterval(timer); timer = 0;
     if (wheel) { cancelAnimationFrame(wheel.raf); clearTimeout(wheel.late); } wheel = null;
@@ -433,6 +486,7 @@
   function skip() {
     if (!F || F.phase === 'spin' || F.phase === 'choose') return;
     record('skipped');
+    if (F.direct) { var to = F.min ? null : rowRect(F.id); clear(); close(to); return; }     // a task you started yourself: nothing to choose next
     var skipped = F.skipped.concat([F.id]);
     var list = openTasks().filter(function (x) { return skipped.indexOf(x.id) < 0; });
     if (!list.length) { clear(); close(nextBtn.getBoundingClientRect()); toast('Nothing else open in your Top 3.'); return; }
@@ -449,6 +503,7 @@
   function respin() {
     if (!F || !F.respinUntil || now() >= F.respinUntil) return;
     var list = openTasks();
+    record('respun'); F.sid = null;
     clearInterval(timer); F.respin = true; F.respinUntil = 0; F.endAt = 0; F.runStart = 0; F.focusedMs = 0;
     F.setLen = lastLen() * MIN; putTime(fmt(F.setLen)); markRow();
     spin(list.map(function (x) { return x.id; }));     // a real re-spin: the same task can come up again
@@ -458,7 +513,7 @@
   function minimize() {
     if (!F || F.phase === 'spin' || F.phase === 'choose') return;
     endEdit(true);
-    F.min = true; save();
+    F.min = true; save(); send('minimize');
     var b = bar; b.hidden = false; paint();
     var anim = fly(dlg, b.getBoundingClientRect(), true, 340);
     lightsDown(false);
@@ -468,13 +523,45 @@
   }
   function restore(quiet) {
     if (!F) return;
-    F.min = false; save();
+    F.min = false; save(); send('restore');
     var from = bar.hidden ? nextBtn.getBoundingClientRect() : bar.getBoundingClientRect();
     bar.hidden = true;
     lightsDown(true); dlg.hidden = false;
     if (!quiet) { var a = fly(dlg, from, false, 460); if (a) dlg.classList.add('flying'); after(a, 460, function () { dlg.classList.remove('flying'); }); }
     drawActs(); paint(); dlg.focus({ preventScroll: true });
   }
+
+  /* ---------- starting on any task (the play button on board rows and cards) ---------- */
+  function startOn(id, source, from) {
+    var x = taskById(id); if (!x || x.col === 4) return;
+    if (F && F.id === id && F.phase !== 'spin' && F.phase !== 'choose') { if (F.min) restore(); return; }
+    if (F) { record('switched'); clear(); }            // one session at a time: the new task takes over
+    F = { id: null, title: '', picked: 'direct', phase: 'spin', setLen: lastLen() * MIN, endAt: 0, pausedLeft: null, focusedMs: 0,
+          runStart: 0, upAt: 0, respin: false, respinUntil: 0, skipped: [], min: false, direct: true, source: source };
+    show(from);
+    spin([id], 0);
+  }
+  var GO = '<button class="fo-go" data-fo-go aria-label="Focus on this" title="Focus on this">' + ICON.play + '</button>';
+  function addGo() {
+    [].forEach.call(document.querySelectorAll('#ptable .mrow[data-id]:not(.sub):not(.mhead):not(.done) .c-task'), function (c) {
+      if (!c.querySelector('.fo-go')) c.insertAdjacentHTML('beforeend', GO);
+    });
+    [].forEach.call(document.querySelectorAll('#pboard .card[data-id]:not(.donecard)'), function (c) {
+      if (!c.querySelector('.fo-go')) c.insertAdjacentHTML('beforeend', GO);
+    });
+  }
+  ['renderTable', 'renderBoard'].forEach(function (fn) {        // the board redraws often: add the buttons after every draw
+    if (typeof window[fn] !== 'function') return;
+    var orig = window[fn];
+    window[fn] = function () { var r = orig.apply(this, arguments); addGo(); return r; };
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-fo-go]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var host = b.closest('[data-id]'), x = host && taskById(host.dataset.id);
+    if (x) startOn(x.id, host.classList.contains('card') ? 'card' : 'row', host.getBoundingClientRect());
+  }, true);
+  addGo();
 
   /* ---------- events ---------- */
   nextBtn.addEventListener('click', function () { open(); });
@@ -562,6 +649,7 @@
     if (F.phase === 'spin') { F.phase = 'run'; F.runStart = now(); F.endAt = now() + F.setLen; F.pausedLeft = null; F.respinUntil = 0; }
     if (F.phase === 'up') { dlg.classList.add('up'); bar.classList.add('up'); }
     save(); markRow();
+    if (F.sid) send('ping'); else srvStart();
     if (F.min) { bar.hidden = false; drawActs(); } else { lightsDown(true); dlg.hidden = false; drawActs(); dlg.focus({ preventScroll: true }); }
     startTimer();
   }
@@ -569,7 +657,7 @@
   else document.addEventListener('live:ready', resume, { once: true });
 
   window.__focus = {
-    pick: pick, open: open, state: function () { return F; }, left: left, skipSpin: skipSpin,
+    pick: pick, open: open, start: startOn, state: function () { return F; }, left: left, skipSpin: skipSpin,
     running: function () { return !!F && (F.phase === 'run' || F.phase === 'over') && F.pausedLeft == null; }
   };
 })();

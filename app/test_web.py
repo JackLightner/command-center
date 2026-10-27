@@ -62,6 +62,10 @@ for hook in ('id="nextBtn"', 'id="top3"', 'class="app"', "function renderTop3", 
 focusjs = open(os.path.join(ROOT, "web", "focus.js"), encoding="utf-8").read()
 focuscss = open(os.path.join(ROOT, "web", "focus.css"), encoding="utf-8").read()
 assert 'data-fo="spinnow"' in focusjs and "putTime" in focusjs and 'data-tl="8"' in focuscss, "choice screen / long clock"
+# focus on any task: a play button on board rows and cards, a session kept on the server as it runs
+assert "data-fo-go" in focusjs and ".fo-go" in focuscss and "'/focus/sessions'" in focusjs and "/end'" in focusjs
+for hook in ("function renderTable", "function renderBoard", 'class="c-task"', "'<article class=\"card'", "donecard"):
+    assert hook in html, "the focus play button needs the mockup's " + hook
 livejs = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
 assert "__focus" in livejs and "live:ready" in livejs and "_sid" in livejs, "focus.js relies on live.js"
 

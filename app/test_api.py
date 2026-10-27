@@ -105,6 +105,20 @@ fs = call("post", "/api/focus", json={"task_id": w1["id"], "planned_minutes": 25
 assert fs.status_code == 201 and fs.json["actor"] == "ui" and fs.json["detail"]["focused_seconds"] == 1490
 assert call("post", "/api/focus", json={"task_id": w1["id"], "planned_minutes": 25, "focused_seconds": 9,
                                         "outcome": "nope"}).status_code == 400
+st = call("post", "/api/focus/sessions", json={"task_id": w1["id"], "planned_minutes": 25, "source": "card"})
+assert st.status_code == 201 and st.json["picked"] == "direct" and st.json["source"] == "card" and st.json["actor"] == "ui"
+ev = call("post", f"/api/focus/sessions/{st.json['id']}/events", json={"kind": "add_time", "minutes": 5,
+                                                                       "left_seconds": 1800, "final_minutes": 30})
+assert ev.status_code == 200 and ev.json["final_minutes"] == 30
+assert call("post", f"/api/focus/sessions/{st.json['id']}/events", json={"kind": "nap"}).status_code == 400
+en = call("post", f"/api/focus/sessions/{st.json['id']}/end", json={"outcome": "stopped", "focused_seconds": 70})
+assert en.status_code == 200 and en.json["outcome"] == "stopped"
+assert call("post", f"/api/focus/sessions/{st.json['id']}/end", json={"outcome": "done"}).status_code == 409, "ended"
+assert call("post", f"/api/focus/sessions/{st.json['id']}/events", json={"kind": "pause"}).status_code == 409
+assert call("post", "/api/focus/sessions/99999/end", json={"outcome": "done"}).status_code == 400
+fl = call("get", "/api/focus/sessions").json
+assert [e["kind"] for e in fl[-1]["events"]] == ["start", "add_time", "stopped"]
+assert "events" not in call("get", "/api/focus/sessions?events=0").json[-1]
 facts = call("get", "/api/wrapup/facts").json
 assert any(t["title"] == "Wrap A" for t in facts["completed"]["tasks"]) and facts["session"]["sessions"] == 1
 assert facts["next_day_label"] in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
