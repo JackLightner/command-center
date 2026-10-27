@@ -241,6 +241,25 @@ def export_growth_pdf(week_start: str | None = None, folder: str | None = None) 
 
 
 @mcp.tool()
+def export_note_pdf(note_id: int, folder: str | None = None) -> dict:
+    """Save a Notebook page as a PDF, in the app's dark theme as it looks on screen (one tall page), into `folder`
+    (default: Jack's Downloads). Pages only, not boards. Needs the dashboard app running (Edge prints its page).
+    Returns the file's path."""
+    n = db.get_note(note_id, include_doc=False)
+    if not n or n.get("trashed_at"):
+        raise db.DashboardError("that page doesn't exist (or is in the Trash)")
+    if n.get("kind") == "board":
+        raise db.DashboardError("boards can't be exported as a PDF yet")
+    data = pdfexport.render(f"http://127.0.0.1:{os.environ.get('PORT', 5000)}/print-note.html?note={note_id}")
+    out_dir = folder or os.path.join(os.path.expanduser("~"), "Downloads")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, pdfexport.note_filename(n.get("title")))
+    with open(path, "wb") as f:
+        f.write(data)
+    return {"path": path, "bytes": len(data), "note_id": note_id}
+
+
+@mcp.tool()
 def get_settings() -> dict:
     """Settings (semester_start, prior_semester_start)."""
     return db.get_settings()

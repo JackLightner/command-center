@@ -215,6 +215,16 @@ ptxt = pr.get_data(as_text=True)
 assert 'class="gu-print"' in ptxt and 'id="v-weekly"' in ptxt and 'src="growth.js"' in ptxt and 'href="growth.css"' in ptxt
 assert 'id="i-up"' in ptxt and "--bg:" in ptxt and "live.js" not in ptxt and "notebook.js" not in ptxt
 assert ".gu-print" in open(os.path.join(ROOT, "web", "growth.css"), encoding="utf-8").read()
+# a Notebook page's PDF: notebook.js in print mode on its own page, with the mockup's styles and icons and notebook.css
+nr = c.get("/print-note.html", headers=H)
+assert nr.status_code == 200
+ntxt = nr.get_data(as_text=True)
+assert 'class="nb-print"' in ntxt and 'id="nb-print"' in ntxt and 'src="notebook.js"' in ntxt and 'href="notebook.css"' in ntxt
+assert 'id="i-copy"' in ntxt and "--bg:" in ntxt and "live.js" not in ntxt and 'src="growth.js"' not in ntxt
+njs = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
+for marker in ("nb-print", "printNote", "/pdf", "print-note.html?note=", "dialog=1", "export-pdf", "@page{size:"):
+    assert marker in njs, "notebook.js lost " + marker
+assert "body.nb-print" in open(os.path.join(ROOT, "web", "notebook.css"), encoding="utf-8").read()
 for cls in (".score{", ".score-b{", ".sc{", ".sc-l{", ".sc-v{", ".sc-d{", ".flow{", ".dl{", ".live{", ".lt{", ".lt-n{", ".lt-p{", ".lt-m{",
             'id="i-up"', 'id="i-down"', 'id="i-chev"'):
     assert cls in mock, "growth.js reuses Today's " + cls

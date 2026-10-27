@@ -9,7 +9,11 @@
 
    Node and mark names must match app/notedoc.py (callout, embed, noteLink, preformatted, image caption...).
    A note of kind 'board' is a whiteboard: drawBoard() hands the page to boards.js (imported the first time one
-   opens) and the same saving, conflicts, tree and Trash apply; NB.board stands in for NB.editor. */
+   opens) and the same saving, conflicts, tree and Trash apply; NB.board stands in for NB.editor.
+
+   Print mode: web/print-note.html (made by build_web.py) loads this same file with body.nb-print. Instead of the
+   Notebook tab it draws one page, read-only, as tall as its content (printNote), so Edge can print it to a PDF
+   (GET /api/notes/<id>/pdf, app/pdfexport.py). Embeds print as link cards; boards are not supported. */
 import {
   Editor, Extension, Node, mergeAttributes, StarterKit, Underline, Subscript, Superscript, Highlight, TextStyle,
   Color, FontFamily, TextAlign, Link, TaskList, TaskItem, Placeholder, Table, TableRow, TableCell, TableHeader, Image,
@@ -18,6 +22,7 @@ import {
 import { Selection, TextSelection, PluginKey } from './vendor/tiptap/tiptap-pm__state.js';
 
 const L = window.__live;
+const PRINT = document.body.classList.contains('nb-print');               // web/print-note.html: the PDF's page
 const SAVE_DELAY = 800, SAVE_MAX_WAIT = 5000, REFRESH_MS = 20000;
 const FONTS = { default: 'Default', serif: 'Serif', mono: 'Mono' };
 const TEXT_COLORS = [['Default', null], ['Gray', '#9b9a97'], ['Brown', '#b48a6b'], ['Orange', '#e0915f'], ['Yellow', '#d8b85a'],
@@ -128,6 +133,7 @@ const NoteLink = Node.create({
 
 /* captions under images and embeds: a plain input inside the node view, written into the node's `caption` */
 function captionField(getPos, editor, type) {
+  if (PRINT) { const d = document.createElement('div'); d.className = 'nb-cap-in'; return d; }   // plain text on the PDF
   const cap = document.createElement('input');
   cap.className = 'nb-cap-in'; cap.placeholder = 'Add a caption'; cap.setAttribute('aria-label', 'Caption'); cap.spellcheck = true;
   cap.addEventListener('input', () => {
@@ -150,7 +156,10 @@ function captionField(getPos, editor, type) {
   });
   return cap;
 }
-function setCaption(cap, n) { if (document.activeElement !== cap) cap.value = n.attrs.caption || ''; }
+function setCaption(cap, n) {
+  if (PRINT) { cap.textContent = n.attrs.caption || ''; return; }
+  if (document.activeElement !== cap) cap.value = n.attrs.caption || '';
+}
 
 const Embed = Node.create({
   name: 'embed', group: 'block', atom: true, draggable: true,
@@ -158,7 +167,7 @@ const Embed = Node.create({
   parseHTML() { return [{ tag: 'div[data-embed]', getAttrs: d => ({ src: d.getAttribute('data-embed'), caption: d.getAttribute('data-caption') }) }]; },
   renderHTML({ node }) {
     const { src, caption } = node.attrs, out = ['div', { class: 'nb-embed', 'data-embed': src, 'data-caption': caption }];
-    if (src && EMBED_OK.test(src)) {
+    if (!PRINT && src && EMBED_OK.test(src)) {
       out.push(['iframe', { src, title: caption || 'Embedded media', loading: 'lazy', allowfullscreen: 'true', referrerpolicy: 'strict-origin-when-cross-origin',
         sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups' }]);
     } else out.push(['a', { href: src && SAFE_HREF.test(src) ? src : null, target: '_blank', rel: 'noopener noreferrer' }, caption || src || 'Embedded media']);
@@ -175,7 +184,7 @@ const Embed = Node.create({
         const src = n.attrs.src || '';
         if (src !== shown) {
           shown = src; frame.innerHTML = '';
-          if (src && EMBED_OK.test(src)) {
+          if (!PRINT && src && EMBED_OK.test(src)) {                        // a player can't print: it becomes a link card
             const f = document.createElement('iframe');
             Object.entries({ src, title: n.attrs.caption || 'Embedded media', loading: 'lazy', allowfullscreen: 'true',
               referrerpolicy: 'strict-origin-when-cross-origin', sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups' })
@@ -187,7 +196,7 @@ const Embed = Node.create({
             a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'nb-embed-card';
             a.innerHTML = svg(I.link) + '<span><b></b><small></small></span>';
             a.querySelector('b').textContent = n.attrs.caption || hostOf(src) || 'Link';
-            a.querySelector('small').textContent = src + ' · Ctrl+click to open';
+            a.querySelector('small').textContent = PRINT ? src : src + ' · Ctrl+click to open';
             frame.appendChild(a);
           }
         }
@@ -939,6 +948,7 @@ function pageMenuHTML() {
     '<span class="sw" aria-checked="' + !!n[flag] + '"></span></button>';
   return '<h6>Style</h6><div class="nb-fonts" role="group" aria-label="Font">' + fonts + '</div>' + tg('small_text', 'Small text') + tg('full_width', 'Full width') +
     '<hr><button class="nb-opt" role="menuitem" data-act="copy-md">' + use('copy') + 'Copy as Markdown</button>' +
+    '<button class="nb-opt" role="menuitem" data-act="export-pdf">' + svg('M12 4v11M7 11l5 5 5-5M5 20h14') + 'Export as PDF</button>' +
     '<button class="nb-opt" role="menuitem" data-act="duplicate">' + svg(I.page) + 'Duplicate</button>' +
     '<button class="nb-opt" role="menuitem" data-act="move">' + svg('M5 12h14M13 6l6 6-6 6') + 'Move to…</button>' +
     '<button class="nb-opt" role="menuitem" data-act="attach">' + svg(I.clip) + 'Attach to a task…</button>' +
@@ -970,6 +980,32 @@ function setFlag(k, v) {
   if (k === 'favorite') drawSide();
 }
 
+/* Export as PDF: saved first so the file has your latest edits; the server prints it with Edge, and if it can't the
+   browser's print dialog opens on the same page */
+let exporting = false;
+async function exportPdf(n) {
+  if (exporting) return;
+  exporting = true;
+  try {
+    if (!(await flush())) return;                                        // unsaved edits that can't reach the server: don't print stale text
+    say('Making the PDF…');
+    const r = await fetch('/api/notes/' + n.id + '/pdf', { cache: 'no-store' });
+    if (r.status === 503) {
+      const w = window.open('print-note.html?note=' + n.id + '&dialog=1', '_blank');
+      say(w ? 'Couldn’t make the PDF here, so the print dialog opens instead.' : 'Couldn’t make the PDF. Allow pop-ups for this page and try again.');
+      return;
+    }
+    if (!r.ok) { const j = await r.json().catch(() => null); throw new Error((j && j.error) || 'Request failed (' + r.status + ')'); }
+    const cd = r.headers.get('Content-Disposition') || '', m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    const b = await r.blob(), a = document.createElement('a'), url = URL.createObjectURL(b);
+    a.href = url; a.download = m ? decodeURIComponent(m[1]) : titleOf(n) + '.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    say('PDF saved to your Downloads.');
+  } catch (e) { say(e.network || e instanceof TypeError ? 'Can’t reach the server.' : 'Couldn’t make the PDF: ' + e.message); }
+  finally { exporting = false; }
+}
+
 async function pageAction(a) {
   const n = NB.cur; if (!n) return;
   if (a === 'copy-md') {
@@ -980,6 +1016,7 @@ async function pageAction(a) {
       say('Copied as Markdown');
     } catch (e) { say(e.network ? 'Can’t reach the server.' : 'Couldn’t copy: ' + e.message); }
   }
+  if (a === 'export-pdf') exportPdf(n);
   if (a === 'duplicate') {
     if (!(await flush())) return;
     try { const d = await call('POST', '/notes/' + n.id + '/duplicate'); syncMeta(d); location.hash = '#notebook/' + d.id; }
@@ -2421,10 +2458,49 @@ const lightbox = (() => {
   };
 })();
 
+/* ================================================================ print mode (the PDF's page) */
+/* one note, read-only, laid out as on screen; then the page's size is set to exactly its height so the PDF is one
+   page. Past Chromium's page-height limit it falls back to ordinary pages of the same width. */
+const PRINT_MAX_H = 18000;                                                   // px; Chromium stops at 200 in (19200 px)
+async function printNote() {
+  const root = document.getElementById('nb-print'), id = +new URLSearchParams(location.search).get('note');
+  let n = null;
+  try { [, n] = await Promise.all([loadTree(), call('GET', '/notes/' + id)]); } catch (e) { n = null; }
+  if (!n || n.kind === 'board' || n.trashed_at) {
+    root.innerHTML = '<p class="nb-print-err">' + (n && n.kind === 'board' ? 'Boards can’t be exported yet.' : 'That page isn’t available.') + '</p>';
+    document.documentElement.dataset.ready = 'err';
+    return;
+  }
+  document.title = titleOf(n);
+  document.body.classList.toggle('nb-print-wide', !!n.full_width);
+  root.innerHTML = '<article class="' + pageClasses(n) + '">' + (n.icon ? '<div class="nb-icon">' + esc(n.icon) + '</div>' : '') +
+    '<h1 class="nb-title">' + esc(titleOf(n)) + '</h1><div class="nb-editor"></div></article>';
+  new Editor({
+    element: $('.nb-editor', root), extensions: extensions(), content: n.doc, editable: false,
+    editorProps: { attributes: { class: 'nb-prose' } }
+  });
+  root.querySelectorAll('a.nb-nlink').forEach(a => a.removeAttribute('href'));   // a link to another page goes nowhere on paper
+  const imgs = [...root.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 2000); }));
+  const fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  await Promise.all([fonts, ...imgs]);
+  setTimeout(() => {                                                         // not requestAnimationFrame: headless Edge stops drawing frames once a picture is on the page
+    const w = Math.ceil(document.body.getBoundingClientRect().width), h = Math.ceil(document.body.getBoundingClientRect().height) + 2;
+    const st = document.createElement('style');
+    st.textContent = h <= PRINT_MAX_H ? '@page{size:' + w + 'px ' + h + 'px;margin:0}'
+      : '@page{size:' + w + 'px ' + Math.round(w * 1.4142) + 'px;margin:0}';
+    document.head.appendChild(st);
+    document.documentElement.dataset.ready = '1';
+    if (/[?&]dialog=1/.test(location.search)) window.print();
+  }, 150);
+}
+
 /* ================================================================ start */
-mount();
-window.addEventListener('hashchange', onRoute);
-document.addEventListener('click', e => { if (NB.main && e.target.isConnected && !NB.main.contains(e.target)) closeMenus(); });   // a redrawn menu's old button is detached: not an outside click
-if (hashId() !== null) onRoute();
-else loadTree();                                                             // so Ctrl K can find notes from any page
+if (PRINT) printNote();
+else {
+  mount();
+  window.addEventListener('hashchange', onRoute);
+  document.addEventListener('click', e => { if (NB.main && e.target.isConnected && !NB.main.contains(e.target)) closeMenus(); });   // a redrawn menu's old button is detached: not an outside click
+  if (hashId() !== null) onRoute();
+  else loadTree();                                                           // so Ctrl K can find notes from any page
+}
 window.__notebook = { state: NB, tree: T, save: SV, flush };                 // handy in the console and for tests

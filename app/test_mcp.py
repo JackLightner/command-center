@@ -37,7 +37,7 @@ async def main():
                     "get_kpi_trend", "close_test", "replace_breakdown", "get_calendar",
                     "add_calendar_item", "set_setting", "get_loop", "get_ai_predictiveness", "get_ai_revenue_link",
                     "ingest_feed", "record_feed_error", "get_feed_status", "get_weekly_status", "get_weekly_schedule",
-                    "set_weekly_schedule", "get_growth_update", "save_growth_update", "export_growth_pdf"}
+                    "set_weekly_schedule", "get_growth_update", "save_growth_update", "export_growth_pdf", "export_note_pdf"}
             assert need <= tools, need - tools
             assert not {"generate_weekly", "get_weekly_update", "save_weekly_draft"} & tools, "the email tools are gone"
 

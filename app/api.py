@@ -511,6 +511,22 @@ def notes_get(nid):
     return (jsonify(n), 200) if n else (jsonify(error="not found"), 404)
 
 
+@app.get("/api/notes/<int:nid>/pdf")
+def notes_pdf(nid):
+    """A Notebook page as a PDF: Edge prints this server's own print page (web/print-note.html) for the note."""
+    n = db.get_note(nid, include_doc=False)
+    if not n or n.get("trashed_at"):
+        return jsonify(error="not found"), 404
+    if n.get("kind") == "board":
+        return jsonify(error="boards can't be exported as a PDF yet"), 400
+    try:
+        data = pdfexport.render(request.host_url + "print-note.html?note=%d" % nid)
+    except pdfexport.PdfError as e:
+        return jsonify(error=str(e), fallback="print"), 503
+    return send_file(io.BytesIO(data), mimetype="application/pdf", as_attachment=True,
+                     download_name=pdfexport.note_filename(n.get("title")))
+
+
 @app.patch("/api/notes/<int:nid>")
 def notes_update(nid):
     return jsonify(db.update_note(nid, **body()))

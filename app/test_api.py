@@ -230,6 +230,28 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import build_web  # noqa: E402  (writes web/print.html, which is generated, so a fresh checkout has none yet)
 build_web.main()
 assert call("get", "/print.html").status_code == 200 and b"gu-print" in call("get", "/print.html").data
+# a Notebook page as a PDF (Edge prints web/print-note.html; stood in for here): pages only, not boards or the Trash
+assert call("get", "/print-note.html").status_code == 200 and b"nb-print" in call("get", "/print-note.html").data
+pn = call("post", "/api/notes", json={"title": 'Q4: plan/notes?', "markdown": "Hello"}).json
+seen = []
+api.pdfexport.render = lambda url, timeout=None: seen.append(url) or b"%PDF-1.7 " + b"x" * 2000
+r = call("get", f"/api/notes/{pn['id']}/pdf")
+assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data.startswith(b"%PDF")
+assert seen == [f"http://127.0.0.1:5000/print-note.html?note={pn['id']}"], seen
+assert 'filename="Q4 plannotes.pdf"' in r.headers["Content-Disposition"], r.headers["Content-Disposition"]
+assert call("get", "/api/notes/99999/pdf").status_code == 404
+bd = call("post", "/api/notes", json={"title": "A board", "kind": "board"}).json
+assert call("get", f"/api/notes/{bd['id']}/pdf").status_code == 400, "boards aren't exported yet"
+call("post", f"/api/notes/{pn['id']}/trash")
+assert call("get", f"/api/notes/{pn['id']}/pdf").status_code == 404, "a page in the Trash isn't exported"
+call("post", f"/api/notes/{pn['id']}/restore")
+api.pdfexport.render = no_browser
+r = call("get", f"/api/notes/{pn['id']}/pdf")
+assert r.status_code == 503 and r.json["fallback"] == "print", "the page falls back to the print dialog"
+assert api.pdfexport.note_filename("") == "Untitled.pdf" and api.pdfexport.note_filename(' a<b>:"c" ') == "abc.pdf"
+for nid in (pn["id"], bd["id"]):            # leave the notebook as later checks expect it
+    call("post", f"/api/notes/{nid}/trash")
+    assert call("delete", f"/api/notes/{nid}").status_code == 200
 assert call("get", "/api/feeds").json[0]["feed"] == "trials"
 assert call("post", "/api/feeds/trials/ingest", json={"rows": [], "data_through": "2026-10-07"}).status_code == 400
 assert call("post", "/api/feeds/nope/error", json={"message": "x"}).status_code == 400

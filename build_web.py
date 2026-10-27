@@ -8,6 +8,7 @@ change you make carries over when you re-run it. The server runs this each time 
 
 It also writes web/print.html: the Growth Update alone, for its PDF (Edge prints it, app/pdfexport.py). It carries
 the mockup's own styles and icons, so the PDF looks like the page, but none of the app's scripts.
+web/print-note.html does the same for one Notebook page (notebook.js in print mode).
 """
 import os
 import re
@@ -17,6 +18,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "mockups", "board.html")
 OUT = os.path.join(ROOT, "web", "index.html")
 PRINT_OUT = os.path.join(ROOT, "web", "print.html")
+PRINT_NOTE_OUT = os.path.join(ROOT, "web", "print-note.html")
 
 HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#1f1e1c">\n'   # installable app
@@ -57,6 +59,23 @@ def main():
         f.write(html)
     print(f"web/index.html built from the mockup ({len(html) // 1024} KB).")
     build_print(src)
+    build_print_note(src)
+
+
+def build_print_note(src):
+    """web/print-note.html: one Notebook page for its PDF. The mockup's styles and icon sprite, notebook.css and
+    notebook.js in print mode (body.nb-print), none of the app's other scripts."""
+    style = re.search(r"<style>.*?</style>", src, re.S)
+    sprite = re.search(r'<svg width="0" height="0"[^>]*>.*?</svg>', src, re.S)
+    if not style or not sprite:
+        sys.exit("mockups/board.html lost its <style> block or icon sprite; web/print-note.html not written.")
+    page = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Page</title>\n'
+            + style.group(0) + '\n<link rel="stylesheet" href="notebook.css">\n'
+            '<style>@page{size:880px 4000px;margin:0}</style>\n'      # a starting size; notebook.js sets the real one
+            '</head>\n<body class="nb-print">\n' + sprite.group(0) + '\n<main id="nb-print"></main>\n'
+            '<script type="module" src="notebook.js"></script>\n</body>\n</html>\n')
+    with open(PRINT_NOTE_OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write(page)
 
 
 def build_print(src):

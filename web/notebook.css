@@ -356,3 +356,23 @@ body.nb-lb-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .nb-tw .ic, .nb-headtools { transition: none; }
 }
+
+/* ---- the PDF (web/print-note.html, body.nb-print): one page as it looks on screen, dark, without the app around it ---- */
+body.nb-print { width: 880px; margin: 0; min-height: 0; background: var(--bg); }
+body.nb-print.nb-print-wide { width: 1280px; }
+.nb-print, .nb-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.nb-print .nb-page { padding-bottom: 56px; }
+.nb-print .nb-icon { display: block; }
+.nb-print .nb-prose { min-height: 0; }
+.nb-print .nb-cap-in { margin-top: 6px; font-size: 14px; color: var(--text-3); opacity: 1; }
+.nb-print .nb-cap-in:empty { display: none; }
+.nb-print .nb-embed .nb-cap-in { display: none; }                       /* the link card already carries the caption */
+.nb-print .nb-prose a { text-decoration-color: rgba(250, 246, 236, .35); }
+.nb-print-err { padding: 48px 56px; color: var(--text-2); }
+@media print {
+  .nb-print .nb-prose figure.nb-fig, .nb-print .nb-prose .nb-embed, .nb-print .nb-prose .nb-callout, .nb-print .nb-prose pre,
+  .nb-print .nb-prose tr, .nb-print .nb-prose li > p, .nb-print .nb-prose h1, .nb-print .nb-prose h2, .nb-print .nb-prose h3 { break-inside: avoid; }
+  .nb-print .nb-prose h1, .nb-print .nb-prose h2, .nb-print .nb-prose h3, .nb-print .nb-prose h4 { break-after: avoid; }
+}
+/* paper: the dark fills every page edge to edge, even where the content ends short of it */
+body.nb-print::before { content: ""; position: fixed; inset: 0; background: var(--bg); z-index: -1; }

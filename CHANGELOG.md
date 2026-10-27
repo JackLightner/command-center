@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.46.0 — 2026-10-27 — Save a notebook page as a PDF
+Share a page in Teams exactly as it looks in the app.
+### Added
+- Page menu (…) on a notebook page now has Export as PDF. It saves the page to your Downloads in the same dark theme,
+  as one tall page, with its font, text size, width, tables, callouts and images as you see them.
+- Embedded videos and other players show as a link card in the PDF, and links to other pages show as plain text.
+- Claude can make the same PDF with export_note_pdf. Boards can't be exported yet.
+
 ## 0.45.0 — 2026-10-27 — Choose your next action, or be surprised
 Next action now asks how you want to start.
 ### Added

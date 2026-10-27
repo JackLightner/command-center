@@ -79,3 +79,9 @@ def filename(person, label):
     parts = ["Growth Update"] + [p for p in (person, (label or "").replace(" – ", "–")) if p]
     name = " – ".join(parts) + ".pdf"
     return "".join(ch for ch in name if ch not in '<>:"/\\|?*')
+
+
+def note_filename(title):
+    """'Weekly notes.pdf' for a Notebook page (characters Windows refuses are dropped; untitled pages say so)."""
+    name = "".join(ch for ch in (title or "").strip() if ch not in '<>:"/\\|?*' and ch >= " ").strip(" .")
+    return (name[:120].strip(" .") or "Untitled") + ".pdf"
