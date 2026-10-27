@@ -42,6 +42,17 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   (task/subtask/test created, completed, reopened, deleted; comments; Top 3 changes; syncs; wrap-ups;
   rollovers) with the actor (`ui` = the page, `claude` = the MCP server, `system`). Every `_log(...)`
   call sits inside the same transaction as the change it records. `sessions` holds when the app was
+  Edits (0.49): field changes go through `_log_changes(c, kind, entity_type, entity_id, title, {field: [before, after]})`,
+  worked out by `_changes(old_row, new_row, fields)` after the UPDATE, so only real changes are logged. Kinds:
+  `task_edited` (`TASK_EDIT`; status, campaign and owners keep their own kinds), `task_rescheduled` (a due date moved
+  from one date to another, `days`; setting or clearing one is an edit), `subtask_edited`, `test_edited`,
+  `campaign_edited`, `calendar_item_edited`, `subtasks_reordered`, `items_reordered` / `groups_reordered` (group rows
+  have entity_type `group`, no id, title = the project, or task|test for the group order; detail `of`). Rows merge:
+  the same kind on the same thing by the same actor within `EDIT_BURST` (2 min of its `until`) updates that row,
+  keeping each field's first value; a field back where it began drops out and an emptied row is deleted. Long text
+  (`LOG_LENGTH_ONLY`) is logged as its length, other text cut to 120 chars. Single events: `group_created` (in
+  `_ensure_group`), `group_renamed`, `group_deleted`, `workstream_renamed`, `comment_deleted`, `calendar_item_added` /
+  `_deleted` (detail `type`). A task dragged into another group logs `task_edited` project.
   open and active (page pings once a minute while you are using it; a reload within 30 minutes
   continues the session). `wrapups` has the note and `finished_at` (set the first time only).
   `daily_plans` has kind `plan` (tomorrow's Top 3 chosen at wrap-up) and kind `snapshot` (who was in a

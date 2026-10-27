@@ -515,6 +515,79 @@ def _log(c, kind, entity_type=None, entity_id=None, title=None, **detail):
                json.dumps(detail) if detail else None))
 
 
+EDIT_BURST = timedelta(minutes=2)     # edits to one thing by one actor this close together share one log row
+LOG_TEXT_MAX = 120                    # longer short-text values are cut in the log
+# Long text is logged as its length only ("notes": [120, 245]); a test's writeup as its length in characters of JSON.
+LOG_LENGTH_ONLY = ("notes", "hypothesis", "informing_data", "design", "result_note", "next_step", "writeup",
+                   "objective", "why", "close_note")
+TASK_EDIT = ("title", "loop", "channels", "project", "workstream", "priority", "start_date", "end_date", "due_date",
+             "est", "top3_rank", "revenue_linked", "revenue_note", "comment", "notes")
+SUB_EDIT = ("title", "priority", "due_date")
+TEST_EDIT = tuple(f for f in TEST_FIELDS if f != "status")
+CAMPAIGN_EDIT = tuple(f for f in CAMPAIGN_FIELDS if f != "project")      # a new project is logged as campaign_project
+CAL_EDIT = ("title", "kind", "start_date", "end_date", "loop", "notes", "campaign_id")
+
+
+def _logval(field, v):
+    if field in LOG_LENGTH_ONLY:
+        return len(v or "")
+    if field in ("channels", "workstreams") and isinstance(v, str):
+        return json.loads(v or "[]")
+    if field == "revenue_linked":
+        return bool(v)
+    if isinstance(v, str) and len(v) > LOG_TEXT_MAX:
+        return v[:LOG_TEXT_MAX - 1] + "…"
+    return v
+
+
+def _changes(old, new, fields):
+    """{field: [before, after]} for each of `fields` that differs between two rows, as the log keeps values."""
+    out = {}
+    for f in fields:
+        if f in old and f in new and _logval(f, old[f]) != _logval(f, new[f]):
+            out[f] = [_logval(f, old[f]), _logval(f, new[f])]
+    return out
+
+
+def _log_changes(c, kind, entity_type, entity_id, title, changes, extra=None, **detail):
+    """Log field changes ({field: [before, after]}) as one activity row, detail {changes, until, ...}. A row of the
+    same kind for the same thing by the same actor whose last edit (`until`) is within EDIT_BURST takes these in
+    instead: it keeps each field's first value, and a field that ends where it began drops out (a row left with no
+    changes is removed, since nothing changed). Things without an id (groups) are matched by title.
+    extra(changes) -> more detail worked out from the merged changes."""
+    if not changes:
+        return
+    now, actor = _now(), _ACTOR.get() or DEFAULT_ACTOR
+    q = ("SELECT id, detail FROM activity_log WHERE kind=? AND actor=? AND entity_type IS ? AND entity_id IS ? "
+         "AND day=?")
+    args = [kind, actor, entity_type, entity_id, now[:10]]
+    if entity_id is None:
+        q += " AND title IS ?"
+        args.append(title)
+    last = _one(c.execute(q + " ORDER BY id DESC LIMIT 1", args))
+    cut = (_nowdt() - EDIT_BURST).strftime("%Y-%m-%d %H:%M:%S")
+    if last:
+        d = json.loads(last["detail"] or "{}")
+        if d.get("until", "") >= cut:
+            merged = d.get("changes") or {}
+            for f, (a, b) in changes.items():
+                merged[f] = [merged[f][0], b] if f in merged else [a, b]
+            merged = {f: v for f, v in merged.items() if v[0] != v[1]}
+            if not merged:
+                c.execute("DELETE FROM activity_log WHERE id=?", (last["id"],))
+                return
+            d.update(detail, changes=merged, until=now, **(extra(merged) if extra else {}))
+            c.execute("UPDATE activity_log SET detail=?, title=? WHERE id=?", (json.dumps(d), title, last["id"]))
+            return
+    _log(c, kind, entity_type, entity_id, title, **detail, changes=changes, until=now,
+         **(extra(changes) if extra else {}))
+
+
+def _days_moved(changes):
+    a, b = changes["due_date"]
+    return {"days": (_d(b) - _d(a)).days}
+
+
 def _d(s):
     return datetime.strptime(s, "%Y-%m-%d").date()
 
@@ -992,6 +1065,14 @@ def update_task(task_id, **fields):
         if "campaign_id" in f and f["campaign_id"] != cur_row["campaign_id"]:
             _log(c, "task_campaign", "task", task_id, cur_row["title"],
                  frm=cur_row["campaign_id"], to=f["campaign_id"])
+        new_row = _one(c.execute("SELECT * FROM tasks WHERE id=?", (task_id,)))
+        ch = _changes(cur_row, new_row, [k for k in TASK_EDIT if k in sets and not (k == "top3_rank" and "status" in f)])
+        due = ch.get("due_date")
+        if due and due[0] and due[1]:                     # a due date moved (not set or cleared): its own record
+            del ch["due_date"]
+            _log_changes(c, "task_rescheduled", "task", task_id, new_row["title"], {"due_date": due},
+                         extra=_days_moved, loop=new_row["loop"])
+        _log_changes(c, "task_edited", "task", task_id, new_row["title"], ch, loop=new_row["loop"])
         return _one(c.execute(TASK_SELECT + " WHERE tasks.id=?", (task_id,)), _task_out)
 
 
@@ -1102,6 +1183,9 @@ def update_subtask(subtask_id, **fields):
                    "subtask_reopened" if row["status"] == "Completed" else "subtask_status"
             _log(c, kind, "subtask", subtask_id, row["title"], task_id=row["task_id"],
                  parent=parent[0] if parent else None, frm=row["status"], to=f["status"])
+        new_row = _one(c.execute("SELECT * FROM subtasks WHERE id=?", (subtask_id,)))
+        _log_changes(c, "subtask_edited", "subtask", subtask_id, new_row["title"],
+                     _changes(row, new_row, [k for k in SUB_EDIT if k in f]), task_id=row["task_id"])
         return _one(c.execute(SUBTASK_SELECT + " WHERE subtasks.id=?", (subtask_id,)), _sub_out)
 
 
@@ -1142,8 +1226,12 @@ def reorder_subtasks(task_id, ids):
         for i in ids:
             if i not in have:
                 raise DashboardError(f"subtask {i} does not belong to task {task_id}")
-        for pos, i in enumerate(ids + [h for h in have if h not in ids]):
+        final = ids + [h for h in have if h not in ids]
+        for pos, i in enumerate(final):
             c.execute("UPDATE subtasks SET position=? WHERE id=?", (pos, i))
+        if final != have:
+            t = c.execute("SELECT title FROM tasks WHERE id=?", (task_id,)).fetchone()
+            _log_changes(c, "subtasks_reordered", "task", task_id, t[0] if t else None, {"order": [have, final]})
     return [s["id"] for s in list_subtasks(task_id)]
 
 
@@ -1335,6 +1423,9 @@ def update_test(test_id, **fields):
                      frm=row["status"])
             elif row["status"] in TEST_CLOSED:
                 _log(c, "test_reopened", "test", test_id, row["title"], frm=row["status"], to=new)
+        new_row = _one(c.execute("SELECT * FROM tests WHERE id=?", (test_id,)))
+        _log_changes(c, "test_edited", "test", test_id, new_row["title"],
+                     _changes(row, new_row, [k for k in TEST_EDIT if k in f]), loop=new_row["loop"])
         return _one(c.execute(TEST_SELECT + " WHERE tests.id=?", (test_id,)), _test_out)
 
 
@@ -1375,6 +1466,7 @@ def _ensure_group(c, kind, name):
         pos = c.execute("SELECT COALESCE(MAX(position)+1, 0) FROM project_groups WHERE kind=?",
                         (kind,)).fetchone()[0]
         c.execute("INSERT INTO project_groups (kind,name,position) VALUES (?,?,?)", (kind, name, pos))
+        _log(c, "group_created", "group", None, name, of=kind)
 
 
 def list_groups(kind):
@@ -1396,12 +1488,17 @@ def set_groups(kind, names):
     if len(set(names)) != len(names):
         raise DashboardError("duplicate group names")
     with tx() as c:
+        before = [r[0] for r in c.execute("SELECT name FROM project_groups WHERE kind=? ORDER BY position, name", (kind,))]
         for n in names:
             _ensure_group(c, kind, n)
         rest = [r[0] for r in c.execute("SELECT name FROM project_groups WHERE kind=? ORDER BY position, name",
                                         (kind,)) if r[0] not in names]
         for pos, n in enumerate(names + rest):
             c.execute("UPDATE project_groups SET position=? WHERE kind=? AND name=?", (pos, kind, n))
+        old = [n for n in before if n in names + rest]                  # new groups are logged as created, not moved
+        new = [n for n in names + rest if n in before]
+        if old != new:
+            _log_changes(c, "groups_reordered", "group", None, kind, {"order": [old, new]}, of=kind)
     return list_groups(kind)
 
 
@@ -1414,9 +1511,12 @@ def reorder_items(kind, project, ids):
     project = _text(project)
     ids = list(dict.fromkeys(int(i) for i in ids))
     with tx() as c:
+        was = {}
         for i in ids:
-            if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (i,)).fetchone():
+            r = c.execute(f"SELECT project, title FROM {table} WHERE id=?", (i,)).fetchone()
+            if not r:
                 raise DashboardError(f"{kind} {i} not found")
+            was[i] = r
         _ensure_group(c, kind, project)
         members = [r[0] for r in c.execute(f"SELECT id FROM {table} WHERE project IS ? ORDER BY position, id",
                                            (project,))]
@@ -1425,6 +1525,11 @@ def reorder_items(kind, project, ids):
                          final).fetchone()[0] if final else 0
         for n, i in enumerate(final):
             c.execute(f"UPDATE {table} SET project=?, position=? WHERE id=?", (project, base + n, i))
+        for i, (old, title) in was.items():                            # dragged in from another group
+            if old != project:
+                _log_changes(c, f"{kind}_edited", kind, i, title, {"project": [old, project]})
+        if final != members:
+            _log_changes(c, "items_reordered", "group", None, project, {"order": [members, final]}, of=kind)
     return final
 
 
@@ -1443,6 +1548,8 @@ def rename_group(kind, old, new):
         c.execute(f"UPDATE {table} SET project=? WHERE project=?", (new, old))
         if kind == "task":                                # campaigns linked to it follow
             c.execute("UPDATE campaigns SET project=? WHERE project=?", (new, old))
+        if new != old:
+            _log(c, "group_renamed", "group", None, new, of=kind, frm=old, to=new)
     return list_groups(kind)
 
 
@@ -1460,6 +1567,7 @@ def delete_group(kind, name, move_to=None):
                 raise DashboardError(f"group '{move_to}' not found")
             c.execute(f"UPDATE {table} SET project=? WHERE project=?", (move_to, name))
         c.execute("DELETE FROM project_groups WHERE kind=? AND name=?", (kind, name))
+        _log(c, "group_deleted", "group", None, name, of=kind, items=n, moved_to=move_to if n else None)
         if kind == "task":                                # a linked campaign follows its tasks (or links anew later)
             for (cid,) in c.execute("SELECT id FROM campaigns WHERE project=?", (name,)).fetchall():
                 if move_to and n:
@@ -1685,6 +1793,9 @@ def update_campaign(campaign_id, **fields):
         if project and project != row["project"]:
             _link_project(c, campaign_id, project, row["project"], row["project_own"])
             _log(c, "campaign_project", "campaign", campaign_id, row["name"], frm=row["project"], to=project)
+        new_row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
+        _log_changes(c, "campaign_edited", "campaign", campaign_id, new_row["name"],
+                     _changes(row, new_row, [k for k in CAMPAIGN_EDIT if k in f]))
         return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
 
 
@@ -1707,6 +1818,8 @@ def rename_workstream(campaign_id, old, new):
                   (json.dumps(names), _now(), campaign_id))
         c.execute("UPDATE tasks SET workstream=?, updated_at=? WHERE campaign_id=? AND workstream=?",
                   (new, _now(), campaign_id, old))
+        if new != old:
+            _log(c, "workstream_renamed", "campaign", campaign_id, row["name"], frm=old, to=new)
         return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
 
 
@@ -1819,8 +1932,12 @@ def list_all_comments(entity_type):
 
 def delete_comment(comment_id):
     with tx() as c:
-        if not c.execute("DELETE FROM comments WHERE id=?", (comment_id,)).rowcount:
+        row = _one(c.execute("SELECT * FROM comments WHERE id=?", (comment_id,)))
+        if not row:
             raise DashboardError(f"comment {comment_id} not found")
+        c.execute("DELETE FROM comments WHERE id=?", (comment_id,))
+        _log(c, "comment_deleted", row["entity_type"], row["entity_id"], None, author=row["author"],
+             comment_id=comment_id, posted_at=row["created_at"])
     return {"deleted": comment_id}
 
 
@@ -2989,6 +3106,8 @@ def add_calendar_item(title, start_date, end_date=None, kind="event", loop=None,
             "INSERT INTO calendar_items (kind,title,start_date,end_date,loop,notes,campaign_id) "
             "VALUES (?,?,?,?,?,?,?)",
             (kind, str(title).strip(), start, end, loop, _text(notes), cid))
+        _log(c, "calendar_item_added", "calendar_item", cur.lastrowid, str(title).strip(), type=kind,
+             start_date=start, campaign_id=cid)
         return _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (cur.lastrowid,)))
 
 
@@ -3008,13 +3127,20 @@ def update_calendar_item(item_id, **fields):
         c.execute("""UPDATE calendar_items SET kind=?,title=?,start_date=?,end_date=?,loop=?,notes=?,campaign_id=?
                      WHERE id=?""", (merged["kind"], str(merged["title"]).strip(), start, end,
                                      merged["loop"], _text(merged["notes"]), cid, item_id))
-        return _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (item_id,)))
+        new_row = _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (item_id,)))
+        _log_changes(c, "calendar_item_edited", "calendar_item", item_id, new_row["title"],
+                     _changes(row, new_row, [k for k in CAL_EDIT if k in fields]), campaign_id=new_row["campaign_id"])
+        return new_row
 
 
 def delete_calendar_item(item_id):
     with tx() as c:
-        if not c.execute("DELETE FROM calendar_items WHERE id=?", (item_id,)).rowcount:
+        row = _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (item_id,)))
+        if not row:
             raise DashboardError(f"calendar item {item_id} not found")
+        c.execute("DELETE FROM calendar_items WHERE id=?", (item_id,))
+        _log(c, "calendar_item_deleted", "calendar_item", item_id, row["title"], type=row["kind"],
+             start_date=row["start_date"], campaign_id=row["campaign_id"])
     return {"deleted": item_id}
 
 

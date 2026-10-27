@@ -13,6 +13,17 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.49.0 — 2026-10-27 — A fuller record of what you do
+The app now keeps a record of nearly everything you change, ready for the Usage page.
+### Added
+- Edits to tasks, subtasks, tests, campaigns and calendar items are recorded with what changed, from what to what.
+  A quick run of edits to the same thing counts as one, and a change you undo straight away isn't kept.
+- Moving a task's due date is recorded on its own, with how many days it moved, so tasks that keep slipping show up.
+- New, renamed and deleted projects are recorded, and so is reordering projects, tasks and subtasks or dragging a
+  task into another project.
+- Deleted comments, workstream renames and calendar items added, changed or removed are recorded too.
+- Long text such as notes and test write-ups is recorded only as its length, never the words.
+
 ## 0.48.0 — 2026-10-27 — Focus on any task
 Start the focus timer from any task, and every session is now kept as it happens.
 ### Added

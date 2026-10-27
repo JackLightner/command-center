@@ -275,4 +275,108 @@ assert gone["outcome"] == "abandoned" and gone["ended_at"] == "2026-10-20 10:05:
 assert raises(db.focus_event, a3["id"], "resume")
 assert raises(db.list_focus_sessions, "2026-10-21", "2026-10-20")
 assert db.export_all()["focus_sessions"] and db.export_all()["focus_events"]
+
+# ------------------------------------------------ the rest of the record: edits, moves, projects, comments, calendar
+def last(kind, **match):
+    rows = [a for a in db.get_activity("2026-10-21", "2026-10-21", kind=kind, limit=500)
+            if all(a.get(k) == v for k, v in match.items())]
+    return rows[0] if rows else None
+
+
+def count(kind):
+    return len(db.get_activity("2026-10-21", "2026-10-21", kind=kind, limit=500))
+
+
+clock.at(2026, 10, 21, 9, 0)
+et = db.add_task(title="Edit me", priority="Low", project="Edits")
+assert last("group_created", title="Edits")["detail"] == {"of": "task"}, "a new project is recorded"
+db.update_task(et["id"], title="Edited", priority="High")
+e1 = last("task_edited", entity_id=et["id"])
+assert e1["title"] == "Edited" and e1["detail"]["changes"] == {"title": ["Edit me", "Edited"], "priority": ["Low", "High"]}
+clock.at(2026, 10, 21, 9, 1)
+db.update_task(et["id"], priority="Low", est="2h", channels=["SEO"])          # within the burst: one row
+e2 = last("task_edited", entity_id=et["id"])
+assert e2["id"] == e1["id"] and e2["detail"]["until"] == "2026-10-21 09:01:00" and e2["at"] == "2026-10-21 09:00:00"
+assert e2["detail"]["changes"] == {"title": ["Edit me", "Edited"], "est": [None, "2h"], "channels": [[], ["SEO"]]}, \
+    "priority went back where it began, so it drops out"
+db.update_task(et["id"], status="In progress")                                 # status has its own record
+assert count("task_edited") == 1 and last("task_status", entity_id=et["id"])
+db.update_task(et["id"], notes="x" * 300, revenue_linked=True)
+assert last("task_edited")["detail"]["changes"]["notes"] == [0, 300], "long text is logged as its length"
+clock.at(2026, 10, 21, 9, 10)                                                  # a new burst
+db.update_task(et["id"], due_date="2026-10-24")
+assert last("task_edited")["detail"]["changes"] == {"due_date": [None, "2026-10-24"]}, "setting a date is an edit"
+assert count("task_edited") == 2 and count("task_rescheduled") == 0
+clock.at(2026, 10, 21, 9, 20)
+db.update_task(et["id"], due_date="2026-10-28")
+r1 = last("task_rescheduled", entity_id=et["id"])
+assert r1["detail"]["changes"] == {"due_date": ["2026-10-24", "2026-10-28"]} and r1["detail"]["days"] == 4
+db.update_task(et["id"], due_date="2026-10-31")
+assert last("task_rescheduled")["id"] == r1["id"] and last("task_rescheduled")["detail"]["days"] == 7
+assert count("task_edited") == 2, "a moved due date is not also an edit"
+db.update_task(et["id"], due_date="2026-10-24")                                # back where it began: nothing moved
+assert count("task_rescheduled") == 0
+clock.at(2026, 10, 21, 9, 30)
+db.update_task(et["id"], title="Edited")                                       # nothing actually changes
+assert count("task_edited") == 2
+db.set_actor("claude")
+db.update_task(et["id"], priority="Medium")
+assert last("task_edited")["actor"] == "claude"
+db.set_actor("ui")
+
+# subtasks, tests, campaigns
+st = db.add_subtask(et["id"], "Sub")
+db.update_subtask(st["id"], title="Sub two", due_date="2026-10-22")
+assert last("subtask_edited")["detail"]["changes"] == {"title": ["Sub", "Sub two"], "due_date": [None, "2026-10-22"]}
+st2 = db.add_subtask(et["id"], "Sub three")
+db.reorder_subtasks(et["id"], [st2["id"], st["id"]])
+assert last("subtasks_reordered", entity_id=et["id"])["detail"]["changes"]["order"] == [[st["id"], st2["id"]], [st2["id"], st["id"]]]
+db.reorder_subtasks(et["id"], [st2["id"], st["id"]])
+assert count("subtasks_reordered") == 1, "the same order again records nothing"
+tt = db.add_test("Edit test", hypothesis="h")
+db.update_test(tt["id"], hypothesis="A longer hypothesis", writeup={"summary": "s"}, loop="GL1")
+assert last("test_edited")["detail"]["changes"] == {"hypothesis": [1, 19], "loop": [None, "GL1"],
+                                                    "writeup": [0, len('{"summary": "s"}')]}
+camp = db.add_campaign("Edit camp", workstreams=["Email"])
+db.update_campaign(camp["id"], objective="Grow", ready_by="2026-11-01", workstreams=["Email", "Site"])
+assert last("campaign_edited")["detail"]["changes"] == {"objective": [0, 4], "ready_by": [None, "2026-11-01"],
+                                                        "workstreams": [["Email"], ["Email", "Site"]]}
+db.rename_workstream(camp["id"], "Site", "Web")
+assert last("workstream_renamed")["detail"] == {"frm": "Site", "to": "Web"}
+
+# projects (groups) and their order
+db.set_groups("task", ["Brand new"] + [g["name"] for g in db.list_groups("task")])
+assert last("group_created", title="Brand new") and count("groups_reordered") == 0, "a new group is created, not moved"
+names = [g["name"] for g in db.list_groups("task")]
+db.set_groups("task", names[1:] + names[:1])
+gr = last("groups_reordered")
+assert gr["title"] == "task" and gr["detail"]["changes"]["order"] == [names, names[1:] + names[:1]]
+db.set_groups("task", names[1:] + names[:1])
+assert count("groups_reordered") == 1
+db.rename_group("task", "Brand new", "Renamed")
+assert last("group_renamed")["detail"] == {"of": "task", "frm": "Brand new", "to": "Renamed"}
+db.delete_group("task", "Renamed")
+assert last("group_deleted")["detail"] == {"of": "task", "items": 0, "moved_to": None}
+mv = db.add_task(title="Mover", project="Elsewhere")
+before_ids = [t["id"] for t in db.list_tasks(project="Edits", include_completed=True)]
+db.reorder_items("task", "Edits", [mv["id"]] + before_ids)
+assert last("task_edited", entity_id=mv["id"])["detail"]["changes"] == {"project": ["Elsewhere", "Edits"]}
+ir = last("items_reordered", title="Edits")
+assert ir["detail"]["of"] == "task" and ir["detail"]["changes"]["order"] == [before_ids, [mv["id"]] + before_ids]
+db.reorder_items("task", "Edits", [mv["id"]] + before_ids)
+assert count("items_reordered") == 1
+
+# comments and calendar items
+cm = db.add_comment("task", et["id"], "Jack", "remove me")
+db.delete_comment(cm["id"])
+cd = last("comment_deleted")
+assert cd["entity_type"] == "task" and cd["entity_id"] == et["id"] and cd["detail"]["author"] == "Jack"
+ci = db.add_calendar_item("Launch", "2026-11-03", campaign_id=camp["id"])
+assert last("calendar_item_added")["detail"] == {"type": "event", "start_date": "2026-11-03", "campaign_id": camp["id"]}
+db.update_calendar_item(ci["id"], start_date="2026-11-05", end_date="2026-11-05")
+assert last("calendar_item_edited")["detail"]["changes"] == {"start_date": ["2026-11-03", "2026-11-05"],
+                                                              "end_date": ["2026-11-03", "2026-11-05"]}
+db.delete_calendar_item(ci["id"])
+assert last("calendar_item_deleted")["title"] == "Launch"
+assert raises(db.delete_comment, cm["id"]) and raises(db.delete_calendar_item, ci["id"])
 print("wrap-up and usage tests passed")
