@@ -33,39 +33,53 @@
      Ids are the server's task ids. It never saves anything itself: it reports changes. */
   function makePicker(root, o) {
     var P = { picks: (o.picks || []).slice(), cands: o.cands || [], q: '', onChange: o.onChange || function () { }, label: o.label || 'Top 3' };
+    root.classList.add('wr-pick');
     root.innerHTML =
-      '<ol class="wr-slots" aria-label="' + esc(P.label) + '"></ol>' +
-      '<p class="wr-full" hidden>Top 3 is full. Remove one to swap it for another.</p>' +
-      '<div class="wr-sugg"><h3 class="wr-sub">Suggested</h3>' +
+      '<div class="wr-desk"><div class="wr-panel"><ol class="wr-slots" aria-label="' + esc(P.label) + '"></ol>' +
+      '<p class="wr-full" hidden>Top 3 is full. Remove one to swap it for another.</p></div>' +
+      '<div class="wr-sugg">' +
       '<label class="wr-find">' + icon('search') + '<input type="search" placeholder="Find another task" autocomplete="off" aria-label="Find another task"></label>' +
-      '<ul class="wr-list wr-suggs" role="list"></ul>' +
-      '<ul class="wr-list wr-results" role="list" hidden></ul></div><div class="sr" aria-live="polite"></div>';
+      '<div class="wr-cols" aria-hidden="true"><span></span><span>Revenue</span><span>Due</span><span>Priority</span><span></span></div>' +
+      '<div class="wr-groups"></div>' +
+      '<ul class="wr-list wr-results" role="list" hidden></ul></div></div><div class="sr" aria-live="polite"></div>';
     var slots = root.querySelector('.wr-slots'), full = root.querySelector('.wr-full'), sugg = root.querySelector('.wr-sugg'),
-      suggList = sugg.querySelector('.wr-suggs'), input = root.querySelector('input'), results = root.querySelector('.wr-results'),
-      subH = sugg.querySelector('.wr-sub');
+      suggList = sugg.querySelector('.wr-groups'), input = root.querySelector('input'), results = root.querySelector('.wr-results'),
+      cols = sugg.querySelector('.wr-cols');
 
     function info(id) {
       var c = P.cands.filter(function (x) { return x.id === id; })[0];
-      var t = taskBySid(id);
-      return { id: id, title: c ? c.title : t ? t.t : 'Task ' + id, cats: c ? c.channels : t ? t.ch : [], reasons: c ? c.reasons : [] };
+      var t = taskBySid(id), due = c ? c.due_date : (t && t.due && t.due !== '—' && window.md2iso ? window.md2iso(t.due) : '');
+      return { id: id, title: c ? c.title : t ? t.t : 'Task ' + id, cats: c ? c.channels : t ? t.ch : [],
+        pr: c ? c.priority : t ? t.pr : '', due: due || '', rev: c ? !!c.revenue_linked : !!(t && t.link) };
     }
-    function meta(i) {
-      var cats = (i.cats || []).filter(Boolean), bits = cats.length ? [cats.join(', ')] : [];   // one quiet line: "SEO · Due today · High priority"
-      bits = bits.concat((i.reasons || []).slice(0, 3));
-      return bits.length ? '<div class="wr-meta">' + esc(bits.join(' · ')) + '</div>' : '';
+    function dueCell(iso) {                                           // "Overdue", "Today", "Tomorrow", "Fri", "Oct 30"
+      if (!iso) return '<span class="wr-due"></span>';
+      var diff = Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5), txt;
+      if (diff < 0) txt = 'Overdue'; else if (diff === 0) txt = 'Today'; else if (diff === 1) txt = 'Tomorrow';
+      else if (diff < 7) txt = new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' });
+      else txt = new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      return '<span class="wr-due' + (diff <= 0 ? ' is-hot' : '') + '">' + esc(txt) + '</span>';
+    }
+    function priCell(pr) {
+      var n = { High: 3, Medium: 2, Low: 1 }[pr] || 0;
+      if (!n) return '<span class="wr-pri"></span>';
+      return '<span class="wr-pri" role="img" aria-label="' + esc(pr) + ' priority"><i class="on"></i><i' + (n > 1 ? ' class="on"' : '') + '></i><i' + (n > 2 ? ' class="on"' : '') + '></i></span>';
     }
     function addRow(i) {
-      return '<li class="wr-row"><div><div class="wr-t">' + esc(i.title) + '</div>' + meta(i) + '</div>' +
+      return '<li class="wr-row"><div class="wr-t">' + esc(i.title) + '</div>' +
+        (i.rev ? '<span class="wr-rev" role="img" aria-label="Tied to revenue"></span>' : '<span class="wr-rev"></span>') +
+        dueCell(i.due) + priCell(i.pr) +
         '<button class="btn sm wr-add" data-act="add" data-id="' + i.id + '" aria-label="Add ' + esc(i.title) + ' to ' + esc(P.label) + '"' +
-        (P.picks.length >= MAX ? ' disabled' : '') + '>' + icon('plus') + 'Add</button></li>';
+        (P.picks.length >= MAX ? ' disabled' : '') + '>' + icon('plus') + '</button></li>';
     }
     function drawSlots() {
-      var out = '';
+      var out = '', next = true;
       for (var n = 0; n < MAX; n++) {
         var id = P.picks[n];
-        if (id == null) { out += '<li class="wr-slot empty"><span class="wr-rank" aria-hidden="true">' + (n + 1) + '</span><span>Pick a task below</span><span></span></li>'; continue; }
+        if (id == null) { out += '<li class="wr-slot empty' + (next ? ' next' : '') + '"><span class="wr-rank" aria-hidden="true">' + (n + 1) + '</span><span></span><span></span></li>'; next = false; continue; }
         var i = info(id), t = esc(i.title);
-        out += '<li class="wr-slot"><span class="wr-rank" aria-hidden="true">' + (n + 1) + '</span><div><div class="wr-t">' + t + '</div>' + meta(i) + '</div>' +
+        out += '<li class="wr-slot"><span class="wr-rank" aria-hidden="true">' + (n + 1) + '</span><div><div class="wr-t">' + t + '</div>' +
+          (i.due || i.pr ? '<div class="wr-sm">' + dueCell(i.due) + priCell(i.pr) + '</div>' : '') + '</div>' +
           '<span class="wr-ctl"><button class="btn ghost up" data-act="up" data-id="' + id + '" aria-label="Move ' + t + ' up"' + (n === 0 ? ' disabled' : '') + '>' + icon('chev') + '</button>' +
           '<button class="btn ghost down" data-act="down" data-id="' + id + '" aria-label="Move ' + t + ' down"' + (n === P.picks.length - 1 ? ' disabled' : '') + '>' + icon('chev') + '</button>' +
           '<button class="btn ghost" data-act="remove" data-id="' + id + '" aria-label="Remove ' + t + '">' + icon('x') + '</button></span></li>';
@@ -74,17 +88,23 @@
       full.hidden = P.picks.length < MAX;
     }
     function drawSugg() {
-      var list = P.cands.filter(function (c) { return P.picks.indexOf(c.id) < 0; }).slice(0, 6);
-      suggList.hidden = !list.length || !!P.q.trim();
-      subH.textContent = P.q.trim() ? 'Matches' : 'Suggested';
-      suggList.innerHTML = list.map(function (c) { return addRow(info(c.id)); }).join('');
+      var list = P.cands.filter(function (c) { return P.picks.indexOf(c.id) < 0; }).slice(0, 8), groups = [], by = {};
+      suggList.hidden = cols.hidden = !list.length || !!P.q.trim();
+      list.forEach(function (c) {                                     // grouped by channel, the best-scored channel first; a picked task leaves the list
+        var i = info(c.id), name = (i.cats || []).filter(Boolean).join(', ') || 'No channel';
+        if (!by[name]) { by[name] = { name: name, rows: [] }; groups.push(by[name]); }
+        by[name].rows.push(addRow(i));
+      });
+      suggList.innerHTML = groups.map(function (g) {
+        return '<section class="wr-group"><h3 class="wr-sub">' + esc(g.name) + '</h3><ul class="wr-list" role="list">' + g.rows.join('') + '</ul></section>';
+      }).join('');
     }
     function drawResults() {
       var q = P.q.trim().toLowerCase();
       results.hidden = !q;
       if (!q) { results.innerHTML = ''; return; }
       var hits = TASKS.filter(function (x) { return x._sid && x.col !== 4 && P.picks.indexOf(x._sid) < 0 && (x.t + ' ' + (x.proj || '')).toLowerCase().indexOf(q) >= 0; }).slice(0, 6);
-      results.innerHTML = hits.length ? hits.map(function (x) { return addRow({ id: x._sid, title: x.t, cats: x.ch, reasons: [] }); }).join('')
+      results.innerHTML = hits.length ? hits.map(function (x) { return addRow(info(x._sid)); }).join('')
         : '<li class="wr-empty">No open task matches that.</li>';
     }
     function drawAll() { drawSlots(); drawSugg(); drawResults(); }

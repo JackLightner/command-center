@@ -34,28 +34,69 @@
 .wr-row .chk[aria-checked="true"] .ic { opacity: 1; transform: none; }
 
 /* ---- the Top 3 picker ---- */
-.wr-slots { list-style: none; padding: 0; margin: 0 0 30px; border-top: 1px solid var(--line-2); }
+/* split desk: the list of tasks on the left, your three on the right (stacked, slots first, when the picker is narrow) */
+.wr-pick { container-type: inline-size; }
+.wr-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+.wr-panel { padding: 8px 20px 18px; border-radius: 16px; background: var(--surface); }
+@container (min-width: 960px) {
+  .wr-desk { grid-template-columns: minmax(0, 1fr) 340px; gap: 56px; }
+  .wr-panel { grid-column: 2; grid-row: 1; position: sticky; top: 76px; }
+  .wr-sugg { grid-column: 1; grid-row: 1; }
+}
+.wr-slots { list-style: none; padding: 0; margin: 0; }
 .wr-slot { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
-  padding: 14px 0 14px 4px; min-height: 64px; border-bottom: 1px solid var(--line-2); }
-.wr-slot .wr-t { font-size: 16px; font-weight: 500; }
-.wr-slot.empty { color: var(--text-3); font-size: 15px; }
-.wr-rank { font-size: 24px; font-weight: 600; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.wr-slot:not(.empty) .wr-rank { color: var(--accent); }
+  padding: 12px 0 12px 2px; min-height: 84px; border-bottom: 1px solid var(--line-2); }
+.wr-slot:first-child { min-height: 104px; }
+.wr-slot:last-child { border-bottom: 0; }
+.wr-slot .wr-t { font-size: 15px; font-weight: 600; }
+.wr-slot:first-child .wr-t { font-size: 17px; }
+.wr-slot.empty { border-bottom-color: var(--line); }
+.wr-rank { font-family: var(--serif); font-size: 36px; font-weight: 400; line-height: 1; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wr-slot:first-child .wr-rank { font-size: 46px; color: var(--text); }
+.wr-slot.empty .wr-rank { color: var(--text-3); opacity: .6; }
+.wr-slot.empty.next .wr-rank { opacity: 1; color: var(--text-2); }
+.wr-sm { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.wr-sm .wr-due { text-align: left; }
+/* due and priority, the same in the slots and in the list */
+.wr-due { font-size: 13px; color: var(--text-2); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wr-due.is-hot { color: var(--accent); }
+.wr-pri { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; height: 14px; min-width: 14px; }
+.wr-pri i { display: block; width: 3px; border-radius: 1px; background: var(--line-2); }
+.wr-pri i:nth-child(1) { height: 6px; } .wr-pri i:nth-child(2) { height: 10px; } .wr-pri i:nth-child(3) { height: 14px; }
+.wr-pri i.on { background: var(--text); }
+.wr-rev { display: block; justify-self: center; width: 7px; height: 7px; border-radius: 50%; }
+.wr-rev[role] { background: var(--good); }
 .wr-ctl { display: inline-flex; gap: 2px; }
 .wr-ctl .btn { height: 30px; width: 30px; padding: 0; justify-content: center; }
 .wr-ctl .btn[disabled] { opacity: .35; cursor: default; }
 .wr-ctl .up .ic { transform: rotate(-90deg); }
 .wr-ctl .down .ic { transform: rotate(90deg); }
-.wr-sub { font-size: 14px; font-weight: 600; color: var(--text-2); margin: 0 0 10px; }
-.wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) auto; }
+.wr-group { margin-bottom: 20px; }
+.wr-sub { font-size: 14px; font-weight: 600; color: var(--text); margin: 0; padding: 10px 4px; border-bottom: 1px solid var(--line-2); }
+.wr-group .wr-list { border-top: 0; }
+.wr-cols { display: grid; grid-template-columns: minmax(0, 1fr) 56px 84px 56px 40px; column-gap: 12px; padding: 0 4px 6px; font-size: 12px; color: var(--text-3); text-align: center; }
+.wr-cols[hidden], .wr-groups[hidden] { display: none; }
+.wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) 56px 84px 56px 40px; column-gap: 12px; }
+.wr-add { width: 40px; padding: 0; justify-content: center; }
 .wr-add[disabled] { opacity: .45; cursor: default; }
 .wr-add .ic { width: 14px; height: 14px; }
+.wr-sugg .wr-pri, .wr-results .wr-pri { justify-self: center; }
 .wr-find { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; margin: 0 0 12px; border-radius: 10px;
   background: var(--surface); border: 1px solid var(--line-2); color: var(--text-3); }
 .wr-find:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .wr-find input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: none; }
 .wr-find input::placeholder { color: var(--text-3); }
-.wr-full { color: var(--text-2); font-size: 14px; margin: -18px 0 22px; }
+.wr-full { color: var(--text-2); font-size: 14px; margin: 12px 0 0; }
+.wr-full[hidden] { display: none; }
+@container (max-width: 560px) {
+  .wr-cols { display: none; }
+  .wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) auto auto 40px; row-gap: 4px; }
+  .wr-sugg .wr-row .wr-t, .wr-results .wr-row .wr-t { grid-column: 1 / -1; }
+  .wr-sugg .wr-row .wr-rev, .wr-results .wr-row .wr-rev { display: none; }
+  .wr-sugg .wr-row .wr-due, .wr-results .wr-row .wr-due { grid-column: 1; text-align: left; }
+  .wr-sugg .wr-row .wr-pri, .wr-results .wr-row .wr-pri { grid-column: 2; }
+  .wr-sugg .wr-row .wr-add, .wr-results .wr-row .wr-add { grid-column: 4; grid-row: 2; }
+}
 /* ---- the note ---- */
 .wr-note { width: 100%; min-height: 132px; resize: vertical; padding: 14px 16px; border-radius: 12px; background: var(--surface);
   border: 1px solid var(--line-2); color: var(--text); font: inherit; line-height: 1.55; }
@@ -118,11 +159,9 @@
   .wr-slot { grid-template-columns: 30px minmax(0, 1fr); }
   .wr-slot .wr-ctl { grid-column: 2; justify-self: start; margin-top: 6px; gap: 10px; }
   .wr-ctl .btn { height: 44px; width: 44px; }                       /* finger-sized, with room so Remove isn't next to Move */
-  .wr-add { height: 40px; padding: 0 16px; }
+  .wr-add { height: 40px; }
   .wr-foot.wr-sticky { margin: 0 -8px; padding: 10px 8px 12px; }
   .wr-foot.wr-sticky .wr-after { display: none; }                   /* on a phone the bar is just the button */
-  .wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
-  .wr-sugg .wr-add, .wr-results .wr-add { justify-self: start; }
   .wr-nudge { flex-wrap: wrap; }
   .wr-t3s-row { grid-template-columns: 30px minmax(0, 1fr); row-gap: 8px; padding: 12px; }
   .wr-t3s-ctl { grid-column: 2; }

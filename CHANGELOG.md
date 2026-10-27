@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.53.0 — 2026-10-27 — Top 3 picker, split desk
+### Changed
+- Choosing your Top 3 now has your three on the right and the tasks to pick from on the left, grouped by channel.
+  Slot 1 is the biggest, and the next empty slot is brighter.
+- Every task shows its due date (Overdue and Today in orange) and priority as three bars, in the list and in your slots.
+- A task you add leaves the list on the left and appears in your slots; removing it puts it back.
+- On the narrower Wrap-up screen the slots sit above the list.
+
 ## 0.52.4 — 2026-10-27 — Cleaner task renaming
 ### Fixed
 - While you rename a task on a project board, the play, log time and trash buttons no longer appear on that row.
