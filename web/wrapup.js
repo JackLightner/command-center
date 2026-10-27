@@ -52,13 +52,10 @@
       return { id: id, title: c ? c.title : t ? t.t : 'Task ' + id, cats: c ? c.channels : t ? t.ch : [],
         pr: c ? c.priority : t ? t.pr : '', due: due || '', rev: c ? !!c.revenue_linked : !!(t && t.link) };
     }
-    function dueCell(iso) {                                           // "Overdue", "Today", "Tomorrow", "Fri", "Oct 30"
+    function dueCell(iso) {                                           // mm/dd/yyyy; orange when it is due today or already late
       if (!iso) return '<span class="wr-due"></span>';
-      var diff = Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5), txt;
-      if (diff < 0) txt = 'Overdue'; else if (diff === 0) txt = 'Today'; else if (diff === 1) txt = 'Tomorrow';
-      else if (diff < 7) txt = new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' });
-      else txt = new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      return '<span class="wr-due' + (diff <= 0 ? ' is-hot' : '') + '">' + esc(txt) + '</span>';
+      var diff = Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
+      return '<span class="wr-due' + (diff <= 0 ? ' is-hot' : '') + '">' + iso.slice(5, 7) + '/' + iso.slice(8, 10) + '/' + iso.slice(0, 4) + '</span>';
     }
     function priCell(pr) {
       var n = { High: 3, Medium: 2, Low: 1 }[pr] || 0;

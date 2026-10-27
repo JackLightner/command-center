@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.53.1 — 2026-10-27 — Due dates in the Top 3 picker
+### Fixed
+- The Top 3 picker shows due dates as mm/dd/yyyy, like the task boards, centered in their column.
+
 ## 0.53.0 — 2026-10-27 — Top 3 picker, split desk
 ### Changed
 - Choosing your Top 3 now has your three on the right and the tasks to pick from on the left, grouped by channel.

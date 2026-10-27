@@ -58,7 +58,7 @@
 .wr-sm { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .wr-sm .wr-due { text-align: left; }
 /* due and priority, the same in the slots and in the list */
-.wr-due { font-size: 13px; color: var(--text-2); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wr-due { font-size: 13px; color: var(--text-2); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wr-due.is-hot { color: var(--accent); }
 .wr-pri { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; height: 14px; min-width: 14px; }
 .wr-pri i { display: block; width: 3px; border-radius: 1px; background: var(--line-2); }
@@ -74,9 +74,9 @@
 .wr-group { margin-bottom: 20px; }
 .wr-sub { font-size: 14px; font-weight: 600; color: var(--text); margin: 0; padding: 10px 4px; border-bottom: 1px solid var(--line-2); }
 .wr-group .wr-list { border-top: 0; }
-.wr-cols { display: grid; grid-template-columns: minmax(0, 1fr) 56px 84px 56px 40px; column-gap: 12px; padding: 0 4px 6px; font-size: 12px; color: var(--text-3); text-align: center; }
+.wr-cols { display: grid; grid-template-columns: minmax(0, 1fr) 56px 96px 56px 40px; column-gap: 12px; padding: 0 4px 6px; font-size: 12px; color: var(--text-3); text-align: center; }
 .wr-cols[hidden], .wr-groups[hidden] { display: none; }
-.wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) 56px 84px 56px 40px; column-gap: 12px; }
+.wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) 56px 96px 56px 40px; column-gap: 12px; }
 .wr-add { width: 40px; padding: 0; justify-content: center; }
 .wr-add[disabled] { opacity: .45; cursor: default; }
 .wr-add .ic { width: 14px; height: 14px; }
