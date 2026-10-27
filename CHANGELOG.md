@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.47.0 — 2026-10-27 — Command Center branding on notebook PDFs
+A notebook page's PDF now starts with a Command Center strip, and you choose whether it appears.
+### Added
+- Exported PDFs carry the Command Center mark and name at the top, with the day the page was last edited on the right.
+- A "Command Center branding" switch in the page menu (…) turns the strip on or off. It stays as you leave it, for the
+  app and for Claude's exports alike. Without the strip the PDF is exactly as before.
+- Claude's export_note_pdf follows that switch, and can override it for a single file.
+
 ## 0.46.0 — 2026-10-27 — Save a notebook page as a PDF
 Share a page in Teams exactly as it looks in the app.
 ### Added

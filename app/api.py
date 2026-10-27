@@ -519,8 +519,10 @@ def notes_pdf(nid):
         return jsonify(error="not found"), 404
     if n.get("kind") == "board":
         return jsonify(error="boards can't be exported as a PDF yet"), 400
+    b = request.args.get("brand")           # none = follow the saved setting; 0 / false / off = leave the header out
+    brand = db.pdf_branding() if b is None else b.lower() not in ("0", "false", "off")
     try:
-        data = pdfexport.render(request.host_url + "print-note.html?note=%d" % nid)
+        data = pdfexport.render(request.host_url + "print-note.html?note=%d" % nid + ("" if brand else "&brand=0"))
     except pdfexport.PdfError as e:
         return jsonify(error=str(e), fallback="print"), 503
     return send_file(io.BytesIO(data), mimetype="application/pdf", as_attachment=True,

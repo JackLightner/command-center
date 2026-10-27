@@ -222,7 +222,8 @@ ntxt = nr.get_data(as_text=True)
 assert 'class="nb-print"' in ntxt and 'id="nb-print"' in ntxt and 'src="notebook.js"' in ntxt and 'href="notebook.css"' in ntxt
 assert 'id="i-copy"' in ntxt and "--bg:" in ntxt and "live.js" not in ntxt and 'src="growth.js"' not in ntxt
 njs = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
-for marker in ("nb-print", "printNote", "/pdf", "print-note.html?note=", "dialog=1", "export-pdf", "@page{size:"):
+for marker in ("nb-print", "printNote", "/pdf", "print-note.html?note=", "dialog=1", "export-pdf", "@page{size:",
+               "brandHeader", "nb-brand", "brand=0", "data-brand", "pdf_branding", "favicon.svg"):
     assert marker in njs, "notebook.js lost " + marker
 assert "body.nb-print" in open(os.path.join(ROOT, "web", "notebook.css"), encoding="utf-8").read()
 for cls in (".score{", ".score-b{", ".sc{", ".sc-l{", ".sc-v{", ".sc-d{", ".flow{", ".dl{", ".live{", ".lt{", ".lt-n{", ".lt-p{", ".lt-m{",

@@ -179,6 +179,12 @@ assert db.kpi_summary("7d", "prev")["prior_window"] == ["2026-09-24", "2026-09-3
 
 assert raises(db.kpi_summary, "sem", "yoy"), "semester period needs the setting"
 assert raises(db.set_setting, "nonsense", "2026-08-24")
+assert db.pdf_branding() is True, "the PDF header is on until switched off"
+assert raises(db.set_setting, "pdf_branding", "maybe")
+db.set_setting("pdf_branding", "off")
+assert db.pdf_branding() is False
+db.set_setting("pdf_branding", None)
+assert db.pdf_branding() is True
 db.set_setting("semester_start", "2026-08-24")
 sem = db.kpi_summary("sem", "yoy")
 assert sem["window"] == ["2026-08-24", "2026-10-07"]

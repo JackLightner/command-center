@@ -72,7 +72,8 @@ COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
 SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover",
-                "weekly_day", "weekly_time", "weekly_since")
+                "weekly_day", "weekly_time", "weekly_since", "pdf_branding")
+PDF_BRANDING = ("on", "off")       # the Command Center header on a Notebook page's PDF; no row = on
 TIME_SETTINGS = ("wrapup_time", "weekly_time")
 DEFAULT_WRAPUP_TIME = "17:00"
 WEEKLY_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -1943,6 +1944,12 @@ def wrapup_time(c=None):
     return _settings(c).get("wrapup_time") or DEFAULT_WRAPUP_TIME
 
 
+def pdf_branding():
+    """True when a Notebook page's PDF carries the Command Center header (the default)."""
+    with tx() as c:
+        return _settings(c).get("pdf_branding") != "off"
+
+
 def set_setting(key, value):
     _check(key, SETTING_KEYS, "setting key", nullable=False)
     if key in TIME_SETTINGS:
@@ -1953,6 +1960,8 @@ def set_setting(key, value):
                 raise DashboardError(f"{key} must be HH:MM (24 hour), got '{value}'")
     elif key == "weekly_day":
         value = _check(value, WEEKLY_DAYS, "weekly_day")
+    elif key == "pdf_branding":
+        value = _check(value, PDF_BRANDING, "pdf_branding")
     elif key == "weekly_since":
         if value not in (None, ""):
             try:

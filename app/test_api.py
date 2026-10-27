@@ -239,8 +239,20 @@ r = call("get", f"/api/notes/{pn['id']}/pdf")
 assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data.startswith(b"%PDF")
 assert seen == [f"http://127.0.0.1:5000/print-note.html?note={pn['id']}"], seen
 assert 'filename="Q4 plannotes.pdf"' in r.headers["Content-Disposition"], r.headers["Content-Disposition"]
+# the Command Center header: on unless switched off (saved setting), brand= overrides it for one export
+assert "pdf_branding" not in call("get", "/api/settings").json
+assert call("put", "/api/settings/pdf_branding", json={"value": "maybe"}).status_code == 400
+assert call("put", "/api/settings/pdf_branding", json={"value": "off"}).json["pdf_branding"] == "off"
+seen.clear(); call("get", f"/api/notes/{pn['id']}/pdf")
+assert seen == [f"http://127.0.0.1:5000/print-note.html?note={pn['id']}&brand=0"], "the saved setting leaves the header out"
+seen.clear(); call("get", f"/api/notes/{pn['id']}/pdf?brand=1")
+assert seen == [f"http://127.0.0.1:5000/print-note.html?note={pn['id']}"], "brand=1 puts it back for one export"
+assert call("put", "/api/settings/pdf_branding", json={"value": "on"}).json["pdf_branding"] == "on"
+seen.clear(); call("get", f"/api/notes/{pn['id']}/pdf?brand=0")
+assert seen == [f"http://127.0.0.1:5000/print-note.html?note={pn['id']}&brand=0"], "brand=0 leaves it out for one export"
+call("put", "/api/settings/pdf_branding", json={"value": None})
 assert call("get", "/api/notes/99999/pdf").status_code == 404
-bd = call("post", "/api/notes", json={"title": "A board", "kind": "board"}).json
+bd =call("post", "/api/notes", json={"title": "A board", "kind": "board"}).json
 assert call("get", f"/api/notes/{bd['id']}/pdf").status_code == 400, "boards aren't exported yet"
 call("post", f"/api/notes/{pn['id']}/trash")
 assert call("get", f"/api/notes/{pn['id']}/pdf").status_code == 404, "a page in the Trash isn't exported"

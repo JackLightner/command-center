@@ -376,3 +376,9 @@ body.nb-print.nb-print-wide { width: 1280px; }
 }
 /* paper: the dark fills every page edge to edge, even where the content ends short of it */
 body.nb-print::before { content: ""; position: fixed; inset: 0; background: var(--bg); z-index: -1; }
+/* the Command Center strip above a printed page (brand=0 leaves it out, and the page keeps its usual top space) */
+.nb-print .nb-page.nb-branded { padding-top: 40px; }
+.nb-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 32px; padding-bottom: 14px; border-bottom: 1px solid var(--line-2); }
+.nb-brand img { width: 22px; height: 22px; flex: none; }
+.nb-brand-name { font: 600 16px/1 var(--serif); letter-spacing: .01em; color: var(--text); }
+.nb-brand-date { margin-left: auto; font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }

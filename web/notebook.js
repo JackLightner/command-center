@@ -41,6 +41,7 @@ const SAFE_HREF = /^(https?:\/\/[^\s/]|mailto:[^\s]|#notebook\/\d+$)/i;
 /* ================================================================ state */
 const T = { folders: [], notes: [], loaded: false };               // the tree (no bodies)
 const NB = { cur: null, editor: null, board: null, view: null, side: null, main: null, opening: 0, stale: false, newFolder: null, renaming: null };
+const SET = { brand: true };                                       // the saved setting: Command Center header on a page's PDF (server setting pdf_branding)
 const SV = { pending: {}, first: 0, timer: null, inflight: null, conflict: null, offline: false, error: null, retry: 3000 };
 
 /* ================================================================ helpers */
@@ -461,7 +462,8 @@ async function onRoute() {
 
 async function loadTree() {
   try {
-    const t = await call('GET', '/notebook');
+    const [t, s] = await Promise.all([call('GET', '/notebook'), call('GET', '/settings').catch(() => null)]);
+    if (s) SET.brand = s.pdf_branding !== 'off';
     T.folders = t.folders; T.notes = t.notes; T.loaded = true;
     t.notes.forEach(n => { KNOWN_TITLES[n.id] = titleOf(n); });
   } catch (e) { if (!T.loaded) say(e.network ? 'Can’t reach the server.' : e.message); }
@@ -922,6 +924,7 @@ function onMainClick(e) {
   if (em) { closeMenus(); setIcon(em.dataset.emoji || null); return; }
   const font = t.closest('[data-font]');
   if (font) { setFlag('font', font.dataset.font); $('.nb-pmenu', NB.main).innerHTML = pageMenuHTML(); return; }
+  if (t.closest('[data-brand]')) { setBrand(!SET.brand); return; }
   const tog = t.closest('[data-flag]');
   if (tog) { setFlag(tog.dataset.flag, !NB.cur[tog.dataset.flag]); $('.nb-pmenu', NB.main).innerHTML = pageMenuHTML(); return; }
   const act = t.closest('[data-act]');
@@ -949,6 +952,8 @@ function pageMenuHTML() {
   return '<h6>Style</h6><div class="nb-fonts" role="group" aria-label="Font">' + fonts + '</div>' + tg('small_text', 'Small text') + tg('full_width', 'Full width') +
     '<hr><button class="nb-opt" role="menuitem" data-act="copy-md">' + use('copy') + 'Copy as Markdown</button>' +
     '<button class="nb-opt" role="menuitem" data-act="export-pdf">' + svg('M12 4v11M7 11l5 5 5-5M5 20h14') + 'Export as PDF</button>' +
+    '<button class="nb-opt nb-tog" role="menuitemcheckbox" aria-checked="' + SET.brand + '" data-brand>Command Center branding' +
+    '<span class="sw" aria-checked="' + SET.brand + '"></span></button>' +
     '<button class="nb-opt" role="menuitem" data-act="duplicate">' + svg(I.page) + 'Duplicate</button>' +
     '<button class="nb-opt" role="menuitem" data-act="move">' + svg('M5 12h14M13 6l6 6-6 6') + 'Move to…</button>' +
     '<button class="nb-opt" role="menuitem" data-act="attach">' + svg(I.clip) + 'Attach to a task…</button>' +
@@ -983,15 +988,26 @@ function setFlag(k, v) {
 /* Export as PDF: saved first so the file has your latest edits; the server prints it with Edge, and if it can't the
    browser's print dialog opens on the same page */
 let exporting = false;
+/* the "Command Center branding" switch in the page menu: kept on the server so Claude's exports follow it too */
+async function setBrand(on) {
+  SET.brand = on;
+  const menu = $('.nb-pmenu', NB.main); if (menu) menu.innerHTML = pageMenuHTML();
+  try { await call('PUT', '/settings/pdf_branding', { value: on ? 'on' : 'off' }); }
+  catch (e) {
+    SET.brand = !on;
+    const m = $('.nb-pmenu', NB.main); if (m) m.innerHTML = pageMenuHTML();
+    say(e.network ? 'Can’t reach the server.' : 'Couldn’t save that: ' + e.message);
+  }
+}
 async function exportPdf(n) {
   if (exporting) return;
   exporting = true;
   try {
     if (!(await flush())) return;                                        // unsaved edits that can't reach the server: don't print stale text
     say('Making the PDF…');
-    const r = await fetch('/api/notes/' + n.id + '/pdf', { cache: 'no-store' });
+    const r = await fetch('/api/notes/' + n.id + '/pdf' + (SET.brand ? '' : '?brand=0'), { cache: 'no-store' });
     if (r.status === 503) {
-      const w = window.open('print-note.html?note=' + n.id + '&dialog=1', '_blank');
+      const w = window.open('print-note.html?note=' + n.id + (SET.brand ? '' : '&brand=0') + '&dialog=1', '_blank');
       say(w ? 'Couldn’t make the PDF here, so the print dialog opens instead.' : 'Couldn’t make the PDF. Allow pop-ups for this page and try again.');
       return;
     }
@@ -2462,8 +2478,18 @@ const lightbox = (() => {
 /* one note, read-only, laid out as on screen; then the page's size is set to exactly its height so the PDF is one
    page. Past Chromium's page-height limit it falls back to ordinary pages of the same width. */
 const PRINT_MAX_H = 18000;                                                   // px; Chromium stops at 200 in (19200 px)
+
+/* the strip above a printed page: the app's mark, its name, and the day the page was last edited (no date if there isn't one) */
+function brandHeader(n) {
+  const d = n.updated_at || n.created_at, t = d ? new Date(String(d).replace(' ', 'T')) : null;
+  const day = t && isFinite(t) ? t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  return '<div class="nb-brand"><img src="favicon.svg" alt="" width="22" height="22"><span class="nb-brand-name">Command Center</span>' +
+    '<span class="nb-brand-date">' + esc(day) + '</span></div>';
+}
+
 async function printNote() {
-  const root = document.getElementById('nb-print'), id = +new URLSearchParams(location.search).get('note');
+  const q = new URLSearchParams(location.search), root = document.getElementById('nb-print'), id = +q.get('note');
+  const brand = q.get('brand') !== '0';                                      // brand=0: the PDF without the header
   let n = null;
   try { [, n] = await Promise.all([loadTree(), call('GET', '/notes/' + id)]); } catch (e) { n = null; }
   if (!n || n.kind === 'board' || n.trashed_at) {
@@ -2473,7 +2499,7 @@ async function printNote() {
   }
   document.title = titleOf(n);
   document.body.classList.toggle('nb-print-wide', !!n.full_width);
-  root.innerHTML = '<article class="' + pageClasses(n) + '">' + (n.icon ? '<div class="nb-icon">' + esc(n.icon) + '</div>' : '') +
+  root.innerHTML = '<article class="' + pageClasses(n) + (brand ? ' nb-branded' : '') + '">' + (brand ? brandHeader(n) : '') + (n.icon ? '<div class="nb-icon">' + esc(n.icon) + '</div>' : '') +
     '<h1 class="nb-title">' + esc(titleOf(n)) + '</h1><div class="nb-editor"></div></article>';
   new Editor({
     element: $('.nb-editor', root), extensions: extensions(), content: n.doc, editable: false,

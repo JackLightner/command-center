@@ -361,7 +361,13 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   paper to every edge); past `PRINT_MAX_H` (18000 px, Chromium's limit) it uses ordinary pages 1.4142 times as tall as wide.
   Use timers, not requestAnimationFrame, there: headless Edge stops producing frames once an image is on the page.
   `dialog=1` opens the print dialog instead (the fallback on a 503). `pdfexport.note_filename(title)` names the file; MCP
-  `export_note_pdf(note_id, folder)` saves it to Downloads.
+  `export_note_pdf(note_id, folder, brand)` saves it to Downloads.
+  Branding (0.47): `brandHeader(n)` puts the app icon (`favicon.svg`, so it never drifts), "Command Center" in the serif and the
+  note's `updated_at` day (en-US, no date if missing) above the page (`.nb-brand`, article class `nb-branded` trims the top
+  padding). `?brand=0` on print-note.html leaves it out and the page is then exactly the 0.46 layout. Whether it's on is the
+  server setting `pdf_branding` (`on`/`off`, no row = on; `db.pdf_branding()`), switched by "Command Center branding" in the page
+  menu (`setBrand`, kept in `SET.brand`, read in `loadTree`). `GET /api/notes/<id>/pdf` follows the setting unless `?brand=` is
+  given; the UI sends `?brand=0` only when off. MCP `brand=None` follows the setting.
 - Focus mode (Next action): `web/focus.js` + `focus.css` (classes `fo-`, injected after collapse.js). It clones the mockup's
   `#nextBtn` (dropping its old handler) and removes `#focusbar`. Click = dim the page (`html.fo-on`, `.fo-veil`) and show the
   choice screen (phase `choose`): the open Top 3 (`TASKS` with `top3`, not Completed) as buttons (Enter = the first, 1-3 = that
