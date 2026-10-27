@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 19
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -460,5 +460,18 @@ assert b["loop"] is None and b["channels"] == [] and b["picked"] == "chosen" and
 db.init_db()   # second run is a no-op
 assert len(db.list_focus_sessions("2026-10-19", "2026-10-25")) == 2
 print("v17 -> latest migration passed")
+
+# ---- a version-18 database: no page events yet
+path18 = os.path.join(tempfile.mkdtemp(), "v18.db")
+db.DB_PATH = path18
+db.init_db()
+conn = sqlite3.connect(path18)
+conn.executescript("DROP TABLE ui_events; PRAGMA user_version = 18;")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+assert db.log_ui_events([{"kind": "view", "view": "today", "seconds": 3}]) == {"saved": 1}
+print("v18 -> latest migration passed")
 
 print("migration test passed")

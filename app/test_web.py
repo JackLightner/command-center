@@ -22,7 +22,7 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 7 and "</body>" in html
+assert html.count("<script src=") == 8 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
@@ -63,6 +63,14 @@ focusjs = open(os.path.join(ROOT, "web", "focus.js"), encoding="utf-8").read()
 focuscss = open(os.path.join(ROOT, "web", "focus.css"), encoding="utf-8").read()
 assert 'data-fo="spinnow"' in focusjs and "putTime" in focusjs and 'data-tl="8"' in focuscss, "choice screen / long clock"
 # focus on any task: a play button on board rows and cards, a session kept on the server as it runs
+# page events: track.js after focus.js, reading the mockup's own state and functions
+assert html.index('src="track.js"') > html.index('src="focus.js"')
+r = c.get("/track.js", headers=H)
+assert r.status_code == 200 and "window.track" in r.get_data(as_text=True)
+for hook in ("var P={", "pMode=", "function renderToolbar", "function openThread", "function cpOpen", 'class="tundo"',
+             "id=\"toast\"", "spop button[data-go]", "function searchRender"):
+    assert hook in html, "track.js needs the mockup's " + hook
+assert "window.track('action', { area: 'slash'" in open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
 assert "data-fo-go" in focusjs and ".fo-go" in focuscss and "'/focus/sessions'" in focusjs and "/end'" in focusjs
 for hook in ("function renderTable", "function renderBoard", 'class="c-task"', "'<article class=\"card'", "donecard"):
     assert hook in html, "the focus play button needs the mockup's " + hook

@@ -119,6 +119,13 @@ assert call("post", "/api/focus/sessions/99999/end", json={"outcome": "done"}).s
 fl = call("get", "/api/focus/sessions").json
 assert [e["kind"] for e in fl[-1]["events"]] == ["start", "add_time", "stopped"]
 assert "events" not in call("get", "/api/focus/sessions?events=0").json[-1]
+ue = call("post", "/api/ui-events", json={"events": [{"kind": "view", "view": "projects", "seconds": 12},
+                                                     {"kind": "action", "view": "weekly", "area": "growth", "action": "export"}]})
+assert ue.status_code == 201 and ue.json == {"saved": 2}
+assert call("post", "/api/ui-events", json={"events": [{"kind": "spy"}]}).status_code == 400
+assert call("post", "/api/ui-events", json={}).status_code == 400
+assert [e["kind"] for e in call("get", "/api/ui-events").json] == ["action", "view"]
+assert len(call("get", "/api/ui-events?kind=view").json) == 1
 facts = call("get", "/api/wrapup/facts").json
 assert any(t["title"] == "Wrap A" for t in facts["completed"]["tasks"]) and facts["session"]["sessions"] == 1
 assert facts["next_day_label"] in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")

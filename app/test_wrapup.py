@@ -379,4 +379,32 @@ assert last("calendar_item_edited")["detail"]["changes"] == {"start_date": ["202
 db.delete_calendar_item(ci["id"])
 assert last("calendar_item_deleted")["title"] == "Launch"
 assert raises(db.delete_comment, cm["id"]) and raises(db.delete_calendar_item, ci["id"])
+
+# ------------------------------------------------ page events (track.js)
+clock.at(2026, 10, 22, 10, 0)
+got = db.log_ui_events([
+    {"kind": "view", "view": "reporting/organic", "seconds": 95, "ago_ms": 30000},
+    {"kind": "search", "view": "today", "query": "  pricing   page ", "picked": "task", "results": 3, "seconds": 4},
+    {"kind": "search", "view": "projects", "query": "zzz", "picked": "none", "results": 0},
+    {"kind": "board", "view": "projects", "board": "projects", "change": "sort", "value": "due-desc"},
+    {"kind": "open", "view": "projects", "what": "field", "field": "prio", "on": "task"},
+    {"kind": "undo", "view": "projects", "what": "Task deleted."},
+    {"kind": "action", "view": "notebook", "area": "slash", "action": "H1"},
+])
+assert got == {"saved": 7}
+ev = db.list_ui_events("2026-10-22", "2026-10-22")
+assert len(ev) == 7 and ev[-1]["kind"] == "view" and ev[-1]["at"] == "2026-10-22 09:59:30", "ago_ms dates it back"
+assert ev[-1]["view"] == "reporting/organic" and ev[-1]["detail"] == {"seconds": 95}
+srch = db.list_ui_events("2026-10-22", "2026-10-22", kind="search")
+assert {s["detail"]["query"] for s in srch} == {"pricing page", "zzz"}, "typed text is tidied"
+assert db.list_ui_events("2026-10-22", "2026-10-22", kind="action")[0]["detail"] == {"area": "slash", "action": "h1"}
+for bad in ([], "x", [{"kind": "nap"}], [{"kind": "view"}], [{"kind": "view", "seconds": -1}],
+            [{"kind": "view", "seconds": 5, "colour": "red"}], [{"kind": "view", "seconds": 5, "view": "../etc"}],
+            [{"kind": "action", "area": "slash", "action": "has space"}], [{"kind": "view", "seconds": 5, "ago_ms": 86400001}],
+            [{"kind": "board", "board": "projects"}], [{"kind": "view", "seconds": 1}] * 501,
+            [{"kind": "view", "seconds": 5}, {"kind": "nope"}]):
+    assert raises(db.log_ui_events, bad), bad
+assert len(db.list_ui_events("2026-10-22", "2026-10-22")) == 7, "a refused batch writes nothing"
+assert raises(db.list_ui_events, kind="nap") and raises(db.list_ui_events, "2026-10-23", "2026-10-22")
+assert db.export_all()["ui_events"]
 print("wrap-up and usage tests passed")

@@ -396,6 +396,17 @@ def get_focus_sessions(start: str | None = None, end: str | None = None, task_id
 
 
 @mcp.tool()
+def get_ui_events(start: str | None = None, end: str | None = None, kind: str | None = None,
+                  limit: int = 1000) -> list[dict]:
+    """What Jack did in the page itself, newest first (default the last 7 days). kind: view (a page on screen,
+    detail seconds), search (Ctrl K: query, picked = task/test/note/page/... or none, results, seconds), board
+    (board, change = mode/sort/group/filter/hide_done/search, value), open (what = thread/field, on, field),
+    undo (what), action (area = notebook-menu/format/slash/growth/card/admin, action). `view` is the page it
+    happened on. Use it to see which features are used, how long each page is open and where search misses."""
+    return db.list_ui_events(start, end, kind, limit)
+
+
+@mcp.tool()
 def get_activity(start: str | None = None, end: str | None = None, kind: str | None = None,
                  limit: int = 200) -> list[dict]:
     """The raw activity record, newest first (task_completed, test_started, wrapup_finished, ...),

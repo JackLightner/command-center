@@ -463,3 +463,19 @@ CREATE TABLE IF NOT EXISTS focus_events (
     focused_seconds  INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_focus_events_session ON focus_events(session_id);
+
+-- ---- Page events (schema version 19) ----
+-- What you do in the page that never reaches the server otherwise: which page is on screen and for how long,
+-- board view / sort / group / filter changes, Ctrl K searches, drawers and field pickers opened, Undo, and the
+-- named buttons of the notebook, Growth Update, cards and Admin. Sent in batches by web/track.js. The kinds
+-- and their detail keys are fixed in db.UI_EVENTS. No task titles or note text, except what you type into Ctrl K.
+CREATE TABLE IF NOT EXISTS ui_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         TEXT NOT NULL,          -- local time it happened (the page says how long ago, the server stamps it)
+    day        TEXT NOT NULL,
+    kind       TEXT NOT NULL,          -- view | search | board | open | undo | action
+    view       TEXT,                   -- the page it happened on: today, projects, reporting/organic, campaign, ...
+    detail     TEXT,                   -- JSON, keys per kind
+    person_id  INTEGER                 -- NULL = the app's one user (kept for later)
+);
+CREATE INDEX IF NOT EXISTS idx_ui_events_day ON ui_events(day, kind);

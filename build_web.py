@@ -36,7 +36,7 @@ BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>
 SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script>\n'
               '<script src="reorder.js"></script>\n<script src="campaigns.js"></script>\n'
               '<script src="admin.js"></script>\n<script src="collapse.js"></script>\n'
-              '<script src="focus.js"></script>\n'
+              '<script src="focus.js"></script>\n<script src="track.js"></script>\n'   # page events, after every wrapper it reads
               '<script type="module" src="notebook.js"></script>\n'    # a module (imports vendor/tiptap); runs after the rest
               '<script type="module" src="growth.js"></script>\n')     # the Growth Update (Weekly update page), also TipTap
 

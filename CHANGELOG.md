@@ -13,6 +13,18 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.50.0 — 2026-10-27 — A record of how you use the app
+The app now notes which pages you use, for how long, and which tools, without changing anything you see.
+### Added
+- How long each page is on screen, counted only while the window is in front and you've used it in the last 10 minutes.
+- Board changes on Projects and campaign boards: switching between table, board and Gantt, sorting, grouping,
+  filters, Hide completed and the board's search.
+- Each Ctrl K search: what you typed, whether you opened a result and what kind (task, test, note, page), so
+  searches that find nothing show up.
+- Opening a comment drawer or a field on a board, and pressing Undo.
+- The notebook's page menu, formatting toolbar and slash commands, the Growth Update's buttons, code cards and Admin.
+- Claude can read it all with get_ui_events.
+
 ## 0.49.0 — 2026-10-27 — A fuller record of what you do
 The app now keeps a record of nearly everything you change, ready for the Usage page.
 ### Added

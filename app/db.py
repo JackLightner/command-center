@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -3995,6 +3995,102 @@ def list_focus_sessions(start=None, end=None, task_id=None, events=True):
     return out
 
 
+# ------------------------------------------------------------------- page events
+
+# kind -> {detail key: (type, required)}. slug = a short name from the page's own code (a-z, 0-9, - _ .),
+# text = what you typed (Ctrl K) or a short label, int = a whole number.
+UI_EVENTS = {
+    "view": {"seconds": ("int", True)},                                  # a page was on screen for this long
+    "search": {"query": ("text", False), "picked": ("slug", False),      # Ctrl K: what you typed, what you picked
+               "results": ("int", False), "seconds": ("int", False)},    # (task, test, note, page...) or nothing
+    "board": {"board": ("slug", True), "change": ("slug", True),         # board view / sort / group / filter changes
+              "value": ("slug", False)},
+    "open": {"what": ("slug", True), "on": ("slug", False), "field": ("slug", False)},   # comment drawer, field picker
+    "undo": {"what": ("text", False)},
+    "action": {"area": ("slug", True), "action": ("slug", True)},       # a named button (notebook menu, format, ...)
+}
+UI_BATCH_MAX = 500
+UI_SLUG = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$", re.I)
+UI_VIEW = re.compile(r"^[a-z0-9][a-z0-9_/-]{0,59}$")
+
+
+def _ui_value(key, kind, v):
+    if v is None:
+        return None
+    if kind == "int":
+        v = _whole(v, key)
+        if not 0 <= v <= 1000000:
+            raise DashboardError(f"{key} must be between 0 and 1000000")
+        return v
+    if not isinstance(v, str):
+        raise DashboardError(f"{key} must be text")
+    if kind == "slug":
+        if not UI_SLUG.match(v):
+            raise DashboardError(f"{key} must be a short name (letters, digits, - _ .), got {v[:50]!r}")
+        return v.lower()
+    v = " ".join(v.split())
+    return v[:200] or None
+
+
+def log_ui_events(events):
+    """Save a batch of page events (from web/track.js): a list of {kind, view, ago_ms, ...detail}. kind and its
+    detail keys must be in UI_EVENTS; view = the page (e.g. 'reporting/organic'); ago_ms = how long before this call
+    it happened (0 to 1 day). All or nothing: one bad event refuses the batch."""
+    if not isinstance(events, list) or not events:
+        raise DashboardError("events must be a non-empty list")
+    if len(events) > UI_BATCH_MAX:
+        raise DashboardError(f"at most {UI_BATCH_MAX} events at a time")
+    now, rows = _nowdt(), []
+    for e in events:
+        if not isinstance(e, dict):
+            raise DashboardError("each event must be an object")
+        kind = e.get("kind")
+        spec = UI_EVENTS.get(kind)
+        if not spec:
+            raise DashboardError(f"unknown event kind {kind!r}; allowed: {', '.join(UI_EVENTS)}")
+        view = e.get("view")
+        if view is not None and not (isinstance(view, str) and UI_VIEW.match(view)):
+            raise DashboardError(f"view must be a page name like 'reporting/organic', got {str(view)[:60]!r}")
+        ago = _whole(e.get("ago_ms", 0), "ago_ms")
+        if not 0 <= ago <= 86400000:
+            raise DashboardError("ago_ms must be between 0 and 86400000")
+        detail = {}
+        for k, v in e.items():
+            if k in ("kind", "view", "ago_ms"):
+                continue
+            if k not in spec:
+                raise DashboardError(f"{kind} events have no field {k!r}")
+            v = _ui_value(k, spec[k][0], v)
+            if v is not None:
+                detail[k] = v
+        for k, (_, required) in spec.items():
+            if required and k not in detail:
+                raise DashboardError(f"{kind} events need {k}")
+        at = (now - timedelta(milliseconds=ago)).strftime("%Y-%m-%d %H:%M:%S")
+        rows.append((at, at[:10], kind, view, json.dumps(detail) if detail else None))
+    with tx() as c:
+        c.executemany("INSERT INTO ui_events (at,day,kind,view,detail) VALUES (?,?,?,?,?)", rows)
+    return {"saved": len(rows)}
+
+
+def list_ui_events(start=None, end=None, kind=None, limit=1000):
+    """Page events between start and end (YYYY-MM-DD, default the last 7 days), newest first."""
+    end = _check_date(end) or _today()
+    start = _check_date(start) or (_d(end) - timedelta(days=6)).isoformat()
+    if start > end:
+        raise DashboardError("start is after end")
+    _check(kind, tuple(UI_EVENTS), "kind")
+    q, args = "SELECT * FROM ui_events WHERE day BETWEEN ? AND ?", [start, end]
+    if kind:
+        q += " AND kind=?"
+        args.append(kind)
+    with tx() as c:
+        rows = _rows(c.execute(q + " ORDER BY at DESC, id DESC LIMIT ?", args + [int(limit)]))
+    for r in rows:
+        r["detail"] = json.loads(r["detail"]) if r["detail"] else {}
+    return rows
+
+
 def _whole(v, name):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or int(v) != v:
         raise DashboardError(f"{name} must be a whole number")
@@ -5168,7 +5264,7 @@ def prune_files(min_age_days=7):
 EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "data_feeds", "breakdown_tables",
                  "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
                  "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes",
-                 "focus_sessions", "focus_events", "note_folders", "notes", "note_links", "files")
+                 "focus_sessions", "focus_events", "ui_events", "note_folders", "notes", "note_links", "files")
 
 
 def export_all():

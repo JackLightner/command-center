@@ -92,6 +92,8 @@ async def main():
             assert (await s.call_tool("log_focus", {"task_id": a["id"], "planned_minutes": 0,
                                                     "focused_seconds": 1, "outcome": "done"})).isError
             fss = items(await s.call_tool("get_focus_sessions", {}))
+            assert (await s.call_tool("get_ui_events", {"kind": "view"})).isError is False
+            assert (await s.call_tool("get_ui_events", {"kind": "nap"})).isError
             assert fss and fss[-1]["source"] == "log" and fss[-1]["actor"] == "claude" and fss[-1]["outcome"] == "stopped"
             acts = items(await s.call_tool("get_activity", {"kind": "task_created"}))
             assert acts and all(x["actor"] == "claude" for x in acts), "Claude's changes are recorded as Claude's"

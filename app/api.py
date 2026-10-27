@@ -223,6 +223,17 @@ def focus_end(sid):
     return jsonify(db.end_focus(sid, b.get("outcome"), b.get("focused_seconds"), b.get("final_minutes")))
 
 
+@app.post("/api/ui-events")
+def ui_events_log():
+    return jsonify(db.log_ui_events(body().get("events"))), 201
+
+
+@app.get("/api/ui-events")
+def ui_events_list():
+    a = request.args
+    return jsonify(db.list_ui_events(a.get("start"), a.get("end"), a.get("kind"), qint("limit", 1000)))
+
+
 @app.get("/api/stats")
 def stats():
     a = request.args

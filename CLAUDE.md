@@ -53,6 +53,17 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   (`LOG_LENGTH_ONLY`) is logged as its length, other text cut to 120 chars. Single events: `group_created` (in
   `_ensure_group`), `group_renamed`, `group_deleted`, `workstream_renamed`, `comment_deleted`, `calendar_item_added` /
   `_deleted` (detail `type`). A task dragged into another group logs `task_edited` project.
+  Page events (schema v19, 0.50): `ui_events` (at, day, kind, view, detail JSON, person_id NULL) holds what never
+  reaches the server otherwise. `web/track.js` (injected after focus.js, no visible change) queues and POSTs batches
+  (`/api/ui-events`, every 10 s, on hide, keepalive on pagehide); `db.log_ui_events` checks each against `UI_EVENTS`
+  (kind -> detail keys: slug / text / int; all or nothing; `ago_ms` dates it back) and `list_ui_events` reads them
+  (API `GET /api/ui-events`, MCP `get_ui_events`). Kinds: `view` (seconds on screen while visible, focused and touched
+  in the last 10 min; `viewOf` drops ids: projects, test, campaign/tasks, reporting/ai), `board` (diffs of the
+  mockup's `P` / `pMode` after each `renderToolbar`, per board context; campaign boards via `CMP_SCOPE`), `search`
+  (Ctrl K: query, picked task|test|note|campaign|report|page|none, results), `open` (wraps `openThread` / `cpOpen`),
+  `undo` (`#toast .tundo`, quoted titles cut), `action` (capture clicks on `.nb-tb [data-mark|turn|...]`, `#v-notebook
+  [data-act]`, `#v-weekly [data-gu]`, `[data-cardact]`, `#v-admin [data-adm]`; notebook.js `slashRun` calls
+  `window.track('action', {area: 'slash'})`). Today is only counted as a view. test_web.py checks the hooks exist.
   open and active (page pings once a minute while you are using it; a reload within 30 minutes
   continues the session). `wrapups` has the note and `finished_at` (set the first time only).
   `daily_plans` has kind `plan` (tomorrow's Top 3 chosen at wrap-up) and kind `snapshot` (who was in a

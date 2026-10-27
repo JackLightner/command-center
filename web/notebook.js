@@ -1374,6 +1374,7 @@ function slashFilter(q) {
 
 function slashRun(e, range, it) {
   const c = e.chain().focus().deleteRange(range), k = it.k;
+  if (window.track) window.track('action', { area: 'slash', action: k });        // page events (track.js)
   if (BLOCKS.some(b => b[0] === k)) return turnChain(c, k).run();
   if (k === 'hr') return c.setHorizontalRule().run();
   if (k === 'table') return c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
