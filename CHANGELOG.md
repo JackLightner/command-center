@@ -13,6 +13,16 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.43.0 — 2026-10-27 — Command Center gets its own window and taskbar icon
+Install it from Chrome once and it opens like a program: its own window, no tabs, its own orange C on the taskbar.
+### Added
+- Command Center can be installed as an app from Chrome's address bar. It opens in its own window, and clicking the
+  icon again brings back the open window instead of a second copy.
+- The Command Center shortcut opens that window, starting the dashboard first if it isn't running. Once it's pinned,
+  the pinned icon and the open window are one taskbar button.
+### Changed
+- The window and taskbar now say "Command Center".
+
 ## 0.42.0 — 2026-10-25 — A Campaigns overview laid out like Today
 One page that shows how a campaign is going, what's moving and what's coming, with a calendar of the whole campaign.
 ### Added

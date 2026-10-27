@@ -1,4 +1,5 @@
-"""Draw web/favicon.ico (for the Windows shortcuts) from the same shapes as web/favicon.svg.
+"""Draw web/favicon.ico (for the Windows shortcuts) and web/icon-192.png / icon-512.png (the installed app's icons,
+listed in web/manifest.webmanifest) from the same shapes as web/favicon.svg.
 
     python tools/make_icon.py
 
@@ -14,6 +15,7 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "web", "favicon.ico")
 SIZES = (16, 24, 32, 48, 64, 256)
+APP_SIZES = (192, 512)          # web/icon-<n>.png
 
 BG = (0xd9, 0x77, 0x57)        # rect fill
 FG = (0x1f, 0x1e, 0x1c)        # arc stroke
@@ -79,6 +81,10 @@ def main():
     with open(OUT, "wb") as f:
         f.write(head + entries + b"".join(frames))
     print(f"{os.path.relpath(OUT, ROOT)} written ({offset // 1024} KB, sizes {', '.join(map(str, SIZES))}).")
+    for n in APP_SIZES:
+        with open(os.path.join(ROOT, "web", f"icon-{n}.png"), "wb") as f:
+            f.write(render(n))
+    print(f"web/icon-{{{','.join(map(str, APP_SIZES))}}}.png written.")
 
 
 if __name__ == "__main__":

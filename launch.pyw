@@ -1,4 +1,4 @@
-"""Opens Command Center: starts the server in the background if it isn't running yet, then opens the page.
+"""Opens Command Center: starts the server in the background if it isn't running yet, then opens the app window.
 
     pythonw launch.pyw                 the Command Center shortcut (Start menu / desktop)
     pythonw launch.pyw --no-browser    at sign-in: just start the server
@@ -6,6 +6,9 @@
 No window anywhere: the server runs under pythonw. Its log is logs/server.log (previous run: server.old.log),
 startup + errors only. Stop it with stop.bat. PORT picks another port (default 5000).
 Python starts once here and once for the server; dependencies are installed only if the server can't start.
+The window: Chrome's installed Command Center app (its Start menu shortcut, made when you install it from Chrome's
+address bar), else a Chrome app window, else the default browser. tools/install_shortcuts.ps1 gives this launcher's
+shortcuts that app's taskbar identity, so the pinned icon and the window are one taskbar button.
 """
 import os
 import socket
@@ -17,6 +20,11 @@ import webbrowser
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("PORT", 5000))
 URL = f"http://127.0.0.1:{PORT}"
+CHROME_APP = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Chrome Apps",
+                          "Command Center.lnk")
+CHROME = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+          r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+          os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\Application\chrome.exe"))
 LOGS = os.path.join(ROOT, "logs")
 LOG = os.path.join(LOGS, "server.log")
 WAIT = 30          # seconds to wait for the server to answer
@@ -78,6 +86,17 @@ def fail():
     sys.exit(1)
 
 
+def open_window():
+    if PORT == 5000 and os.path.exists(CHROME_APP):     # the app was installed from port 5000
+        os.startfile(CHROME_APP)        # its manifest brings back a window that's already open
+        return
+    chrome = next((p for p in CHROME if os.path.exists(p)), None)
+    if chrome:
+        subprocess.Popen([chrome, f"--app={URL}"], creationflags=subprocess.DETACHED_PROCESS)
+    else:
+        webbrowser.open(URL)
+
+
 def main():
     if not up():
         if not wait_for(start_server()):
@@ -87,7 +106,7 @@ def main():
             if not wait_for(start_server()):
                 fail()
     if "--no-browser" not in sys.argv and not os.environ.get("NOBROWSER"):
-        webbrowser.open(URL)
+        open_window()
 
 
 if __name__ == "__main__":

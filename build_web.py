@@ -19,6 +19,7 @@ OUT = os.path.join(ROOT, "web", "index.html")
 PRINT_OUT = os.path.join(ROOT, "web", "print.html")
 
 HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
+            '<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#1f1e1c">\n'   # installable app
             '<link rel="stylesheet" href="live.css">\n<link rel="stylesheet" href="wrapup.css">\n'
             '<link rel="stylesheet" href="reorder.css">\n<link rel="stylesheet" href="campaigns.css">\n'
             '<link rel="stylesheet" href="notebook.css">\n<link rel="stylesheet" href="boards.css">\n'
@@ -45,6 +46,7 @@ def main():
         sys.exit("mockups/board.html doesn't look like a full page; nothing written.")
 
     html = html.replace("</head>", HEAD_ADD + "</head>", 1)
+    html = re.sub(r"<title>[^<]*</title>", "<title>Command Center</title>", html, count=1)   # the app window's name
     html = re.sub(r"<body([^>]*)>",
                   lambda m: '<body%s>\n%s' % (_with_class(m.group(1), "live-loading"), BODY_ADD),
                   html, count=1)

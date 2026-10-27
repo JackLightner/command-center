@@ -223,4 +223,15 @@ assert r.status_code == 200 and {"cards", "projects", "tests", "log", "weeks", "
 live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
 assert "'owns'" in live and "setPeople(boot.people)" in live and "window.livePeople" in live,     "live.js must track owners as a list, load people from the server and expose livePeople"
 assert "owners" in live and "ownerIds(" in live
+# installable app: Chrome installs it from the manifest (own window and taskbar icon); the launcher opens it
+assert '<link rel="manifest" href="manifest.webmanifest">' in html and "<title>Command Center</title>" in html
+r = c.get("/manifest.webmanifest", headers=H)
+assert r.status_code == 200 and r.mimetype == "application/manifest+json"
+man = r.get_json(force=True)
+assert man["id"] == "/" and man["start_url"] == "/" and man["display"] == "standalone" and man["name"] == "Command Center", \
+    "changing the manifest id or start page makes Chrome treat it as a different app"
+for icon in man["icons"]:
+    r = c.get("/" + icon["src"], headers=H)
+    n = int(icon["sizes"].split("x")[0])
+    assert r.status_code == 200 and r.data[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(r.data[16:20], "big") == n, icon["src"]
 print("web build test passed")

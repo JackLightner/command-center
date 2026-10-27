@@ -445,11 +445,18 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 
 ## Commands (Windows, Python 3.13 per-user)
 - Run app: the "Command Center" shortcut (Start menu, desktop) = `pythonw launch.pyw`: if nothing answers on the port
-  it starts `pythonw app/api.py` detached with no window, waits for it, then opens the browser (`--no-browser` or
+  it starts `pythonw app/api.py` detached with no window, waits for it, then opens the window (`--no-browser` or
   `NOBROWSER` skips that; `PORT` picks the port). The Startup-folder shortcut runs it with `--no-browser` at sign-in.
   Dependencies are installed only if the server fails to start and `import flask, mcp` fails; a failure shows a message box.
-  `tools/install_shortcuts.ps1` (re)creates the three shortcuts; `tools/make_icon.py` draws `web/favicon.ico` from the
-  favicon's shapes. `python app/api.py` itself runs `seed.main()` and `build_web.main()` before serving (one Python start;
+  The window (`open_window`): Chrome's installed app (`web/manifest.webmanifest`, id `/`, installed from
+  http://127.0.0.1:5000; Chrome's shortcut `Start Menu\Programs\Chrome Apps\Command Center.lnk`, only used on port 5000),
+  else `chrome --app=URL`, else the default browser. The manifest's `launch_handler` focus-existing reuses an open window.
+  `tools/install_shortcuts.ps1` (re)creates the three shortcuts and, once the app is installed, copies the Chrome app
+  shortcut's AppUserModelID onto the Start menu + desktop ones (C# `Aumid` helper), so a pinned launcher and the app window
+  share one taskbar button; re-run it after (re)installing the app. Never change the manifest `id` / `start_url` or the
+  host/port: Chrome would see a different app. `tools/make_icon.py` draws `web/favicon.ico` and the app icons
+  `web/icon-192.png` / `icon-512.png` from the favicon's shapes; build_web.py links the manifest and sets the page title to
+  "Command Center". `python app/api.py` itself runs `seed.main()` and `build_web.main()` before serving (one Python start;
   a broken mockup keeps the last good index.html). `start-hidden.bat` just calls launch.pyw; `start.bat` runs the
   server in a console. `stop.bat` stops it. Log: `logs/server.log` (previous run: `server.old.log`), startup + errors
   only (`DASHBOARD_QUIET=1`). Most startup time is the antivirus scanning each file Python opens: keep the launcher
