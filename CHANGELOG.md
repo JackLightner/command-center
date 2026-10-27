@@ -13,6 +13,22 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.51.0 — 2026-10-27 — Usage — milestone
+A new Usage page under Admin shows where your week went: your focus time, your work and how you use the app.
+### Added
+- Admin › Usage, one week at a time (Monday to Sunday), with arrows to step back through earlier weeks.
+- Five numbers at the top: focused time, focus sessions, how much of your focus went to revenue-linked work, tasks
+  finished and time in the app, each against the week before.
+- Focus: twelve weeks of focused time, a weekday by hour map of when you focus, your top tasks, timer habits (planned
+  against actual time, time added, pauses, how sessions ended) and your time by loop, channel and project.
+- Work: tasks created and finished, edits and the fields you change most, due dates moved and the tasks slipping
+  most, and how much was done by you and how much by Claude.
+- The app: time on each page, Ctrl K searches and the ones where you opened nothing, board changes, Undo and the
+  buttons you use most.
+- Claude can read the same week with get_usage_report.
+### Changed
+- The Admin menu now opens Usage first; the Changelog is still one click away.
+
 ## 0.50.0 — 2026-10-27 — A record of how you use the app
 The app now notes which pages you use, for how long, and which tools, without changing anything you see.
 ### Added

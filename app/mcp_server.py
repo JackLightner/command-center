@@ -396,6 +396,16 @@ def get_focus_sessions(start: str | None = None, end: str | None = None, task_id
 
 
 @mcp.tool()
+def get_usage_report(week_start: str | None = None) -> dict:
+    """The Usage page's numbers for one week (Monday to Sunday; any day picks its week; default this week): focused
+    time (total, vs last week, by loop / channel / project with tags as they were when each session started, top
+    tasks, 12-week trend, a weekday x hour heatmap, timer habits and outcomes), work (tasks created / finished,
+    edits and the fields edited most, due dates moved and the tasks slipping most, Jack vs Claude), and the app
+    (active time, time per page, Ctrl K searches and the ones that found nothing, board changes, Undo, buttons)."""
+    return db.usage_report(week_start)
+
+
+@mcp.tool()
 def get_ui_events(start: str | None = None, end: str | None = None, kind: str | None = None,
                   limit: int = 1000) -> list[dict]:
     """What Jack did in the page itself, newest first (default the last 7 days). kind: view (a page on screen,

@@ -22,7 +22,7 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 8 and "</body>" in html
+assert html.count("<script src=") == 9 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
@@ -63,6 +63,14 @@ focusjs = open(os.path.join(ROOT, "web", "focus.js"), encoding="utf-8").read()
 focuscss = open(os.path.join(ROOT, "web", "focus.css"), encoding="utf-8").read()
 assert 'data-fo="spinnow"' in focusjs and "putTime" in focusjs and 'data-tl="8"' in focuscss, "choice screen / long clock"
 # focus on any task: a play button on board rows and cards, a session kept on the server as it runs
+# Admin > Usage: usage.js after admin.js, a page of its own inside #v-admin, Today's card classes
+assert html.index('src="usage.js"') > html.index('src="admin.js"') and 'href="usage.css"' in html
+r = c.get("/usage.js", headers=H)
+assert r.status_code == 200 and "dataset.page = 'usage'" in r.get_data(as_text=True)
+adminjs = open(os.path.join(ROOT, "web", "admin.js"), encoding="utf-8").read()
+assert 'class="adm-page" data-page="changelog"' in adminjs and "admin:page" in adminjs and "ADM.route = onRoute" in adminjs
+for hook in ('class="score"', 'class="score-b"', ".sc-l{", ".sc-v{", ".sc-d{", ".dl.up", "function chip(", "var LOOPS="):
+    assert hook in html, "usage.js needs the mockup's " + hook
 # page events: track.js after focus.js, reading the mockup's own state and functions
 assert html.index('src="track.js"') > html.index('src="focus.js"')
 r = c.get("/track.js", headers=H)

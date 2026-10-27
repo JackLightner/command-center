@@ -126,6 +126,10 @@ assert call("post", "/api/ui-events", json={"events": [{"kind": "spy"}]}).status
 assert call("post", "/api/ui-events", json={}).status_code == 400
 assert [e["kind"] for e in call("get", "/api/ui-events").json] == ["action", "view"]
 assert len(call("get", "/api/ui-events?kind=view").json) == 1
+us = call("get", "/api/usage")
+assert us.status_code == 200 and us.json["week"]["current"] and us.json["app"]["pages"][0]["page"] == "projects"
+assert call("get", "/api/usage?week=2026-10-07").json["week"]["start"] == "2026-10-05"
+assert call("get", "/api/usage?week=soon").status_code == 400
 facts = call("get", "/api/wrapup/facts").json
 assert any(t["title"] == "Wrap A" for t in facts["completed"]["tasks"]) and facts["session"]["sessions"] == 1
 assert facts["next_day_label"] in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")

@@ -4091,6 +4091,214 @@ def list_ui_events(start=None, end=None, kind=None, limit=1000):
     return rows
 
 
+# ---------------------------------------------------------------- usage report (Admin > Usage)
+
+USAGE_WEEKS = 12                       # weeks of focused time in the trend
+USAGE_TOP = 10                         # rows in each top list
+
+
+def _monday(d):
+    return d - timedelta(days=d.weekday())
+
+
+def _week_label(ws, we):
+    return (f"{ws:%b} {ws.day} – {we.day}" if ws.month == we.month else f"{ws:%b} {ws.day} – {we:%b} {we.day}")
+
+
+def _dt(s):
+    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
+
+
+def _spread_hours(heat, start, end, seconds):
+    """Add `seconds` to heat[weekday][hour] across the wall-clock span start..end, in proportion to each hour's share."""
+    if seconds <= 0:
+        return
+    span = (end - start).total_seconds()
+    if span <= 0:
+        heat[start.weekday()][start.hour] += seconds
+        return
+    t = start
+    while t < end:
+        nxt = min(end, t.replace(minute=0, second=0) + timedelta(hours=1))
+        heat[t.weekday()][t.hour] += seconds * (nxt - t).total_seconds() / span
+        t = nxt
+
+
+def _top(counts, key="key", n=USAGE_TOP):
+    return [{key: k, "n": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0])))[:n]]
+
+
+def usage_report(week_start=None):
+    """How a week went (Monday to Sunday; default this week; any day picks its week), from the focus sessions, the
+    activity record and the page events. Returns week {start, end, label, prev, next, current}; focus {seconds,
+    sessions, task_count, done, revenue_seconds, prior_seconds, prior_sessions, by_loop, by_channel (a session's time
+    split evenly over its task's channels), by_project, tasks (top tasks), trend (focused seconds per week, last 12),
+    heat (7 x 24 seconds, Monday first), habits (planned / final / focused averages, time added, pauses, time's up,
+    outcomes, picked)}; work {created, completed, prior_created, prior_completed, subtasks_completed, tests_started,
+    tests_closed, comments, edits, fields (most edited), reschedules, rescheduled_days, slipping (tasks moved most),
+    actors (ui / claude)}; app {active_seconds, prior_active_seconds, days_used, pages (seconds and visits per page),
+    searches, misses, missed (queries that found nothing or were left), picked, board (changes by kind), threads,
+    fields, undo, actions}. Tags are as they were when each session started."""
+    ws = _monday(_d(_check_date(week_start) or _today()))
+    we = ws + timedelta(days=6)
+    S, E = ws.isoformat(), we.isoformat()
+    PS, PE = (ws - timedelta(days=7)).isoformat(), (ws - timedelta(days=1)).isoformat()
+    this_monday = _monday(_nowdt().date())
+    with tx() as c:
+        _close_stale_focus(c)
+        sess = _rows(c.execute("SELECT * FROM focus_sessions WHERE day BETWEEN ? AND ? ORDER BY started_at, id", (S, E)),
+                     _focus_out)
+        prior = c.execute("SELECT COALESCE(SUM(focused_seconds), 0), COUNT(*) FROM focus_sessions WHERE day BETWEEN ? AND ?",
+                          (PS, PE)).fetchone()
+        ids = [s["id"] for s in sess]
+        events = _rows(c.execute(f"SELECT * FROM focus_events WHERE session_id IN ({','.join('?' * len(ids))}) ORDER BY id",
+                                 ids)) if ids else []
+        t0 = (ws - timedelta(weeks=USAGE_WEEKS - 1)).isoformat()
+        weekly = {}
+        for d, secs in c.execute("SELECT day, focused_seconds FROM focus_sessions WHERE day BETWEEN ? AND ?", (t0, E)):
+            k = _monday(_d(d)).isoformat()
+            weekly[k] = weekly.get(k, 0) + secs
+        acts = _rows(c.execute("SELECT kind, actor, entity_id, title, detail FROM activity_log WHERE day BETWEEN ? AND ?",
+                               (S, E)))
+        prior_kinds = dict(c.execute("SELECT kind, COUNT(*) FROM activity_log WHERE day BETWEEN ? AND ? AND kind IN "
+                                     "('task_created','task_completed') GROUP BY kind", (PS, PE)).fetchall())
+        app_now = c.execute("SELECT COALESCE(SUM(active_seconds), 0), COUNT(DISTINCT day) FROM sessions "
+                            "WHERE day BETWEEN ? AND ?", (S, E)).fetchone()
+        app_prior = c.execute("SELECT COALESCE(SUM(active_seconds), 0) FROM sessions WHERE day BETWEEN ? AND ?",
+                              (PS, PE)).fetchone()[0]
+        ui = _rows(c.execute("SELECT kind, view, detail FROM ui_events WHERE day BETWEEN ? AND ?", (S, E)))
+
+    # ---- focus
+    by_loop, by_channel, by_project, tasks, outcomes, picked = {}, {}, {}, {}, {}, {}
+    heat = [[0.0] * 24 for _ in range(7)]
+    for s in sess:
+        secs = s["focused_seconds"]
+        by_loop[s["loop"]] = by_loop.get(s["loop"], 0) + secs
+        by_project[s["project"]] = by_project.get(s["project"], 0) + secs
+        chans = s["channels"] or [None]
+        for ch in chans:
+            by_channel[ch] = by_channel.get(ch, 0) + secs / len(chans)
+        t = tasks.setdefault(s["task_id"], {"task_id": s["task_id"], "title": s["title"], "loop": s["loop"],
+                                            "sessions": 0, "seconds": 0, "done": False})
+        t["sessions"] += 1
+        t["seconds"] += secs
+        t["title"] = s["title"] or t["title"]
+        t["done"] = t["done"] or s["outcome"] == "done"
+        outcomes[s["outcome"] or "running"] = outcomes.get(s["outcome"] or "running", 0) + 1
+        picked[s["picked"]] = picked.get(s["picked"], 0) + 1
+        end = _dt(s["ended_at"] or s["last_seen_at"])
+        _spread_hours(heat, _dt(s["started_at"]), end, secs)
+    ev_kinds, added_sessions, added_min, paused_sessions = {}, set(), 0, set()
+    for e in events:
+        ev_kinds[e["kind"]] = ev_kinds.get(e["kind"], 0) + 1
+        if e["kind"] in ("add_time", "more") and (e["minutes"] or 0) > 0:
+            added_sessions.add(e["session_id"])
+            added_min += e["minutes"]
+        if e["kind"] == "pause":
+            paused_sessions.add(e["session_id"])
+    n = len(sess)
+    avg = (lambda xs: round(sum(xs) / len(xs), 1) if xs else None)
+
+    def rank(d, key):
+        return [{key: k, "seconds": round(v)} for k, v in sorted(d.items(), key=lambda kv: (-kv[1], str(kv[0])))]
+
+    focus = {
+        "seconds": sum(s["focused_seconds"] for s in sess), "sessions": n, "task_count": len(tasks),
+        "done": outcomes.get("done", 0),
+        "revenue_seconds": sum(s["focused_seconds"] for s in sess if s["revenue_linked"]),
+        "prior_seconds": prior[0], "prior_sessions": prior[1],
+        "by_loop": rank(by_loop, "loop"), "by_channel": rank(by_channel, "channel"),
+        "by_project": rank(by_project, "project")[:USAGE_TOP],
+        "tasks": sorted(tasks.values(), key=lambda t: -t["seconds"])[:USAGE_TOP],
+        "trend": [{"week_start": (ws - timedelta(weeks=i)).isoformat(),
+                   "seconds": weekly.get((ws - timedelta(weeks=i)).isoformat(), 0)} for i in range(USAGE_WEEKS - 1, -1, -1)],
+        "heat": [[round(v) for v in row] for row in heat],
+        "habits": {
+            "planned_minutes": avg([s["planned_minutes"] for s in sess]),
+            "final_minutes": avg([s["final_minutes"] for s in sess]),
+            "focused_minutes": avg([s["focused_seconds"] / 60 for s in sess]),
+            "added_sessions": len(added_sessions), "added_minutes": added_min,
+            "set_time": ev_kinds.get("set_time", 0),
+            "pauses": ev_kinds.get("pause", 0), "paused_sessions": len(paused_sessions),
+            "time_up": ev_kinds.get("time_up", 0), "keep_going": ev_kinds.get("keep_going", 0),
+            "more": ev_kinds.get("more", 0), "stepped_away": ev_kinds.get("minimize", 0),
+            "outcomes": outcomes, "picked": picked,
+        },
+    }
+
+    # ---- work, from the activity record
+    kinds, fields, slipping, actors = {}, {}, {}, {}
+    days_moved = 0
+    for a in acts:
+        kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
+        if a["actor"] in ("ui", "claude"):
+            actors[a["actor"]] = actors.get(a["actor"], 0) + 1
+        d = json.loads(a["detail"]) if a["detail"] else {}
+        if a["kind"].endswith("_edited"):
+            for f in d.get("changes") or {}:
+                fields[f] = fields.get(f, 0) + 1
+        if a["kind"] == "task_rescheduled":
+            days_moved += d.get("days", 0)
+            t = slipping.setdefault(a["entity_id"], {"task_id": a["entity_id"], "title": a["title"], "times": 0, "days": 0})
+            t["times"] += 1
+            t["days"] += d.get("days", 0)
+            t["title"] = a["title"]
+    work = {
+        "created": kinds.get("task_created", 0), "completed": kinds.get("task_completed", 0),
+        "prior_created": prior_kinds.get("task_created", 0), "prior_completed": prior_kinds.get("task_completed", 0),
+        "subtasks_completed": kinds.get("subtask_completed", 0), "tests_started": kinds.get("test_started", 0),
+        "tests_closed": kinds.get("test_closed", 0), "comments": kinds.get("comment_added", 0),
+        "edits": sum(v for k, v in kinds.items() if k.endswith("_edited")),
+        "fields": _top(fields, "field"),
+        "reschedules": kinds.get("task_rescheduled", 0), "rescheduled_days": days_moved,
+        "slipping": sorted(slipping.values(), key=lambda t: (-t["times"], -t["days"]))[:USAGE_TOP],
+        "actors": actors,
+    }
+
+    # ---- the app, from the sessions and the page events
+    pages, misses, picks, board, flds, actions = {}, {}, {}, {}, {}, {}
+    searches = threads = undo = 0
+    for u in ui:
+        d = json.loads(u["detail"]) if u["detail"] else {}
+        k = u["kind"]
+        if k == "view":
+            p = pages.setdefault(u["view"] or "other", {"page": u["view"] or "other", "seconds": 0, "visits": 0})
+            p["seconds"] += d.get("seconds", 0)
+            p["visits"] += 1
+        elif k == "search":
+            searches += 1
+            got = d.get("picked") or "none"
+            picks[got] = picks.get(got, 0) + 1
+            if got == "none" and d.get("query"):
+                q = d["query"].lower()
+                misses[q] = misses.get(q, 0) + 1
+        elif k == "board":
+            board[d.get("change")] = board.get(d.get("change"), 0) + 1
+        elif k == "open":
+            if d.get("what") == "thread":
+                threads += 1
+            elif d.get("field"):
+                flds[d["field"]] = flds.get(d["field"], 0) + 1
+        elif k == "undo":
+            undo += 1
+        elif k == "action":
+            key = f"{d.get('area')}/{d.get('action')}"
+            actions[key] = actions.get(key, 0) + 1
+    app = {
+        "active_seconds": app_now[0], "days_used": app_now[1], "prior_active_seconds": app_prior,
+        "pages": sorted(pages.values(), key=lambda p: -p["seconds"]),
+        "searches": searches, "misses": sum(misses.values()), "missed": _top(misses, "query"), "picked": picks,
+        "board": board, "threads": threads, "fields": _top(flds, "field"), "undo": undo,
+        "actions": _top(actions, "action", 15),
+    }
+    return {
+        "week": {"start": S, "end": E, "label": _week_label(ws, we), "prev": (ws - timedelta(days=7)).isoformat(),
+                 "next": (ws + timedelta(days=7)).isoformat() if ws < this_monday else None,
+                 "current": ws == this_monday},
+        "focus": focus, "work": work, "app": app,
+    }
+
+
 def _whole(v, name):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or int(v) != v:
         raise DashboardError(f"{name} must be a whole number")

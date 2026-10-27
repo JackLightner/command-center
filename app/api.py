@@ -234,6 +234,11 @@ def ui_events_list():
     return jsonify(db.list_ui_events(a.get("start"), a.get("end"), a.get("kind"), qint("limit", 1000)))
 
 
+@app.get("/api/usage")
+def usage():
+    return jsonify(db.usage_report(request.args.get("week")))
+
+
 @app.get("/api/stats")
 def stats():
     a = request.args

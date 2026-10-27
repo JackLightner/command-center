@@ -1,0 +1,108 @@
+/* Admin › Usage (web/usage.js). Classes all start us-. Cards reuse Today's .score / .sc; everything else is drawn
+   in one neutral ink so nothing competes with the app's orange actions. */
+
+.us .vhead{align-items:center}
+.us-week{display:flex;align-items:center;gap:4px}
+.us-week .btn.ghost{width:32px;padding:0;justify-content:center}
+.us-week .btn:disabled{opacity:.35;pointer-events:none}
+.us-prev .ic{transform:rotate(180deg)}
+.us-wl{min-width:150px;text-align:center;font-size:14px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.us-week [data-us="now"]{margin-left:8px}
+.us-body{display:flex;flex-direction:column;gap:22px;max-width:1180px}
+.us-note,.us-empty{color:var(--text-3);font-size:14px}
+.us-note{padding:18px 0}
+.us-mute{color:var(--text-3)}
+
+/* the five cards: Today's At A Glance */
+.us-score{margin:0}
+.us-score .score-b{grid-template-columns:repeat(5,minmax(0,1fr))}
+.us-score .sc:first-child{border-left:0}
+.us-score .sc-v{font-size:34px}
+.us-score .sc-d{margin-bottom:0;min-height:22px}
+.us-sub{font-size:15px;color:var(--text-3)}
+
+/* sections */
+.us-h{font:400 22px/1.2 var(--serif);margin:14px 0 -6px}
+.us-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
+.us-main,.us-side{display:flex;flex-direction:column;gap:22px;min-width:0}
+.us-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 22px 20px;min-width:0}
+.us-card h2{font-size:16px;font-weight:600;margin-bottom:14px}
+.us-card h3{font-size:13px;font-weight:600;color:var(--text-3);margin:18px 0 8px}
+
+/* horizontal bars */
+.us-bars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.us-bars li{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(40px,1fr) auto;align-items:center;gap:12px;font-size:14px}
+.us-bl{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.us-bt{height:8px;border-radius:4px;background:rgba(250,246,236,.05);overflow:hidden}
+.us-bt i{display:block;height:100%;border-radius:4px;background:var(--text-2);opacity:.75}
+.us-bv{color:var(--text);font-variant-numeric:tabular-nums;text-align:right;min-width:80px}
+.us-bv small{color:var(--text-3);font-size:12px;margin-left:6px}
+.us-card .us-dl + .us-bars{margin-top:16px}
+
+/* 12 weeks of focus */
+.us-tcs{display:flex;align-items:flex-end;gap:6px;height:150px;border-bottom:1px solid var(--line-2)}
+.us-tc{flex:1;height:100%;display:flex;align-items:flex-end}
+.us-tc i{display:block;width:100%;border-radius:4px 4px 0 0;background:var(--text-3);opacity:.55;transition:opacity .15s}
+.us-tc.now i{background:var(--text);opacity:.9}
+.us-tc:hover i{opacity:1}
+.us-tax{display:flex;gap:6px;margin-top:6px;font-size:12px;color:var(--text-3)}
+.us-tax span{flex:1;min-width:0;white-space:nowrap;overflow:visible;text-align:center}
+
+/* weekday x hour */
+.us-scroll{overflow-x:auto;padding-bottom:2px}
+.us-heat{display:grid;grid-template-columns:34px repeat(var(--cols),minmax(18px,1fr));gap:3px;min-width:max-content;font-size:11px;color:var(--text-3)}
+.us-heat i{display:block;height:20px;border-radius:4px;background:rgba(250,246,236,calc(.04 + var(--a) * .8))}
+.us-hh{text-align:left;white-space:nowrap}
+.us-hd{line-height:20px}
+
+/* tables */
+.us-tbl{width:100%;border-collapse:collapse;font-size:14px}
+.us-tbl th{font-weight:500;color:var(--text-3);text-align:left;font-size:12px;padding:0 8px 8px 0;border-bottom:1px solid var(--line)}
+.us-tbl td{padding:9px 8px 9px 0;border-bottom:1px solid var(--line);color:var(--text-2);vertical-align:middle}
+.us-tbl tr:last-child td{border-bottom:0}
+.us-tbl .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.us-tt{display:flex;align-items:center;gap:8px;color:var(--text)}
+.us-done{color:var(--good);display:inline-flex}
+.us-done .ic{width:14px;height:14px}
+
+/* numbers as a list */
+.us-dl{display:flex;flex-direction:column;gap:10px;margin:0}
+.us-dl.us-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:14px 22px}
+.us-st{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.us-cols .us-st{flex-direction:column;justify-content:flex-start;gap:2px}
+.us-st dt{color:var(--text-2)}
+.us-st dd{margin:0;color:var(--text);font-variant-numeric:tabular-nums;text-align:right}
+.us-cols .us-st dd{text-align:left;font-size:20px;font-weight:600}
+
+/* you vs Claude */
+.us-split{margin-top:18px}
+.us-sp{display:block;height:8px;border-radius:4px;background:rgba(250,246,236,.14);overflow:hidden}
+.us-sp i{display:block;height:100%;background:var(--text-2);border-right:2px solid var(--surface)}
+.us-spl{display:flex;justify-content:space-between;font-size:13px;color:var(--text-3);margin-top:6px}
+
+.us-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.us-list li{display:flex;justify-content:space-between;gap:12px;color:var(--text-2)}
+.us-list b{font-weight:500;color:var(--text-3);font-variant-numeric:tabular-nums}
+
+@media (max-width:1280px){
+  .us-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .us-score .score-b{grid-template-columns:repeat(6,minmax(0,1fr))}        /* three cards, then two wider ones */
+  .us-score .sc:nth-child(-n+3){grid-column:span 2}
+  .us-score .sc:nth-child(n+4){grid-column:span 3;border-top:1px solid var(--line)}
+  .us-score .sc:nth-child(4){border-left:0}
+}
+@media (max-width:860px){
+  .us-grid{grid-template-columns:minmax(0,1fr)}
+  .us .vhead{flex-wrap:wrap;gap:10px}
+}
+@media (max-width:560px){
+  .us-score .score-b{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .us-score .sc:nth-child(n){grid-column:auto}
+  .us-score .sc{border-left:1px solid var(--line);border-top:1px solid var(--line);padding:16px}
+  .us-score .sc:nth-child(odd){border-left:0}
+  .us-score .sc:nth-child(-n+2){border-top:0}
+  .us-score .sc-v{font-size:28px}
+  .us-card{padding:16px}
+  .us-wl{min-width:0}
+}
+@media (prefers-reduced-motion:reduce){.us-tc i{transition:none}}

@@ -407,4 +407,32 @@ for bad in ([], "x", [{"kind": "nap"}], [{"kind": "view"}], [{"kind": "view", "s
 assert len(db.list_ui_events("2026-10-22", "2026-10-22")) == 7, "a refused batch writes nothing"
 assert raises(db.list_ui_events, kind="nap") and raises(db.list_ui_events, "2026-10-23", "2026-10-22")
 assert db.export_all()["ui_events"]
+
+# ------------------------------------------------ the Usage page (usage_report)
+clock.at(2026, 10, 23, 12, 0)
+ur = db.usage_report("2026-10-21")                                    # any day picks its week
+assert ur["week"] == {"start": "2026-10-19", "end": "2026-10-25", "label": "Oct 19 – 25", "prev": "2026-10-12",
+                      "next": None, "current": True}
+assert db.usage_report("2026-10-12")["week"]["next"] == "2026-10-19" and not db.usage_report("2026-10-12")["week"]["current"]
+fo, wk, ap = ur["focus"], ur["work"], ur["app"]
+week_sessions = db.list_focus_sessions("2026-10-19", "2026-10-25", events=False)
+assert fo["sessions"] == len(week_sessions) and fo["seconds"] == sum(s["focused_seconds"] for s in week_sessions) > 0
+assert abs(sum(r["seconds"] for r in fo["by_channel"]) - fo["seconds"]) <= len(fo["by_channel"]), "channel split adds up"
+assert abs(sum(map(sum, fo["heat"])) - fo["seconds"]) <= 24 * 7 and len(fo["heat"]) == 7 and len(fo["heat"][0]) == 24
+ch = {r["channel"]: r["seconds"] for r in fo["by_channel"]}
+assert ch["SEO"] == ch["CRO"] > 0, "a session's time is split evenly over its task's channels"
+assert fo["trend"][-1] == {"week_start": "2026-10-19", "seconds": fo["seconds"]} and len(fo["trend"]) == 12
+assert fo["revenue_seconds"] == sum(s["focused_seconds"] for s in week_sessions if s["revenue_linked"])
+assert fo["habits"]["outcomes"]["abandoned"] == 2 and fo["habits"]["outcomes"]["switched"] == 1
+assert fo["habits"]["added_minutes"] == 10 and fo["habits"]["pauses"] == 1 and fo["habits"]["picked"]["direct"] >= 1
+assert fo["tasks"][0]["seconds"] == max(t["seconds"] for t in fo["tasks"]) and fo["task_count"] == len({s["task_id"] for s in week_sessions})
+assert wk["reschedules"] == len(db.get_activity("2026-10-19", "2026-10-25", kind="task_rescheduled", limit=500))
+assert wk["edits"] >= 1 and wk["fields"][0]["n"] >= 1 and wk["actors"]["claude"] >= 1
+assert {"page": "reporting/organic", "seconds": 95, "visits": 1} in ap["pages"]
+assert ap["searches"] == 2 and ap["missed"] == [{"query": "zzz", "n": 1}] and ap["picked"] == {"task": 1, "none": 1}
+assert ap["board"] == {"sort": 1} and ap["fields"] == [{"field": "prio", "n": 1}] and ap["undo"] == 1
+assert ap["actions"] == [{"action": "slash/h1", "n": 1}]
+empty = db.usage_report("2026-01-05")
+assert empty["focus"]["sessions"] == 0 and empty["focus"]["habits"]["planned_minutes"] is None and empty["app"]["pages"] == []
+assert raises(db.usage_report, "next week")
 print("wrap-up and usage tests passed")

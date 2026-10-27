@@ -64,6 +64,15 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `undo` (`#toast .tundo`, quoted titles cut), `action` (capture clicks on `.nb-tb [data-mark|turn|...]`, `#v-notebook
   [data-act]`, `#v-weekly [data-gu]`, `[data-cardact]`, `#v-admin [data-adm]`; notebook.js `slashRun` calls
   `window.track('action', {area: 'slash'})`). Today is only counted as a view. test_web.py checks the hooks exist.
+- Usage page (0.51, Admin › Usage, `#admin/usage`): `db.usage_report(week_start)` (API `GET /api/usage?week=`, MCP
+  `get_usage_report`) computes one Monday-Sunday week from `focus_sessions` / `focus_events` (tags as copied at the
+  start; channel time split evenly; `heat` 7 x 24 seconds spread over each session's wall-clock span; 12-week `trend`;
+  `habits`), `activity_log` (work: created / completed vs last week, `*_edited` fields, `task_rescheduled` = slipping,
+  ui vs claude) and `sessions` + `ui_events` (app: active time, pages, searches and `missed` queries, board, opens,
+  undo, actions). Admin has sub-pages now: each is a `.adm-page[data-page]` in `#v-admin`; admin.js `onRoute` shows the
+  one in the address (`#admin` -> usage), fires `admin:page`, and `__admin.route()` lets a later script re-route.
+  `web/usage.js` + `usage.css` (classes `us-`, injected after admin.js) add the usage page: Today's `.score .sc` cards,
+  HTML bars (`bars`, `trend`), the heatmap (`heat`), one neutral ink (loops share one colour, orange is for actions).
   open and active (page pings once a minute while you are using it; a reload within 30 minutes
   continues the session). `wrapups` has the note and `finished_at` (set the first time only).
   `daily_plans` has kind `plan` (tomorrow's Top 3 chosen at wrap-up) and kind `snapshot` (who was in a

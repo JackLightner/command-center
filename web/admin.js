@@ -1,10 +1,12 @@
-/* Admin menu (bottom of the sidebar) and its pages, starting with the Changelog (#admin/changelog).
-   Injected by build_web.py after campaigns.js. Reads /api/changelog, which comes from CHANGELOG.md.
-   Classes all start `adm-`. Later this menu grows into the user section (#me/...). */
+/* Admin menu (bottom of the sidebar) and its pages: Usage (#admin/usage, drawn by usage.js) and the Changelog
+   (#admin/changelog). Injected by build_web.py after campaigns.js. Reads /api/changelog, which comes from CHANGELOG.md.
+   Each page is a `.adm-page[data-page]` inside #v-admin; onRoute shows the one the address names and fires
+   `admin:page` (detail = its name). Another script adds a page by appending its own `.adm-page` and calling
+   window.__admin.route(). Classes all start `adm-`. Later this menu grows into the user section (#me/...). */
 (function () {
   'use strict';
   var ADM = { data: null, loading: null, q: '', type: 'all', pick: null, open: {}, shut: {}, all: false };
-  var MENU = [['Changelog', '#admin/changelog']];
+  var MENU = [['Usage', '#admin/usage'], ['Changelog', '#admin/changelog']];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -60,7 +62,7 @@
     if (document.getElementById('v-admin')) return;
     view = document.createElement('section');
     view.className = 'view'; view.id = 'v-admin'; view.setAttribute('data-view', 'admin'); view.setAttribute('aria-label', 'Admin');
-    view.innerHTML = '<div class="vhead"><div><h1>Changelog</h1></div><span class="adm-v"></span></div><div class="adm-body"></div>';
+    view.innerHTML = '<div class="adm-page" data-page="changelog"><div class="vhead"><div><h1>Changelog</h1></div><span class="adm-v"></span></div><div class="adm-body"></div></div>';
     document.getElementById('main').appendChild(view);
     view.addEventListener('click', function (e) {
       var t = e.target.closest('[data-adm]'); if (!t) return;
@@ -213,8 +215,12 @@
     var hash = location.hash || '', on = /^#admin(\/|$)/.test(hash);
     if (btn) btn.classList.toggle('is-on', on);
     if (!on) return;
-    if (hash === '#admin' || hash === '#admin/') { location.replace('#admin/changelog'); return; }
-    load();
+    if (hash === '#admin' || hash === '#admin/') { location.replace('#admin/usage'); return; }
+    var page = hash.split('/')[1], pages = [].slice.call(view.querySelectorAll('.adm-page'));
+    if (!pages.some(function (p) { return p.dataset.page === page; })) page = 'changelog';   // a page whose script hasn't loaded yet
+    pages.forEach(function (p) { p.hidden = p.dataset.page !== page; });
+    if (page === 'changelog') load();
+    document.dispatchEvent(new CustomEvent('admin:page', { detail: page }));
   }
 
   function hookSearch() {
@@ -222,7 +228,7 @@
     var base = window.searchIndex;
     window.searchIndex = function () {
       var idx = base.apply(this, arguments);
-      idx.push(['Changelog', '#admin/changelog', 'Page']);
+      idx.push(['Usage', '#admin/usage', 'Page'], ['Changelog', '#admin/changelog', 'Page']);
       return idx;
     };
     window.searchIndex.admHooked = true;
@@ -235,4 +241,5 @@
   if (/^#admin/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
   onRoute();
   window.__admin = ADM;
+  ADM.route = onRoute;
 })();
