@@ -52,6 +52,9 @@
 .cmp-bx.zero b { opacity: .25; }
 .cmp-bx.now b { background: var(--text); opacity: 1; }
 .cmp-bx:hover b { opacity: 1; }
+.cmp-bx::before { content: ""; position: absolute; inset: 0 -1.5px; border-radius: 4px; background: var(--text); opacity: 0; transition: opacity .15s; pointer-events: none; }
+.cmp-bx:hover::before { opacity: .07; }
+.cmp-bars, .cmp-tip { user-select: none; -webkit-user-select: none; }
 
 /* hover details: the same panel for bars, chips and dots */
 .cmp-tp { position: relative; display: flex; min-width: 0; }
