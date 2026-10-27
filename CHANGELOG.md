@@ -13,6 +13,17 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.45.0 — 2026-10-27 — Choose your next action, or be surprised
+Next action now asks how you want to start.
+### Added
+- Clicking Next action shows your open Top 3 to pick from (Enter starts the first one, 1 to 3 start that one) and a
+  Surprise me button (S) that spins the wheel as before.
+### Changed
+- Skip brings you back to the same choice, without the task you skipped.
+- Shift+click is no longer needed to pick a task yourself.
+### Fixed
+- Sessions longer than an hour no longer crowd the ring: the clock digits get smaller past 1:00:00.
+
 ## 0.44.0 — 2026-10-27 — Each campaign has its own project
 A campaign's tasks now live in two places at once: on the campaign's Tasks tab and in its project on Projects.
 ### Added

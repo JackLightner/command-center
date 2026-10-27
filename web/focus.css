@@ -66,6 +66,9 @@ html.fo-on .toast { z-index: 80; }
 }
 .fo-time { transition: color .2s, background .15s; }
 .fo-time:hover { background: rgba(250, 246, 236, .05); }
+/* past an hour (H:MM:SS, then +H:MM:SS) the digits step down so they stay inside the ring */
+.fo-dlg[data-tl="7"] .fo-time { font-size: 42px; padding-inline: 6px; }
+.fo-dlg[data-tl="8"] .fo-time { font-size: 36px; padding-inline: 6px; }
 .fo-dlg[data-phase=spin] .fo-time, .fo-dlg[data-phase=choose] .fo-time { color: var(--text-3); }
 .fo-dlg.paused .fo-time, .fo-dlg[data-phase=over] .fo-time { color: var(--text-2); }
 .fo-in { width: 3.4ch; background: var(--surface-2); border: 1px solid var(--accent); caret-color: var(--accent); outline: none; }
@@ -92,7 +95,16 @@ html.fo-on .toast { z-index: 80; }
 }
 .fo-opt:hover { background: var(--surface-3); border-color: var(--line-2); }
 .fo-n { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: var(--text-3); background: rgba(250, 246, 236, .06); flex: none; }
-.fo-choose .btn { align-self: center; margin-top: 6px; }
+.fo-opt.def { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.fo-ot { flex: 1; min-width: 0; }
+.fo-k {
+  font: 12px var(--ui); padding: 2px 7px; border-radius: 6px; color: var(--text-3);
+  background: rgba(250, 246, 236, .08); border: 1px solid var(--line);
+}
+.fo-or { display: flex; align-items: center; gap: 12px; margin: 2px 0; font-size: 12px; color: var(--text-3); }
+.fo-or::before, .fo-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.fo-spinbtn { align-self: stretch; height: 38px; }
+.fo-spinbtn .fo-k { margin-left: 4px; }
 
 /* the clock setter */
 .fo-set { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); transition: opacity .2s; }
@@ -133,6 +145,8 @@ html.fo-on .toast { z-index: 80; }
   .fo-dlg { padding: 14px 18px 18px; gap: 14px; }
   .fo-dial { width: 216px; height: 216px; }
   .fo-time, .fo-in { font-size: 48px; }
+  .fo-dlg[data-tl="7"] .fo-time { font-size: 34px; }
+  .fo-dlg[data-tl="8"] .fo-time { font-size: 29px; }
   .fo-title { font-size: 20px; }
   .fo-acts { flex-wrap: wrap; }
   .fo-btitle { display: none; }
@@ -140,6 +154,8 @@ html.fo-on .toast { z-index: 80; }
 @media (max-height: 700px) {
   .fo-dial { width: 210px; height: 210px; }
   .fo-time, .fo-in { font-size: 46px; }
+  .fo-dlg[data-tl="7"] .fo-time { font-size: 34px; }
+  .fo-dlg[data-tl="8"] .fo-time { font-size: 29px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app, .fo-veil, .fo-slice, .fo-mark { transition: none; }

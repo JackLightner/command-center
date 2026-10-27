@@ -352,10 +352,12 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   links survive and opens them in place (closing the comment drawer); `hashCard()` + `NB.board.openCard` open a card from
   `#notebook/<id>/card/<card>` (boards.js waits for Excalidraw with `wantCard`).
 - Focus mode (Next action): `web/focus.js` + `focus.css` (classes `fo-`, injected after collapse.js). It clones the mockup's
-  `#nextBtn` (dropping its old handler) and removes `#focusbar`. Click = dim the page (`html.fo-on`, `.fo-veil`) and spin a
-  wheel of the open Top 3 (`TASKS` with `top3`, not Completed): one SVG slice per task, a marker eased over `SPIN_MS`, the
-  title rolling past; the pick is `pick(n)` (crypto random, rejection sampling). The winning slice grows into the timer
-  ring and the clock starts on landing. Shift+click = choose mode. Session state `F` lives in localStorage `focus.session`
+  `#nextBtn` (dropping its old handler) and removes `#focusbar`. Click = dim the page (`html.fo-on`, `.fo-veil`) and show the
+  choice screen (phase `choose`): the open Top 3 (`TASKS` with `top3`, not Completed) as buttons (Enter = the first, 1-3 = that
+  one) and Surprise me (S), which spins a wheel: one SVG slice per task, a marker eased over `SPIN_MS`, the title rolling past;
+  the pick is `pick(n)` (crypto random, rejection sampling). The winning slice grows into the timer ring and the clock starts
+  on landing. One open task skips the choice. Skip returns to the choice screen without the skipped tasks. `putTime` sets
+  `data-tl` on the dialog (7 = `H:MM:SS`, 8 = `+H:MM:SS`) and CSS shrinks the digits so they stay inside the ring. Session state `F` lives in localStorage `focus.session`
   and works from timestamps (`endAt`, `pausedLeft`, `focusedMs`), phases spin | choose | run | up (time's up) | over.
   Esc / veil click = minimize to `.fo-bar`; the window owns the keyboard while open (capture listener on window). Every
   animation end has a timeout fallback (`after`) because a hidden tab stalls rAF/WAAPI. Done calls the mockup's

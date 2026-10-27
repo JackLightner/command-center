@@ -111,6 +111,10 @@
   var tEl = $('.fo-time', dlg), inEl = $('.fo-in', dlg), stEl = $('.fo-state', dlg);
   var titleEl = $('.fo-title', dlg), whyEl = $('.fo-why', dlg), chipEl = $('.fo-chip', dlg), acts = $('.fo-acts', dlg), chooseEl = $('.fo-choose', dlg);
 
+  function putTime(txt) {                 // the digits step down once they pass an hour, so they stay inside the ring
+    tEl.textContent = lastShown = txt;
+    dlg.dataset.tl = txt.length >= 8 ? '8' : txt.length >= 7 ? '7' : '';
+  }
   function arc(el, start, len) {          // degrees, 0 = top, clockwise
     el.setAttribute('stroke-dasharray', Math.max(0, len) + ' 360');
     el.setAttribute('transform', 'rotate(' + (start - 90) + ' ' + C + ' ' + C + ')');
@@ -167,7 +171,7 @@
     if (p === 'over') { txt = '+' + fmt(now() - F.upAt); frac = 1; }
     else if (p === 'up') { txt = '0:00'; frac = 1; }
     else { txt = fmt(Math.max(0, l)); frac = Math.max(0, Math.min(1, l / F.setLen)); }
-    if (txt !== lastShown) { tEl.textContent = txt; lastShown = txt; }
+    if (txt !== lastShown) putTime(txt);
     var cur = slices.querySelector('.fo-slice.win');
     if (cur && (p === 'run' || p === 'over' || p === 'up')) arc(cur, 0, 360 * frac);
     stEl.textContent = p === 'up' ? 'Time’s up' : '';
@@ -226,7 +230,7 @@
   }
 
   /* ---------- opening ---------- */
-  function open(choose) {
+  function open() {
     if (F) { if (F.min) restore(); return; }
     var list = openTasks();
     if (!list.length) {
@@ -235,7 +239,7 @@
       setTimeout(function () { var c = document.getElementById('wuChoose'); if (c) { c.click(); c.focus(); } else toast('Pick your top 3 first.'); }, 80);
       return;
     }
-    F = { id: null, title: '', picked: 'spin', phase: choose && list.length > 1 ? 'choose' : 'spin', setLen: lastLen() * MIN,
+    F = { id: null, title: '', picked: 'spin', phase: list.length > 1 ? 'choose' : 'spin', setLen: lastLen() * MIN,
           endAt: 0, pausedLeft: null, focusedMs: 0, runStart: 0, upAt: 0, respin: false, respinUntil: 0, skipped: [], min: false };
     show(nextBtn.getBoundingClientRect());
     if (F.phase === 'choose') return chooseMode(list);
@@ -244,7 +248,7 @@
   function show(from) {
     lightsDown(true);
     dlg.hidden = false; bar.hidden = true;
-    tEl.textContent = lastShown = fmt(F.setLen);
+    putTime(fmt(F.setLen));
     drawActs();
     var a = fly(dlg, from, false, 560);
     if (a) dlg.classList.add('flying');
@@ -256,8 +260,9 @@
     showTask(null);
     chooseEl.hidden = false; $('.fo-reel', dlg).hidden = true;
     chooseEl.innerHTML = list.map(function (x, i) {
-      return '<button class="fo-opt" data-pick="' + i + '"><span class="fo-n">' + (i + 1) + '</span><span>' + esc(x.t) + '</span></button>';
-    }).join('') + '<button class="btn" data-fo="spinnow"><svg class="ic"><use href="#i-zap"/></svg>Spin</button>';
+      return '<button class="fo-opt' + (i ? '' : ' def') + '" data-pick="' + i + '"><span class="fo-n">' + (i + 1) + '</span><span class="fo-ot">' + esc(x.t) + '</span>' +
+        (i ? '' : '<kbd class="fo-k">Enter</kbd>') + '</button>';
+    }).join('') + '<div class="fo-or">or</div><button class="btn fo-spinbtn" data-fo="spinnow"><svg class="ic"><use href="#i-zap"/></svg>Surprise me<kbd class="fo-k">S</kbd></button>';
     chooseEl._ids = list.map(function (x) { return x.id; });
     mark.style.opacity = 0;
     drawActs();
@@ -432,18 +437,20 @@
     var list = openTasks().filter(function (x) { return skipped.indexOf(x.id) < 0; });
     if (!list.length) { clear(); close(nextBtn.getBoundingClientRect()); toast('Nothing else open in your Top 3.'); return; }
     var keepMin = F.min;
-    F = { id: null, title: '', picked: 'spin', phase: 'spin', setLen: lastLen() * MIN, endAt: 0, pausedLeft: null,
+    F = { id: null, title: '', picked: 'spin', phase: list.length > 1 ? 'choose' : 'spin', setLen: lastLen() * MIN, endAt: 0, pausedLeft: null,
           focusedMs: 0, runStart: 0, upAt: 0, respin: true, respinUntil: 0, skipped: skipped, min: false };
-    clearInterval(timer); markRow(); dlg.classList.remove('up'); bar.classList.remove('up');
+    clearInterval(timer); markRow(); dlg.classList.remove('up', 'landed', 'paused'); bar.classList.remove('up');
+    document.title = baseTitle; save();
     if (keepMin) restore(true);
-    tEl.textContent = lastShown = fmt(F.setLen);
-    spin(list.map(function (x) { return x.id; }));
+    putTime(fmt(F.setLen));
+    if (list.length > 1) { glow.classList.remove('go'); chooseMode(list); }     // the same choice screen, minus what you skipped
+    else spin(list.map(function (x) { return x.id; }));
   }
   function respin() {
     if (!F || !F.respinUntil || now() >= F.respinUntil) return;
     var list = openTasks();
     clearInterval(timer); F.respin = true; F.respinUntil = 0; F.endAt = 0; F.runStart = 0; F.focusedMs = 0;
-    F.setLen = lastLen() * MIN; tEl.textContent = lastShown = fmt(F.setLen); markRow();
+    F.setLen = lastLen() * MIN; putTime(fmt(F.setLen)); markRow();
     spin(list.map(function (x) { return x.id; }));     // a real re-spin: the same task can come up again
   }
 
@@ -470,7 +477,7 @@
   }
 
   /* ---------- events ---------- */
-  nextBtn.addEventListener('click', function (e) { open(e.shiftKey); });
+  nextBtn.addEventListener('click', function () { open(); });
   veil.addEventListener('click', function () { if (F && (F.phase === 'spin')) return skipSpin(); minimize(); });
   dlg.addEventListener('click', function (e) {
     var b = e.target.closest('[data-fo],[data-pre],[data-adj],[data-pick]');
@@ -520,6 +527,8 @@
     if (F.phase === 'spin' && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); return skipSpin(); }
     if (e.key === 'Escape') { e.preventDefault(); return F.phase === 'choose' ? end() : (F.phase === 'spin' ? skipSpin() : minimize()); }
     if (F.phase === 'choose' && /^[1-3]$/.test(e.key) && chooseEl._ids[+e.key - 1]) { e.preventDefault(); return spin(chooseEl._ids, +e.key - 1); }
+    if (F.phase === 'choose' && (e.key === 's' || e.key === 'S')) { e.preventDefault(); return spin(chooseEl._ids); }
+    if (F.phase === 'choose' && e.key === 'Enter' && !onBtn) { e.preventDefault(); return spin(chooseEl._ids, 0); }
     if (onBtn && (e.key === ' ' || e.key === 'Enter')) return;          // a focused button does its own thing
     if (e.key === ' ') { e.preventDefault(); togglePause(); }
     else if (e.key === 'Enter') { e.preventDefault(); done(); }
