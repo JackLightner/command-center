@@ -871,6 +871,7 @@ textarea.ein{line-height:1.5}
 .del .ic{width:16px;height:16px}
 .mrow:hover .del,.del:focus-visible{opacity:1}
 .del:hover{color:var(--bad);background:rgba(250,246,236,.06)}
+.mrow:has(.c-task .cin) .del{opacity:0;pointer-events:none}
 .c-com .cnt{flex:none;margin-left:auto}
 .thread{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:55;background:var(--surface);border-left:1px solid var(--line-2);box-shadow:-18px 0 48px rgba(0,0,0,.4);display:flex;flex-direction:column}
 .thread[hidden]{display:none}

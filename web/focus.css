@@ -155,6 +155,7 @@ html.fo-on .toast { z-index: 80; }
 #pboard .card .fo-go { top: 8px; right: 8px; margin-top: 0; }
 .fo-log { right: 70px; }
 #pboard .card .fo-log { right: 40px; }
+.mrow:has(.c-task .cin) .fo-go { opacity: 0; pointer-events: none; }
 
 /* log time by hand: a small form under the clock button */
 .fo-lp {
