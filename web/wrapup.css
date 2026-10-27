@@ -48,8 +48,8 @@
   padding: 12px 0 12px 2px; min-height: 84px; border-bottom: 1px solid var(--line-2); }
 .wr-slot:first-child { min-height: 104px; }
 .wr-slot:last-child { border-bottom: 0; }
-.wr-slot .wr-t { font-size: 15px; font-weight: 600; }
-.wr-slot:first-child .wr-t { font-size: 17px; }
+.wr-slot .wr-t { font-size: 16px; font-weight: 600; }
+.wr-slot:first-child .wr-t { font-size: 19px; }
 .wr-slot.empty { border-bottom-color: var(--line); }
 .wr-rank { font-family: var(--serif); font-size: 36px; font-weight: 400; line-height: 1; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .wr-slot:first-child .wr-rank { font-size: 46px; color: var(--text); }
@@ -58,22 +58,24 @@
 .wr-sm { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .wr-sm .wr-due { text-align: left; }
 /* due and priority, the same in the slots and in the list */
-.wr-due { font-size: 13px; color: var(--text-2); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.wr-due.is-hot { color: var(--accent); }
+.wr-due { font-size: 14px; color: var(--text-2); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wr-due.is-hot { color: var(--accent); font-weight: 500; }
 .wr-pri { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; height: 14px; min-width: 14px; }
 .wr-pri i { display: block; width: 3px; border-radius: 1px; background: var(--line-2); }
 .wr-pri i:nth-child(1) { height: 6px; } .wr-pri i:nth-child(2) { height: 10px; } .wr-pri i:nth-child(3) { height: 14px; }
 .wr-pri i.on { background: var(--text); }
-.wr-rev { display: block; justify-self: center; width: 7px; height: 7px; border-radius: 50%; }
+.wr-rev { display: block; justify-self: center; width: 9px; height: 9px; border-radius: 50%; }
 .wr-rev[role] { background: var(--good); }
 .wr-ctl { display: inline-flex; gap: 2px; }
 .wr-ctl .btn { height: 30px; width: 30px; padding: 0; justify-content: center; }
 .wr-ctl .btn[disabled] { opacity: .35; cursor: default; }
 .wr-ctl .up .ic { transform: rotate(-90deg); }
 .wr-ctl .down .ic { transform: rotate(90deg); }
-.wr-group { margin-bottom: 20px; }
-.wr-sub { font-size: 14px; font-weight: 600; color: var(--text); margin: 0; padding: 10px 4px; border-bottom: 1px solid var(--line-2); }
+.wr-group { margin-top: 30px; }
+.wr-group .wr-sub { font-family: var(--serif); font-size: 18px; font-weight: 400; letter-spacing: 0; color: var(--text); margin: 0; padding: 10px 4px; border-bottom: 1px solid var(--line-2); }
 .wr-group .wr-list { border-top: 0; }
+.wr-sugg .wr-t, .wr-results .wr-t { font-size: 16px; font-weight: 500; line-height: 1.4; }
+.wr-sugg .wr-row, .wr-results .wr-row { min-height: 56px; }
 .wr-cols { display: grid; grid-template-columns: minmax(0, 1fr) 56px 96px 56px 40px; column-gap: 12px; padding: 0 4px 6px; font-size: 12px; color: var(--text-3); text-align: center; }
 .wr-cols[hidden], .wr-groups[hidden] { display: none; }
 .wr-sugg .wr-row, .wr-results .wr-row { grid-template-columns: minmax(0, 1fr) 56px 96px 56px 40px; column-gap: 12px; }
@@ -136,7 +138,7 @@
 .sec-h #wuChoose + .drill { margin-left: 14px; }
 /* flat on purpose: the slots and lists inside are the only cards, so nothing is boxed twice */
 .wr-inline { margin: 0 0 22px; padding: 16px 0 4px; border-top: 1px solid var(--line-2); }
-.wr-inline h3 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+.wr-inline h3 { font-family: var(--serif); font-size: 26px; font-weight: 400; letter-spacing: -.01em; margin-bottom: 16px; }
 .wr-inline .wr-help { margin-bottom: 14px; }
 .wr-inline .wr-foot { padding-top: 14px; }
 .wr-endchip { margin-left: 2px; }

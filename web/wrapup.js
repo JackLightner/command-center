@@ -396,7 +396,7 @@
     api('GET', '/top3/candidates?for=' + today() + '&limit=8').then(function (cands) {
       if (!T.open) return;
       var current = TASKS.filter(function (x) { return x._sid && x.top3 && x.col !== 4; }).sort(function (a, b) { return a.top3 - b.top3; }).map(function (x) { return x._sid; });
-      panel.innerHTML = '<h3>Choose your top 3</h3><p class="wr-help">Up to three, in the order you want to tackle them.</p><div id="wuPickTodayBody"></div>' +
+      panel.innerHTML = '<h3>Choose your top 3</h3><div id="wuPickTodayBody"></div>' +
         '<div class="wr-foot"><button class="btn primary sm" id="wuPickSave">Save top 3</button><button class="btn ghost sm" id="wuPickCancel">Cancel</button></div>';
       T.picker = makePicker(panel.querySelector('#wuPickTodayBody'), { picks: current, cands: cands, label: "Today's top 3" });
       var first = panel.querySelector('[data-act="add"]:not([disabled])') || panel.querySelector('input');
