@@ -190,6 +190,8 @@ button.cmp-rng:hover { color: var(--text); text-decoration: underline; text-unde
 
 /* ---- Today strip and tags on task rows ---- */
 .cmp-tag { background: var(--accent-soft); color: var(--text); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+a.cmp-gtag { margin-left: 8px; height: 22px; font-size: 12px; text-decoration: none; background: rgba(250,246,236,.06); color: var(--text-2); max-width: 220px; }
+a.cmp-gtag:hover { color: var(--text); background: rgba(250,246,236,.1); }
 .t3-sub .why:empty { display: none; }
 .t3-sub .cmp-tag { display: block; flex: 0 1 auto; min-width: 0; max-width: none; height: auto; padding: 0 0 0 14px; position: relative; background: none; color: var(--text-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
 .t3-sub .cmp-tag::before { content: ""; position: absolute; left: 1px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--accent); }

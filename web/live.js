@@ -977,6 +977,10 @@
     adoptOwners(x, r);
     x.dd = r.completed_at ? mdOf(r.completed_at) : '';
     if (jstr(x.top3) === x._o.top3) { x.top3 = r.top3_rank || 0; x._o.top3 = jstr(x.top3); }
+    // the server files a campaign task under the campaign's project and pulls a task typed into a campaign's own project into it
+    if (jstr(x.cid) === x._o.cid && (r.campaign_id || 0) !== x.cid) { x.cid = r.campaign_id || 0; x.ws = r.workstream || ''; x._o.cid = jstr(x.cid); x._o.ws = jstr(x.ws); }
+    var g = gidFor(GROUPS, r.project);
+    if (g && jstr(x.g) === x._o.g && g !== x.g) { x.g = g; x.proj = r.project || ''; x._o.g = jstr(x.g); }
   }
   function syncTasks() {
     return syncRows(TASKS, S.tasks, 't', {

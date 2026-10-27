@@ -13,6 +13,21 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.44.0 — 2026-10-27 — Each campaign has its own project
+A campaign's tasks now live in two places at once: on the campaign's Tasks tab and in its project on Projects.
+### Added
+- Every campaign is linked to a project. A new campaign gets one named after it; Black Friday / Cyber Monday is
+  linked to BF/CM Campaign, where most of its tasks already were.
+- A Project field in a campaign's Details, to file its tasks under another project. Its tasks move with it.
+- On Projects, a campaign's project shows the campaign's name next to it. Click it to open the campaign's tasks.
+### Changed
+- A task added on a campaign's Tasks tab goes into the campaign's project instead of Unsorted. Campaign tasks that
+  were sitting in Unsorted have been moved there.
+- A task added in a campaign's own project on Projects joins the campaign (under No workstream). A project shared
+  with other work, like Email, doesn't pull tasks into a campaign.
+- Renaming a campaign renames its project too while the project still has the campaign's name.
+- The calendar no longer shows a campaign's project as a second bar beside the campaign.
+
 ## 0.43.0 — 2026-10-27 — Command Center gets its own window and taskbar icon
 Install it from Chrome once and it opens like a program: its own window, no tabs, its own orange C on the taskbar.
 ### Added

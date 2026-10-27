@@ -143,6 +143,17 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Comments allow entity_type `campaign` (the v8 migration rebuilds `comments`, CHECK can't be altered).
   `get_calendar(campaign_id=)` returns just that campaign's band (kind `camp`), key dates and task dates.
   Bootstrap, today, weekly facts and export all include campaigns.
+  Linked project (schema v17): `campaigns.project` (the Projects group its tasks are filed under; default = the
+  campaign's name, `add_campaign(project=)`) and `project_own` (set at link time by `_claims_project`: no other campaign
+  owns it and it is empty or mostly this campaign's tasks). `_apply_campaign_project` runs in add_task / update_task:
+  a task joining a campaign with no project chosen takes the campaign's project (unless it already had a project of
+  its own); a NEW task in an own project of a campaign that isn't Closed joins it. `update_campaign(project=)` moves the
+  campaign's tasks from the old project (`_link_project`; an emptied own group is removed); renaming a campaign renames
+  its own project while it still has the campaign's name; `rename_group` / `delete_group` carry campaigns along (a
+  campaign left with no project links one named after it on its next task). The calendar skips the project bar of a
+  campaign's own project when the campaign's band shows. UI: campaigns.js `campGroup(c)` / `ownerOf(gid)`, the Project
+  field in Details (datalist of groups; saving re-pulls), a neutral `.cmp-gtag` link on the Projects group header;
+  live.js `adoptTask` takes `cid` / `ws` / `g` from the server's answer when you haven't changed them meanwhile.
 - `web/campaigns.js` + `campaigns.css` (injected last by build_web.py; classes all start `cmp-`): the Campaigns
   page (Overview, Tasks, Notes). The Tasks tab IS the Projects board: campaigns.js moves the real Projects
   toolbar/table (`#ptb`, `#ptable`, `#pboard`, `#pgantt`) into the tab and scopes it with `window.CMP_SCOPE`

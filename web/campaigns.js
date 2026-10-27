@@ -184,8 +184,10 @@
   function kv(label, f, v, o) {
     o = o || {};
     return '<div class="cmp-kv"><label for="cmpf-' + f + '"' + (o.tip ? ' title="' + esc(o.tip) + '"' : '') + '>' + label + '</label>' +
-      '<input id="cmpf-' + f + '"' + (o.type ? ' type="' + o.type + '"' : '') + ' data-f="' + f + '" value="' + esc(v || '') + '" placeholder="' + esc(o.ph || 'Not set') + '" autocomplete="off"></div>';
+      '<input id="cmpf-' + f + '"' + (o.type ? ' type="' + o.type + '"' : '') + (o.list ? ' list="cmpl-' + f + '"' : '') + ' data-f="' + f + '" value="' + esc(v || '') + '" placeholder="' + esc(o.ph || 'Not set') + '" autocomplete="off">' +
+      (o.list ? '<datalist id="cmpl-' + f + '">' + o.list.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' : '') + '</div>';
   }
+  function projectNames() { return GROUPS.map(function (g) { return g.name; }).filter(function (n) { return n !== 'Unsorted'; }); }
   function secHead(title, extra) { return '<div class="sec-h"><h2>' + title + '</h2>' + (extra ? '<span>' + extra + '</span>' : '') + '</div>'; }
   function isoOfDone(x) { return x.col === 4 && x.dd ? md2iso(x.dd) : ''; }
   function sunday(iso) { return addDays(iso, -new Date(iso + 'T00:00:00Z').getUTCDay()); }
@@ -341,6 +343,7 @@
     out += calendarHTML(c);
     out += '<details class="cmp-det"' + (C.detOpen ? ' open' : '') + '><summary>Details</summary>' +
       kv('Name', 'name', c.name, { ph: 'Campaign name' }) +
+      kv('Project', 'project', c.project, { ph: c.name, list: projectNames(), tip: 'Where its tasks sit on Projects' }) +
       kv('Objective', 'objective', c.objective, { ph: 'What is this campaign for?' }) +
       kv('Success metric', 'success_metric', c.success_metric, { ph: 'e.g. Full Journey Pass sales' }) +
       kv('Target', 'target', c.target) + kv('Why it matters', 'why', c.why, { ph: 'How this moves revenue' }) +
@@ -428,9 +431,14 @@
   function saveField(f, v) {
     var c = cur(); if (!c) return;
     if (f === 'name' && !v.trim()) { toast('A campaign needs a name.'); draw(); return; }
+    if (f === 'project' && !v.trim()) { toast('A campaign needs a project.'); draw(); return; }
     if (String(c[f] || '') === v) return;
     var o = {}; o[f] = v;
-    patch(c.id, o).then(function () { chromeBits(); if (f === 'name' || /_date$|ready_by/.test(f)) draw(); }, fail);
+    if (f === 'project' || f === 'name') {                           // its tasks may move to another project: save the board first, then reload it
+      settle().then(function () { return patch(c.id, o); }).then(function () { chromeBits(); return refresh(); }, fail);
+      return;
+    }
+    patch(c.id, o).then(function () { chromeBits(); if (/_date$|ready_by/.test(f)) draw(); }, fail);
   }
 
   function onClick(e) {
@@ -711,8 +719,16 @@
   window.renderTable = (function (orig) {                            // workstream groups: "No workstream" can be renamed into a real workstream, plus a New workstream button
     return function () {
       orig.apply(this, arguments);
-      if (!window.CMP_SCOPE || P.group !== 'ws') return;
       var root = document.getElementById('ptable');
+      if (!window.CMP_SCOPE) {                                       // on Projects, a campaign's project says whose it is
+        root.querySelectorAll('.mgroup b.gname[data-g]').forEach(function (b) {
+          var g = GROUPS.filter(function (z) { return z.id === b.dataset.g; })[0];
+          var c = g && camps().filter(function (z) { return z.project === g.name; })[0];
+          if (c) b.insertAdjacentHTML('afterend', '<a class="tag cmp-tag cmp-gtag" href="#campaigns/' + c.id + '/tasks" title="Campaign: ' + esc(c.name) + '">' + esc(c.name) + '</a>');
+        });
+        return;
+      }
+      if (P.group !== 'ws') return;
       root.querySelectorAll('.mgroup[data-g^="w"]').forEach(function (sec) {
         if (sec.dataset.g === 'w-') sec.querySelectorAll('.gmenu [data-ga="up"], .gmenu [data-ga="down"], .gmenu [data-ga="del"]').forEach(function (n) { n.remove(); });
       });
@@ -723,9 +739,14 @@
   window.addTask = (function (orig) {                                // a task added from the table joins the campaign (and the workstream it was typed under)
     return function (text, gid) {
       var c = scoped();
-      if (!c) return orig(text, gid);
+      if (!c) {                                                      // on Projects, a task typed into a campaign's own project joins that campaign
+        var n0 = TASKS.length; orig(text, gid);
+        var y = TASKS[TASKS.length - 1], oc = TASKS.length > n0 && y ? ownerOf(y.g) : null;
+        if (oc) { y.cid = oc.id; y.ws = ''; commit(); }
+        return;
+      }
       var ws = '', isWs = /^w(\d+|-)$/.test(gid || '');
-      if (isWs) { ws = wsName(gid) || ''; gid = campGroup(); }
+      if (isWs) { ws = wsName(gid) || ''; gid = campGroup(c); }
       var before = TASKS.length;
       orig(text, gid);
       var x = TASKS[TASKS.length - 1];
@@ -737,10 +758,14 @@
       commit();
     };
   })(window.addTask);
-  function campGroup() {                                             // new campaign tasks land in "Unsorted" until you file them
-    var g = GROUPS.filter(function (z) { return z.name === 'Unsorted'; })[0];
-    if (!g) { window.newG = (window.newG || 1000) + 1; g = { id: 'g' + window.newG, name: 'Unsorted' }; GROUPS.push(g); }
+  function campGroup(c) {                                            // new campaign tasks are filed under the campaign's project on Projects
+    var name = c.project || c.name, g = GROUPS.filter(function (z) { return z.name === name; })[0];
+    if (!g) { window.newG = (window.newG || 1000) + 1; g = { id: 'g' + window.newG, name: name }; GROUPS.push(g); }
     return g.id;
+  }
+  function ownerOf(gid) {                                            // the open campaign whose own project this Projects group is
+    var g = GROUPS.filter(function (z) { return z.id === gid; })[0];
+    return g ? camps().filter(function (c) { return c.project_own && c.project === g.name && c.status !== 'Closed'; })[0] || null : null;
   }
 
   window.renderGantt = (function (orig) {                            // Timeline view: one row per workstream, as many weeks as the campaign needs

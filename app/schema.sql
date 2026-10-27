@@ -318,6 +318,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     end_date       TEXT,
     ready_by       TEXT,                  -- "everything built and scheduled by" date
     workstreams    TEXT NOT NULL DEFAULT '[]',   -- JSON list of names, in order
+    project        TEXT,                  -- (v17) the project its tasks are filed under on Projects
+    project_own    INTEGER NOT NULL DEFAULT 0,   -- 1 = that project is the campaign's own: tasks added to it join the campaign
     notes          TEXT,
     close_note     TEXT,                  -- what happened and what to change, written at close
     opened_at      TEXT,                  -- stamped the first time it opens

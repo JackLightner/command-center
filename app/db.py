@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -50,7 +50,7 @@ COMMENT_TYPES = ("task", "test", "subtask", "campaign")
 COMMENT_TABLES = {"task": "tasks", "test": "tests", "subtask": "subtasks", "campaign": "campaigns"}
 CAMPAIGN_STATUSES = ("Planning", "Open", "Closed")
 CAMPAIGN_FIELDS = ("name", "objective", "success_metric", "target", "why", "start_date", "end_date",
-                   "ready_by", "workstreams", "notes", "close_note")
+                   "ready_by", "workstreams", "notes", "close_note", "project")
 TEXT_CAMPAIGN = ("objective", "success_metric", "target", "why", "notes", "close_note")
 SUB_FIELDS = ("title", "status", "priority", "due_date")
 
@@ -155,6 +155,7 @@ def init_db():
         _migrate_v13_to_v14(conn)
         _migrate_v14_to_v15(conn)
         _migrate_v15_to_v16(conn)
+        _migrate_v16_to_v17(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -348,6 +349,22 @@ def _migrate_v15_to_v16(conn):
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kpi_defs'").fetchone():
         conn.execute("INSERT OR IGNORE INTO kpi_defs (metric_key,label,grp,unit,sort_order,agg,fmt,panel) "
                      "VALUES ('organic_key_events','Organic key events','Earned','events',35,'sum','int','organic')")
+
+
+def _migrate_v16_to_v17(conn):
+    """v17: each campaign has a linked project. A campaign is linked to the project most of its tasks already use
+    (else one named after it), and its tasks with no project are filed there."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaigns'").fetchone():
+        return
+    have = {r[1] for r in conn.execute("PRAGMA table_info(campaigns)")}
+    if "project" not in have:
+        conn.execute("ALTER TABLE campaigns ADD COLUMN project TEXT")
+    if "project_own" not in have:
+        conn.execute("ALTER TABLE campaigns ADD COLUMN project_own INTEGER NOT NULL DEFAULT 0")
+    for cid, name in conn.execute("SELECT id, name FROM campaigns WHERE project IS NULL").fetchall():
+        top = conn.execute("SELECT project FROM tasks WHERE campaign_id=? AND project IS NOT NULL AND TRIM(project)!='' "
+                           "GROUP BY project ORDER BY COUNT(*) DESC, MIN(position) LIMIT 1", (cid,)).fetchone()
+        _link_project(conn, cid, top[0] if top else name)
 
 
 def _split_person(raw):
@@ -886,6 +903,7 @@ def add_task(title, **fields):
         elif rank == AUTO_RANK:
             rank = None
         f["top3_rank"] = rank
+        _apply_campaign_project(c, f)
         _apply_campaign_fields(c, f)
         _ensure_group(c, "task", f.get("project"))
         f["position"] = c.execute("SELECT COALESCE(MAX(position)+1, 0) FROM tasks").fetchone()[0]   # new tasks go last
@@ -936,8 +954,9 @@ def update_task(task_id, **fields):
         e = sets.get("end_date", cur_row["end_date"]) or sets.get("due_date", cur_row["due_date"])
         if s and e and s > e:
             raise DashboardError("start_date is after the end/due date")
+        _apply_campaign_project(c, f, cur_row)
         _apply_campaign_fields(c, f, cur_row)
-        sets.update({k: f[k] for k in ("campaign_id", "workstream") if k in f})
+        sets.update({k: f[k] for k in ("campaign_id", "workstream", "project") if k in f})
         _ensure_group(c, "task", f.get("project"))
         sets["updated_at"] = _now()
         assign = ", ".join(f"{k}=?" for k in sets)
@@ -1401,6 +1420,8 @@ def rename_group(kind, old, new):
             raise DashboardError(f"a group named '{new}' already exists")
         c.execute("UPDATE project_groups SET name=? WHERE kind=? AND name=?", (new, kind, old))
         c.execute(f"UPDATE {table} SET project=? WHERE project=?", (new, old))
+        if kind == "task":                                # campaigns linked to it follow
+            c.execute("UPDATE campaigns SET project=? WHERE project=?", (new, old))
     return list_groups(kind)
 
 
@@ -1418,6 +1439,12 @@ def delete_group(kind, name, move_to=None):
                 raise DashboardError(f"group '{move_to}' not found")
             c.execute(f"UPDATE {table} SET project=? WHERE project=?", (move_to, name))
         c.execute("DELETE FROM project_groups WHERE kind=? AND name=?", (kind, name))
+        if kind == "task":                                # a linked campaign follows its tasks (or links anew later)
+            for (cid,) in c.execute("SELECT id FROM campaigns WHERE project=?", (name,)).fetchall():
+                if move_to and n:
+                    _link_project(c, cid, move_to)
+                else:
+                    c.execute("UPDATE campaigns SET project=NULL, project_own=0 WHERE id=?", (cid,))
     return list_groups(kind)
 
 
@@ -1446,6 +1473,8 @@ def _prep_campaign_fields(fields):
                 if n and n not in names:
                     names.append(n)
             v = json.dumps(names)
+        elif k == "project":
+            v = _text(v)
         elif k in TEXT_CAMPAIGN:
             v = _text(v)
         out[k] = v
@@ -1460,6 +1489,63 @@ def _ensure_workstream(c, campaign_id, name):
         names.append(name)
         c.execute("UPDATE campaigns SET workstreams=?, updated_at=? WHERE id=?",
                   (json.dumps(names), _now(), campaign_id))
+
+
+def _claims_project(c, campaign_id, project):
+    """Can this campaign call `project` its own (so tasks added to it on Projects join the campaign)? Only when no
+    other campaign already does, and the project is empty or more than half of its tasks are this campaign's.
+    A busy shared project such as "Email" stays shared: a task typed there may not be campaign work."""
+    if c.execute("SELECT 1 FROM campaigns WHERE project=? AND project_own=1 AND id!=?",
+                 (project, campaign_id)).fetchone():
+        return False
+    total, mine = c.execute("SELECT COUNT(*), COALESCE(SUM(campaign_id=?), 0) FROM tasks WHERE project=?",
+                            (campaign_id, project)).fetchone()
+    return total == 0 or mine * 2 > total
+
+
+def _link_project(c, campaign_id, project, old=None, old_own=False):
+    """Point a campaign at `project`: the campaign's tasks that were on its old project (or had none) move with it.
+    The old project's group goes if the campaign owned it and nothing is left in it."""
+    own = 1 if _claims_project(c, campaign_id, project) else 0
+    c.execute("UPDATE campaigns SET project=?, project_own=? WHERE id=?", (project, own, campaign_id))
+    _ensure_group(c, "task", project)
+    c.execute("UPDATE tasks SET project=?, updated_at=? WHERE campaign_id=? AND (project IS NULL OR TRIM(project)='' "
+              "OR project IS ?)", (project, _now(), campaign_id, old))
+    if old and old != project and old_own and not c.execute("SELECT 1 FROM tasks WHERE project=?", (old,)).fetchone() \
+            and not c.execute("SELECT 1 FROM campaigns WHERE project=?", (old,)).fetchone():
+        c.execute("DELETE FROM project_groups WHERE kind='task' AND name=?", (old,))
+
+
+def _campaign_project(c, campaign_id):
+    """The project a campaign's new tasks are filed under (linking one named after it if it has none)."""
+    row = c.execute("SELECT name, project FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+    if not row:
+        return None
+    if not row["project"]:
+        _link_project(c, campaign_id, row["name"])
+        return row["name"]
+    return row["project"]
+
+
+def _apply_campaign_project(c, f, current=None):
+    """The link both ways, for a task's prepared fields `f` (edited in place, before _apply_campaign_fields).
+    A new task typed into a campaign's own project joins that campaign (unless it is Closed). A task that joins a
+    campaign without a project given takes the campaign's project, unless it was filed somewhere of its own."""
+    if current is None and f.get("campaign_id") is None and f.get("project"):
+        r = c.execute("SELECT id FROM campaigns WHERE project=? AND project_own=1 AND status!='Closed'",
+                      (f["project"],)).fetchone()
+        if r:
+            f["campaign_id"] = r[0]
+    cid = f.get("campaign_id")
+    old_cid = current["campaign_id"] if current else None
+    if cid is None or cid == old_cid or (f.get("project") and (current is None or f["project"] != current["project"])):
+        return                                     # no campaign change, or a project was chosen on purpose
+    if not c.execute("SELECT 1 FROM campaigns WHERE id=?", (cid,)).fetchone():
+        return                                     # _apply_campaign_fields says so
+    was = current["project"] if current else None
+    old_proj = c.execute("SELECT project FROM campaigns WHERE id=?", (old_cid,)).fetchone() if old_cid else None
+    if not was or (old_proj and was == old_proj[0]):
+        f["project"] = _campaign_project(c, cid)
 
 
 def _campaign_health(c, camp):
@@ -1528,24 +1614,32 @@ def list_campaigns(status=None):
 
 
 def add_campaign(name, **fields):
+    """A new campaign. `project` = the project its tasks are filed under on Projects; left out, a project named
+    after the campaign (made if it doesn't exist)."""
     fields["name"] = name
     f = _prep_campaign_fields(fields)
     if f.get("start_date") and f.get("end_date") and f["start_date"] > f["end_date"]:
         raise DashboardError("start_date is after end_date")
+    project = f.pop("project", None) or f["name"]
     with tx() as c:
         cols = ", ".join(f)
         cur = c.execute(f"INSERT INTO campaigns ({cols}) VALUES ({', '.join('?' for _ in f)})", list(f.values()))
         cid = cur.lastrowid
-        _log(c, "campaign_created", "campaign", cid, f["name"])
+        _link_project(c, cid, project)
+        _log(c, "campaign_created", "campaign", cid, f["name"], project=project)
         return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (cid,))))
 
 
 def update_campaign(campaign_id, **fields):
     """Edit the descriptive fields. Status changes go through open/close/reopen_campaign.
-    Dropping a workstream from the list clears it on the tasks that used it."""
+    Dropping a workstream from the list clears it on the tasks that used it. A new `project` moves the campaign's
+    tasks that were on the old one. Renaming the campaign renames its own project too while it still has the
+    campaign's name (and the new name is free)."""
     f = _prep_campaign_fields(fields)
     if not f:
         raise DashboardError("nothing to update")
+    if "project" in f and not f["project"]:
+        raise DashboardError("a campaign needs a project")
     with tx() as c:
         row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
         if not row:
@@ -1558,8 +1652,18 @@ def update_campaign(campaign_id, **fields):
             c.execute("UPDATE tasks SET workstream=NULL, updated_at=? WHERE campaign_id=? "
                       "AND workstream IS NOT NULL AND workstream NOT IN (SELECT value FROM json_each(?))",
                       (_now(), campaign_id, f["workstreams"]))
+        project = f.pop("project", None)
+        if (not project and "name" in f and f["name"] != row["name"] and row["project_own"]
+                and row["project"] == row["name"]
+                and not c.execute("SELECT 1 FROM project_groups WHERE kind='task' AND name=?", (f["name"],)).fetchone()):
+            c.execute("UPDATE project_groups SET name=? WHERE kind='task' AND name=?", (f["name"], row["project"]))
+            c.execute("UPDATE tasks SET project=? WHERE project=?", (f["name"], row["project"]))
+            c.execute("UPDATE campaigns SET project=? WHERE project=?", (f["name"], row["project"]))
         f["updated_at"] = _now()
         c.execute(f"UPDATE campaigns SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), campaign_id])
+        if project and project != row["project"]:
+            _link_project(c, campaign_id, project, row["project"], row["project_own"])
+            _log(c, "campaign_project", "campaign", campaign_id, row["name"], frm=row["project"], to=project)
         return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
 
 
@@ -2920,10 +3024,13 @@ def get_calendar(start, end, include_closed=False, campaign_id=None):
                 items.append({"source": "manual", "id": r["id"], "kind": r["kind"], "title": r["title"],
                               "start": r["start_date"], "end": r["end_date"], "loop": r["loop"],
                               "notes": r["notes"], "campaign_id": r["campaign_id"]})
+            banded = set()                                # a campaign's own project would just repeat its band
             for cp in _rows(c.execute("SELECT * FROM campaigns WHERE start_date IS NOT NULL "
                                       "OR end_date IS NOT NULL"), _campaign_out):
                 if cp["status"] == "Closed" and not include_closed:
                     continue
+                if cp["project_own"]:
+                    banded.add(cp["project"])
                 s = cp["start_date"] or cp["end_date"]
                 items.append({"source": "campaign", "id": cp["id"], "campaign_id": cp["id"], "kind": "camp",
                               "title": cp["name"], "start": s, "end": max(s, cp["end_date"] or s),
@@ -2947,6 +3054,8 @@ def get_calendar(start, end, include_closed=False, campaign_id=None):
                 if t["loop"]:
                     p["loops"].append(t["loop"])
             for name, p in projects.items():
+                if name in banded:
+                    continue
                 loops = p["loops"]
                 items.append({"source": "project", "id": None, "kind": "proj", "title": name,
                               "start": p["start"], "end": p["end"],

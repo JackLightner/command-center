@@ -262,7 +262,8 @@ def add_task(title: str, status: str = "Planned", loop: str | None = None,
     revenue_note marks the task revenue-linked. start_date/end_date are the timeline, due_date the
     deadline. est is free text ("90m", "Design"). top3_rank 1-3 puts it in that Top 3 slot
     (error if taken). campaign_id tags it to a campaign; workstream is one of that campaign's
-    workstreams (a new name is added to the campaign). owners: one or more people (names or person
+    workstreams (a new name is added to the campaign). With campaign_id and no project, the task is
+    filed under the campaign's project; a task put in a campaign's own project joins that campaign. owners: one or more people (names or person
     ids; the first is the primary owner; an unknown name is added to the people list). owner (a single
     name) still works."""
     extra = {} if revenue_linked is None else {"revenue_linked": revenue_linked}
@@ -952,14 +953,16 @@ def get_campaign(campaign_id: int) -> dict:
 def add_campaign(name: str, objective: str | None = None, success_metric: str | None = None,
                  target: str | None = None, why: str | None = None, start_date: str | None = None,
                  end_date: str | None = None, ready_by: str | None = None,
-                 workstreams: list[str] | None = None, notes: str | None = None) -> dict:
+                 workstreams: list[str] | None = None, notes: str | None = None,
+                 project: str | None = None) -> dict:
     """Create a campaign (starts in Planning). objective = one sentence; success_metric = what you
     will judge it by; leave target blank until Jack sets it (never guess a number); why = how it ties
     to revenue; start_date/end_date = the live window; ready_by = everything built and scheduled by.
-    Add milestones with add_calendar_item(campaign_id=...), tasks with add_task(campaign_id=...)."""
+    project = the project its tasks are filed under on the Projects board (default: one named after
+    the campaign). Add milestones with add_calendar_item(campaign_id=...), tasks with add_task(campaign_id=...)."""
     return db.add_campaign(name, objective=objective, success_metric=success_metric, target=target,
                            why=why, start_date=start_date, end_date=end_date, ready_by=ready_by,
-                           workstreams=workstreams, notes=notes)
+                           workstreams=workstreams, notes=notes, project=project)
 
 
 @mcp.tool()
@@ -968,14 +971,15 @@ def update_campaign(campaign_id: int, name: str | None = None, objective: str | 
                     why: str | None = None, start_date: str | None = None,
                     end_date: str | None = None, ready_by: str | None = None,
                     workstreams: list[str] | None = None, notes: str | None = None,
-                    close_note: str | None = None) -> dict:
+                    close_note: str | None = None, project: str | None = None) -> dict:
     """Update only the fields you pass (pass "" to clear one). workstreams REPLACES the list (send
-    the full list in order); a workstream left out is cleared on its tasks. Status changes use
+    the full list in order); a workstream left out is cleared on its tasks. project re-files the
+    campaign's tasks from its old project to this one (it can't be cleared). Status changes use
     open_campaign / close_campaign / reopen_campaign."""
     given = {k: v for k, v in dict(
         name=name, objective=objective, success_metric=success_metric, target=target, why=why,
         start_date=start_date, end_date=end_date, ready_by=ready_by, workstreams=workstreams,
-        notes=notes, close_note=close_note).items() if v is not None}
+        notes=notes, close_note=close_note, project=project).items() if v is not None}
     return db.update_campaign(campaign_id, **given)
 
 

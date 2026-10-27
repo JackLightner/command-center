@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 16
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 17
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -400,5 +400,35 @@ assert db.get_weekly("2026-10-12")["summary"] == "kept"
 assert db.save_growth("2026-10-12", projects_shown=["P"])["projects_shown"] == ["P"]
 db.init_db()   # second run is a no-op
 print("v15 -> latest migration passed")
+
+# ---- a version-16 database: campaigns have no project. One campaign's tasks mostly sit in a project of their own
+# (plus two loose ones), another campaign has no tasks with a project at all.
+path16 = os.path.join(tempfile.mkdtemp(), "v16.db")
+db.DB_PATH = path16
+db.init_db()
+conn = sqlite3.connect(path16)
+conn.executescript("""
+ALTER TABLE campaigns DROP COLUMN project; ALTER TABLE campaigns DROP COLUMN project_own;
+INSERT INTO campaigns (id, name) VALUES (1, 'Black Friday'), (2, 'Spring');
+INSERT INTO project_groups (kind, name, position) VALUES ('task', 'BF/CM Campaign', 0), ('task', 'Other', 1);
+INSERT INTO tasks (title, project, campaign_id) VALUES ('a', 'BF/CM Campaign', 1), ('b', 'BF/CM Campaign', 1),
+  ('c', 'BF/CM Campaign', 1), ('loose', 'BF/CM Campaign', NULL), ('no project', NULL, 1), ('elsewhere', 'Other', 1),
+  ('spring task', NULL, 2), ('plain', NULL, NULL);
+PRAGMA user_version = 16;
+""")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+camps = {x["name"]: x for x in db.list_campaigns()}
+assert camps["Black Friday"]["project"] == "BF/CM Campaign" and camps["Black Friday"]["project_own"] == 1, "the project most of its tasks use"
+assert camps["Spring"]["project"] == "Spring" and camps["Spring"]["project_own"] == 1, "else one named after it"
+proj = {t["title"]: t["project"] for t in db.list_tasks()}
+assert proj["no project"] == "BF/CM Campaign" and proj["spring task"] == "Spring", "tasks with no project are filed"
+assert proj["elsewhere"] == "Other" and proj["loose"] == "BF/CM Campaign" and proj["plain"] is None, "nothing else moves"
+assert db.get_task(4)["campaign_id"] is None, "a loose task in the project is not pulled into the campaign"
+assert "Spring" in [g["name"] for g in db.list_groups("task")]
+db.init_db()   # second run is a no-op
+print("v16 -> latest migration passed")
 
 print("migration test passed")

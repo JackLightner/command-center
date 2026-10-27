@@ -147,8 +147,60 @@ assert "campaigns" in db.export_all()
 d = db.delete_campaign(cid)
 assert d == {"deleted": cid, "tasks_untagged": 4}
 assert db.get_task(t1["id"])["campaign_id"] is None and db.get_task(t1["id"])["workstream"] is None
-assert not [i for i in db.get_calendar("2026-11-01", "2026-11-30") if i["title"] in ("Build done", "Public sale", "BFCM 2026")]
+assert not [i for i in db.get_calendar("2026-11-01", "2026-11-30") if i["title"] in ("Build done", "Public sale", "BFCM 2026") and i["kind"] != "proj"]  # its project stays
 assert db.list_comments("campaign", cid) == [] and raises(db.get_campaign, cid) and raises(db.delete_campaign, cid)
 assert any(a["kind"] == "campaign_deleted" for a in db.get_activity("2026-10-15", "2026-12-31", limit=500))
+
+# ---- the linked project, both ways
+p = db.add_campaign("Summer Sale")
+pid = p["id"]
+assert p["project"] == "Summer Sale" and p["project_own"] == 1 and "Summer Sale" in [g["name"] for g in db.list_groups("task")]
+k1 = db.add_task("Banner", campaign_id=pid)
+assert k1["project"] == "Summer Sale", "a campaign task is filed under the campaign's project"
+k2 = db.add_task("Typed on Projects", project="Summer Sale")
+assert k2["campaign_id"] == pid and k2["workstream"] is None, "a task added to the campaign's own project joins it"
+k3 = db.add_task("Chosen on purpose", campaign_id=pid, project="Elsewhere")
+assert k3["project"] == "Elsewhere"
+plain = db.add_task("Loose", project="Misc")
+assert db.update_task(plain["id"], campaign_id=pid)["project"] == "Misc", "a task with its own project keeps it"
+nop = db.add_task("No project")
+assert db.update_task(nop["id"], campaign_id=pid)["project"] == "Summer Sale", "a task with none takes the campaign's"
+moved = db.update_task(k1["id"], project="Misc")
+assert moved["campaign_id"] == pid, "moving a task out of the project keeps it in the campaign"
+assert db.update_task(k1["id"], project="Summer Sale")["campaign_id"] == pid
+
+# shared projects: pointing the campaign at a busy project doesn't make it the campaign's own
+for n in range(3):
+    db.add_task(f"email {n}", project="Email")
+sh = db.update_campaign(pid, project="Email")
+assert sh["project"] == "Email" and sh["project_own"] == 0
+assert db.get_task(k1["id"])["project"] == "Email" and db.get_task(nop["id"])["project"] == "Email", "its tasks move along"
+assert db.get_task(plain["id"])["project"] == "Misc" and db.get_task(k3["id"])["project"] == "Elsewhere", "others stay"
+assert "Summer Sale" not in [g["name"] for g in db.list_groups("task")], "the emptied own project goes"
+assert db.add_task("Newsletter", project="Email")["campaign_id"] is None, "a shared project pulls nothing in"
+assert db.add_task("Promo email", campaign_id=pid)["project"] == "Email"
+assert raises(db.update_campaign, pid, project="  "), "a campaign always has a project"
+
+# renaming: the campaign's own project follows its name; a renamed project keeps its campaigns
+r = db.add_campaign("Winter")
+db.add_task("w1", campaign_id=r["id"])
+r2 = db.update_campaign(r["id"], name="Winter Sale")
+assert r2["project"] == "Winter Sale" and db.list_tasks(project="Winter Sale")[0]["title"] == "w1"
+db.rename_group("task", "Winter Sale", "Winter 26")
+assert db.get_campaign(r["id"])["project"] == "Winter 26"
+assert db.update_campaign(r["id"], name="Winter again")["project"] == "Winter 26", "a renamed project is no longer the default name"
+# a closed campaign's own project no longer pulls new tasks in
+db.close_campaign(r["id"])
+assert db.add_task("after", project="Winter 26")["campaign_id"] is None
+# a campaign whose project's group is deleted links one again when it next gets a task
+z = db.add_campaign("Pop-up")
+db.delete_group("task", "Pop-up")
+assert db.get_campaign(z["id"])["project"] is None
+assert db.add_task("pop", campaign_id=z["id"])["project"] == "Pop-up"
+# the calendar doesn't repeat a campaign's band as a project bar
+cal = db.add_campaign("Dated", start_date="2026-11-02", end_date="2026-11-06")
+db.add_task("dated task", campaign_id=cal["id"], due_date="2026-11-03")
+kinds = [(i["kind"], i["title"]) for i in db.get_calendar("2026-11-01", "2026-11-08")]
+assert ("camp", "Dated") in kinds and ("proj", "Dated") not in kinds
 
 print("campaign tests passed")
