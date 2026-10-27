@@ -3,7 +3,8 @@
      touched it in the last 10 minutes), sent when you leave the page or close the window.
    - board: Projects / campaign board changes (table/board/Gantt, sort, group, filters, Hide completed, search),
      found by comparing the board's own state (P, pMode) after each toolbar draw, so nothing is hooked into clicks.
-   - search: each Ctrl K use: what you typed, what kind of result you picked (or none), how many results, how long.
+   - search: each Ctrl K use: what you typed, what kind of result you picked (or none) and which one
+     (its address, by Enter or a click), how many results, how long.
    - open: the comment drawer (openThread) and a field picker on a board (cpOpen).
    - undo: the Undo button on the toast (with the toast's words, quoted titles left out).
    - action: named buttons: the notebook page menu and formatting toolbar (and slash commands, which notebook.js
@@ -128,7 +129,7 @@
     var s = srch, box = s.input.closest('.search');
     srch = null;
     track('search', {
-      query: s.q || null, picked: go ? pickType(go) : 'none', seconds: Math.round((now() - s.t) / 1000),
+      query: s.q || null, picked: go ? pickType(go) : 'none', target: go || null, seconds: Math.round((now() - s.t) / 1000),
       results: box ? box.querySelectorAll('.spop button[data-go]').length : 0
     });
   }
@@ -145,6 +146,10 @@
     if (!srch || e.target !== srch.input || e.key !== 'Enter') return;
     var box = srch.input.closest('.search'), sel = box && (box.querySelector('.spop button[aria-selected="true"]') || box.querySelector('.spop button[data-go]'));
     if (sel) endSearch(sel.dataset.go);
+  }, true);
+  document.addEventListener('click', function (e) {          // a mouse pick: the input blurs first, so without this it reads as "none"
+    var b = srch && e.target.closest && e.target.closest('.spop button[data-go]');
+    if (b) endSearch(b.dataset.go);
   }, true);
 
   /* ---------- named buttons and Undo (capture: read before the page's own handlers redraw) ---------- */

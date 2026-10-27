@@ -384,7 +384,8 @@ assert raises(db.delete_comment, cm["id"]) and raises(db.delete_calendar_item, c
 clock.at(2026, 10, 22, 10, 0)
 got = db.log_ui_events([
     {"kind": "view", "view": "reporting/organic", "seconds": 95, "ago_ms": 30000},
-    {"kind": "search", "view": "today", "query": "  pricing   page ", "picked": "task", "results": 3, "seconds": 4},
+    {"kind": "search", "view": "today", "query": "  pricing   page ", "picked": "task", "results": 3, "seconds": 4,
+     "target": "#projects/K12"},
     {"kind": "search", "view": "projects", "query": "zzz", "picked": "none", "results": 0},
     {"kind": "board", "view": "projects", "board": "projects", "change": "sort", "value": "due-desc"},
     {"kind": "open", "view": "projects", "what": "field", "field": "prio", "on": "task"},
@@ -397,11 +398,13 @@ assert len(ev) == 7 and ev[-1]["kind"] == "view" and ev[-1]["at"] == "2026-10-22
 assert ev[-1]["view"] == "reporting/organic" and ev[-1]["detail"] == {"seconds": 95}
 srch = db.list_ui_events("2026-10-22", "2026-10-22", kind="search")
 assert {s["detail"]["query"] for s in srch} == {"pricing page", "zzz"}, "typed text is tidied"
+assert [s["detail"]["target"] for s in srch if "target" in s["detail"]] == ["#projects/K12"], "which result was picked"
 assert db.list_ui_events("2026-10-22", "2026-10-22", kind="action")[0]["detail"] == {"area": "slash", "action": "h1"}
 for bad in ([], "x", [{"kind": "nap"}], [{"kind": "view"}], [{"kind": "view", "seconds": -1}],
             [{"kind": "view", "seconds": 5, "colour": "red"}], [{"kind": "view", "seconds": 5, "view": "../etc"}],
             [{"kind": "action", "area": "slash", "action": "has space"}], [{"kind": "view", "seconds": 5, "ago_ms": 86400001}],
             [{"kind": "board", "board": "projects"}], [{"kind": "view", "seconds": 1}] * 501,
+            [{"kind": "search", "query": "x", "target": 5}],
             [{"kind": "view", "seconds": 5}, {"kind": "nope"}]):
     assert raises(db.log_ui_events, bad), bad
 assert len(db.list_ui_events("2026-10-22", "2026-10-22")) == 7, "a refused batch writes nothing"

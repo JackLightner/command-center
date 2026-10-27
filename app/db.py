@@ -4035,7 +4035,8 @@ def list_focus_sessions(start=None, end=None, task_id=None, events=True):
 UI_EVENTS = {
     "view": {"seconds": ("int", True)},                                  # a page was on screen for this long
     "search": {"query": ("text", False), "picked": ("slug", False),      # Ctrl K: what you typed, what you picked
-               "results": ("int", False), "seconds": ("int", False)},    # (task, test, note, page...) or nothing
+               "results": ("int", False), "seconds": ("int", False),     # (task, test, note, page...) or nothing
+               "target": ("text", False)},                               # which one: its address, e.g. #projects/K12
     "board": {"board": ("slug", True), "change": ("slug", True),         # board view / sort / group / filter changes
               "value": ("slug", False)},
     "open": {"what": ("slug", True), "on": ("slug", False), "field": ("slug", False)},   # comment drawer, field picker

@@ -78,7 +78,9 @@ for hook in ('class="score"', 'class="score-b"', ".sc-l{", ".sc-v{", ".sc-d{", "
 # page events: track.js after focus.js, reading the mockup's own state and functions
 assert html.index('src="track.js"') > html.index('src="focus.js"')
 r = c.get("/track.js", headers=H)
-assert r.status_code == 200 and "window.track" in r.get_data(as_text=True)
+trackjs = r.get_data(as_text=True)
+assert r.status_code == 200 and "window.track" in trackjs
+assert "addEventListener('click'" in trackjs and "target: go" in trackjs, "a mouse pick on a Ctrl K result is a pick, not a miss"
 for hook in ("var P={", "pMode=", "function renderToolbar", "function openThread", "function cpOpen", 'class="tundo"',
              "id=\"toast\"", "spop button[data-go]", "function searchRender"):
     assert hook in html, "track.js needs the mockup's " + hook
