@@ -92,6 +92,8 @@
         if (!by[name]) { by[name] = { name: name, rows: [] }; groups.push(by[name]); }
         by[name].rows.push(addRow(i));
       });
+      function pin(g) { return g.name === 'Campaigns' ? 0 : /\bCampaigns\b/.test(g.name) ? 1 : 2; }   // Campaigns always lead
+      groups = groups.map(function (g, n) { return { g: g, n: n }; }).sort(function (a, b) { return pin(a.g) - pin(b.g) || a.n - b.n; }).map(function (x) { return x.g; });
       suggList.innerHTML = groups.map(function (g) {
         return '<section class="wr-group"><h3 class="wr-sub">' + esc(g.name) + '</h3><ul class="wr-list" role="list">' + g.rows.join('') + '</ul></section>';
       }).join('');
