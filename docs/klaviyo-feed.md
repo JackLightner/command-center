@@ -19,7 +19,8 @@ The key is never stored in the repo, the database or the logs.
 - Feed `klaviyo` (daily, finished days only): `klaviyo_flow_revenue`, `klaviyo_campaign_revenue`, `klaviyo_revenue` (both).
   Every pull re-sends the last 30 days because Klaviyo keeps crediting orders to a send for days afterwards.
 - Reporting tables `klaviyo/flows` and `klaviyo/campaigns` for the last 30 days.
-- Failures show as the feed's error (Today warns; the numbers already stored stay).
+- Failures are recorded as the feed's error (`get_feed_status`; the numbers already stored stay). There is no warning on Today yet:
+  Klaviyo has no At A Glance card to hang it on.
 
 ## Not pulled yet
 Flow conversion rate and campaign click rate (the other two Klaviyo cards) are still sample data.

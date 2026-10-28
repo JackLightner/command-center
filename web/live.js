@@ -357,10 +357,10 @@
     jobs.push(api('GET', '/breakdowns/ai').then(function (r) { ai.bd = r; }, function () { }));
     // Organic search (Reporting tab and Today's Channels block): totals per period, and the tables
     // and AI search (GA4) for the AI Search view of the Channels block
-    var org = { sum: {}, tr: {}, bars: {}, bd: null }, aich = { sum: {}, tr: {}, bars: {} };
+    var org = { sum: {}, tr: {}, bars: {}, bd: null }, aich = { sum: {}, tr: {}, bars: {} }, kl = { sum: {}, tr: {}, bars: {}, bd: null };
     PERIODS.forEach(function (p) {
       // the Channels chart: the headline metric over exactly the chosen period, like the At A Glance cards
-      [[CH_LEAD.organic, org], [CH_LEAD.ai, aich]].forEach(function (g) {
+      [[CH_LEAD.organic, org], [CH_LEAD.ai, aich], [CH_LEAD.klaviyo, kl]].forEach(function (g) {
         jobs.push(api('GET', '/kpis/' + g[0] + '/bars?period=' + p)
           .then(function (r) { (g[1].bars[g[0]] = g[1].bars[g[0]] || {})[p] = r; }, function () { }));
       });
@@ -369,13 +369,16 @@
           .then(function (r) { (org.sum[p] = org.sum[p] || {})[c] = r; }, function () { }));
         jobs.push(api('GET', '/kpis/summary?period=' + p + '&compare=' + c + '&panel=ai')
           .then(function (r) { (aich.sum[p] = aich.sum[p] || {})[c] = r; }, function () { }));
+        jobs.push(api('GET', '/kpis/summary?period=' + p + '&compare=' + c + '&panel=klaviyo')
+          .then(function (r) { (kl.sum[p] = kl.sum[p] || {})[c] = r; }, function () { }));
       });
     });
     jobs.push(api('GET', '/breakdowns/organic').then(function (r) { org.bd = r; }, function () { }));
+    jobs.push(api('GET', '/breakdowns/klaviyo').then(function (r) { kl.bd = r; }, function () { }));
     return Promise.all(jobs).then(function () {
       // the weekly line uses the same 12 weeks as the rest of the page (WEEKS comes from the trials trend)
       var wk = tr.weekly.free_trial_starts || [], end = wk.length ? '&end=' + wk[wk.length - 1].end : '', more = [];
-      [[ORG_KEYS, org], [AICH_KEYS, aich]].forEach(function (g) {
+      [[ORG_KEYS, org], [AICH_KEYS, aich], [KL_KEYS, kl]].forEach(function (g) {
         g[0].forEach(function (k) {
           ['yoy', 'prev'].forEach(function (c) {
             more.push(api('GET', '/kpis/' + k + '/trend?grain=weekly&buckets=12&compare=' + c + end)
@@ -384,7 +387,7 @@
         });
       });
       return Promise.all(more);
-    }).then(function () { return { out: out, tr: tr, ai: ai, bars: bars, org: org, aich: aich }; });
+    }).then(function () { return { out: out, tr: tr, ai: ai, bars: bars, org: org, aich: aich, kl: kl }; });
   }
 
   /* Organic search: the mockup's REPORT.organic metrics and RPAN.organic tables are sample data. Once the morning
@@ -396,7 +399,10 @@
   // AI Search on Today: the GA4 metrics only (the rest of REPORT.ai stays sample; the Reporting tab draws from AI_LIVE)
   var AICH_KEYS = ['ai_referral_sessions', 'ai_key_events'];
   var AICH_MAP = { a_sess: 'ai_referral_sessions', a_keys: 'ai_key_events' };
-  var CH_LEAD = { organic: 'organic_clicks', ai: 'ai_referral_sessions' };   // each channel's headline on Today
+  var CH_LEAD = { organic: 'organic_clicks', ai: 'ai_referral_sessions', klaviyo: 'klaviyo_revenue' };   // each channel's headline on Today
+  // Klaviyo (Lifecycle): the three revenue figures; flow conversion and campaign click rate stay sample
+  var KL_KEYS = ['klaviyo_revenue', 'klaviyo_flow_revenue', 'klaviyo_campaign_revenue'];
+  var KL_MAP = { k_total: 'klaviyo_revenue', k_flow: 'klaviyo_flow_revenue', k_camp: 'klaviyo_campaign_revenue' };
   // marks R's metrics named in map live, with each period's value / change and the real weekly line
   function setLivePanel(R, org, map) {
     var keys = Object.keys(map).map(function (k) { return map[k]; });
@@ -440,8 +446,24 @@
     });
     if (bd && panels.length && panels.length === bd.tables.length) { RPAN.organic = panels; S.orgTables = true; }
   }
+  // Klaviyo: revenue figures live once the daily pull has written them; the Flows and Campaigns tables when both have rows
+  function setKlaviyo(kl) {
+    var R = window.REPORT && REPORT.klaviyo;
+    S.klLive = S.klTables = false;
+    if (!R || !kl || !setLivePanel(R, kl, KL_MAP)) return;
+    S.klLive = true;
+    var bd = kl.bd, panels = [];
+    if (bd) bd.tables.forEach(function (t) {
+      if (!t.rows.length) return;
+      panels.push({ t: t.title, w: t.wide ? 1 : 0, live: 1, h: t.columns.map(function (c) { return c.label; }),
+        c: t.columns.map(function (c) { return c.type; }),
+        rows: t.rows.map(function (r) { return t.columns.map(function (c) { return c.key === 'label' ? r.label : (r[c.key] == null ? null : r[c.key]); }); }) });
+    });
+    if (bd && panels.length && panels.length === bd.tables.length) { RPAN.klaviyo = panels; S.klTables = true; }
+  }
   function applyOrganic() {
     var put = function (m) { var b = m.live && m.byP[curP]; if (b) { m.v = b.v; m.d = b.d; } };
+    if (S.klLive) REPORT.klaviyo.metrics.forEach(put);
     if (S.aiChLive) REPORT.ai.metrics.forEach(put);
     if (S.orgLive) REPORT.organic.metrics.forEach(put);
   }
@@ -579,6 +601,7 @@
     setAi(k.ai);
     setOrganic(k.org);
     setAiChannel(k.aich);
+    setKlaviyo(k.kl);
 
     var wk = k.tr.weekly, dl = k.tr.daily, first = wk.free_trial_starts || [];
     WEEKS.length = 0; first.forEach(function (p) { WEEKS.push(iso2md(p.start)); });
@@ -839,6 +862,10 @@
         if (!S.orgTables) banner(reqEl('#v-reporting'), 'Impressions, clicks, click-through rate and the trend are <b>real</b>. The tables are <b>sample data</b> until the morning pull writes them.');
         return;
       }
+      if (tab === 'klaviyo' && S.klLive) {
+        banner(reqEl('#v-reporting'), 'Revenue' + (S.klTables ? ', the Flows and Campaigns tables' : '') + ' and the trend are <b>real</b>. Flow conversion rate and campaign click rate' + (S.klTables ? ' are' : ' and the tables are') + ' <b>sample data</b>.');
+        return;
+      }
       if (tab === 'ai' && window.AI_LIVE) {
         var fake = [!window.AI_PAGES && 'page', !window.AI_BOTS && 'crawler'].filter(Boolean);
         if (fake.length) banner(reqEl('#v-reporting'), 'The AI traffic, proxy signals and predictions are <b>real</b>. The ' + fake.join(' and ') + (fake.length > 1 ? ' tables are' : ' table is') + ' <b>sample data</b> until the sync writes ' + (fake.length > 1 ? 'them' : 'it') + '.');
@@ -854,7 +881,7 @@
     };
   })(window.renderLoop);
   function markChannels() {      // Today's Channels block: only the channels without a real source say "Sample data"
-    var sample = !(window.curK === 'organic' && S.orgLive || window.curK === 'ai' && S.aiChLive);
+    var sample = !(window.curK === 'organic' && S.orgLive || window.curK === 'ai' && S.aiChLive || window.curK === 'klaviyo' && S.klLive);
     $$('.sec-h h2').forEach(function (h) {
       if (h.textContent.trim().indexOf('Channels') !== 0) return;
       var chip = h.querySelector('.sample');

@@ -13,12 +13,18 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.55.0 — 2026-10-28 — Klaviyo on Reporting and Today
+Reporting › Klaviyo and the Lifecycle channel on Today now show real Klaviyo revenue once the daily pull has run.
+### Changed
+- Klaviyo revenue, flow revenue and campaign revenue use the real numbers for every period and comparison, with the real weekly trend and the chosen period's chart on Today.
+- The Flows and Campaigns tables show the real last 30 days. Flow conversion rate and campaign click rate are still sample data, and the page says so.
+
 ## 0.54.0 — 2026-10-28 — Klaviyo revenue, pulled daily
 Campaign and flow revenue now come straight from Klaviyo once a day, with no routine or export needed.
 ### Added
 - The app asks Klaviyo for each day's campaign revenue and flow revenue (a year of history the first time) after 6 am, once a day. If the laptop was off it catches up when you open the app, and it retries every hour after a failure.
 - The Flows and Campaigns tables on Reporting › Klaviyo are filled from Klaviyo's last 30 days (recipients, open and click rates, revenue, and each flow's change against the 30 days before).
-- Today warns under the numbers when the Klaviyo pull is late or failed, like the other feeds. Nothing is shown until you set the key.
+- A late or failed Klaviyo pull is recorded in the feed status like the other feeds, and Claude can read it. Nothing happens until you set the key.
 - A "Klaviyo revenue" total (flows plus campaigns) alongside the flow and campaign figures.
 - `python app/klaviyo.py check` tests the key; `python app/klaviyo.py pull` pulls right now.
 
