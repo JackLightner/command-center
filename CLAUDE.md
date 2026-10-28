@@ -480,7 +480,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   in the environment variable `KLAVIYO_API_KEY` (never stored). Feed `klaviyo` = `flow_revenue` / `campaign_revenue` / `revenue`
   (-> `klaviyo_*` metrics) from the metric aggregates API (the reports API has no daily campaign view): revenue by day split by
   `$attributed_message` / `$attributed_flow` (flow = has a flow, campaign = message but no flow, neither = not Klaviyo's, left out)
-  (first pull 390 days back, later ones re-send the last 30 days because
+  (first pull two years (760 days) back, later ones re-send the last 30 days because
   Klaviyo keeps crediting orders); the Reporting tables `klaviyo/flows` and `klaviyo/campaigns` from the values reports for the last
   30 days. The reports API allows ~2 calls a minute, so those 3 calls are spaced `REPORT_GAP` apart and a pull takes minutes: `run_if_due()` (api.py's
   `klaviyo.start_poller()`, every 5 min, never raises) pulls once a day after setting `klaviyo_pull_time` (default 06:00), retries

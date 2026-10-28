@@ -87,11 +87,11 @@ os.environ[klaviyo.KEY_VAR] = "pk_test_not_a_real_key"
 # ---- first pull: a year of days, the feed, both tables
 assert db.feed_status("klaviyo")["status"] == "never"
 r = klaviyo.pull()
-assert r["data_through"] == "2026-10-21" and r["days"] == klaviyo.BACKFILL_DAYS == 390, r  # 999 unattributed per day would show as 1249 below
+assert r["data_through"] == "2026-10-21" and r["days"] == klaviyo.BACKFILL_DAYS == 760, r  # 999 unattributed per day would show as 1249 below
 assert stored("klaviyo_campaign_revenue", "2026-10-21") == 150 and stored("klaviyo_flow_revenue", "2026-10-21") == 100
-assert stored("klaviyo_revenue", "2026-10-21") == 250 and stored("klaviyo_revenue", "2025-09-27") == 250
+assert stored("klaviyo_revenue", "2026-10-21") == 250 and stored("klaviyo_revenue", "2024-09-22") == 250
 assert stored("klaviyo_revenue", "2026-10-22") is None, "today is not finished"
-assert stored("klaviyo_revenue", "2025-09-26") is None
+assert stored("klaviyo_revenue", "2024-09-21") is None
 assert db.get_settings()["klaviyo_metric_id"] == "MET1" and db.feed_status("klaviyo")["status"] == "ok"
 assert db.feed_status("klaviyo")["source_system"] == "klaviyo"
 t = {x["table_key"]: x for x in db.get_breakdown("klaviyo")["tables"]}
@@ -103,7 +103,7 @@ assert [x["label"] for x in cp] == ["Semester kickoff", "Weekly study tips"]
 assert cp[1]["recipients"] == 1000 and cp[1]["open_rate"] == "40.0%" and cp[1]["click_rate"] == "1.0%", "messages of one campaign add up"
 assert cp[0]["sent"] == "Oct 14" and cp[0]["revenue"] == 3000
 reports = [u for m, u in calls if m == "POST"]
-assert len(reports) == 11 and len(sleeps) >= 10, "4 revenue-by-day chunks of 2 pages, 3 reports, each spaced out"
+assert len(reports) == 17 and len(sleeps) >= 16, "7 revenue-by-day chunks of 2 pages, 3 reports, each spaced out"
 
 # ---- later pulls re-send the recent days only
 TODAY = date(2026, 10, 23)

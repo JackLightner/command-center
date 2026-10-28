@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.55.2 — 2026-10-28 — Two years of Klaviyo history
+### Changed
+- A first Klaviyo pull now goes back two years, so changes against the same weekdays last year work for every period. To extend an existing pull, run `python app/klaviyo.py pull --backfill`.
+
 ## 0.55.1 — 2026-10-28 — Clearer Klaviyo key errors
 ### Fixed
 - A Klaviyo key that isn't recognized is now told apart from one without the right permissions, and Klaviyo errors name the call that failed.

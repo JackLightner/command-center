@@ -6,6 +6,7 @@ check and write is in db.py (db.ingest_feed, db.replace_breakdown).
 
     python app/klaviyo.py check          is the key set and accepted, is the revenue metric found (writes nothing)
     python app/klaviyo.py pull           pull now (a first pull goes back BACKFILL_DAYS; later ones re-pull the last 30)
+    python app/klaviyo.py pull --backfill   go back BACKFILL_DAYS again (to extend the history); safe to repeat
 
 What it pulls (revenue is the "Placed Order" metric of the store, set once as klaviyo_metric_id):
   - daily revenue for flows and for campaigns (the feed: flow_revenue, campaign_revenue, revenue = both) from the metric
@@ -34,7 +35,7 @@ API = "https://a.klaviyo.com/api"
 REVISION = "2025-07-15"          # pinned: Klaviyo changes field names between revisions
 KEY_VAR = "KLAVIYO_API_KEY"
 REVENUE_METRIC = "Placed Order"
-BACKFILL_DAYS = 390              # first pull: a year and a month, so last year's comparison window is there
+BACKFILL_DAYS = 760              # first pull: two years, so every period's same-weekday comparison with last year is there
 RECENT_DAYS = 30
 REPORT_GAP = 31                  # seconds between report calls (the limit is about 2 a minute)
 TIMEOUT = 60
@@ -315,12 +316,12 @@ def tables(mid, as_of):
 
 # ------------------------------------------------------------------------------------------ the pull
 
-def pull():
+def pull(backfill=False):
     """One full pull: the feed first (so a failing table call cannot lose the numbers), then the tables.
     Failures are recorded as the feed's error and raised."""
     try:
         mid = metric_id()
-        backfill = db.feed_status("klaviyo")["data_through"] is None
+        backfill = backfill or db.feed_status("klaviyo")["data_through"] is None
         rows = pull_days(mid, backfill, account_timezone())
     except KlaviyoError as e:
         db.record_feed_error("klaviyo", str(e), "klaviyo")
@@ -406,9 +407,9 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 2 and sys.argv[1] == "check":
             print(json.dumps(check(), indent=2))
-        elif len(sys.argv) == 2 and sys.argv[1] == "pull":
+        elif len(sys.argv) in (2, 3) and sys.argv[1] == "pull" and sys.argv[2:] in ([], ["--backfill"]):
             with _LOCK:
-                print(json.dumps(pull(), indent=2))
+                print(json.dumps(pull(backfill=len(sys.argv) == 3), indent=2))
         else:
             sys.exit(__doc__)
     except (KlaviyoError, db.DashboardError) as e:

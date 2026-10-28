@@ -11,7 +11,7 @@ The app pulls attributed revenue from Klaviyo's REST API itself (`app/klaviyo.py
 3. Check it: `python app/klaviyo.py check` (key accepted, revenue metric found). If the account has more than one
    "Placed Order" metric the check lists them; set the right one with the `klaviyo_metric_id` setting.
 4. The first pull happens by itself after 06:00 (setting `klaviyo_pull_time`), or run `python app/klaviyo.py pull`.
-   The first pull goes back 390 days and takes a couple of minutes (Klaviyo allows only about 2 report calls a minute).
+   The first pull goes back two years (760 days; `pull --backfill` repeats that to extend the history) and takes a couple of minutes (Klaviyo allows only about 2 report calls a minute).
 
 The key is never stored in the repo, the database or the logs.
 
