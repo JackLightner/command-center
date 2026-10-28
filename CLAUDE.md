@@ -476,6 +476,17 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Redshift path: docs/trial-feed.md. API `/api/feeds` (+ `/<feed>/ingest`, `/<feed>/error`, `/sync`); MCP
   `ingest_feed`, `record_feed_error`, `get_feed_status`. Today shows a warning under the trial cards when the
   feed is stale or failed (live.js `cardNotes`, wraps `renderGlance`).
+- Klaviyo feed (0.54): `app/klaviyo.py` (no SQL) pulls attributed revenue itself from Klaviyo's REST API with the read-only key
+  in the environment variable `KLAVIYO_API_KEY` (never stored). Feed `klaviyo` = `flow_revenue` / `campaign_revenue` / `revenue`
+  (-> `klaviyo_*` metrics) from the daily series reports (first pull 390 days back, later ones re-send the last 30 days because
+  Klaviyo keeps crediting orders); the Reporting tables `klaviyo/flows` and `klaviyo/campaigns` from the values reports for the last
+  30 days. Reports allow ~2 calls a minute, so calls are spaced `REPORT_GAP` apart and a pull takes minutes: `run_if_due()` (api.py's
+  `klaviyo.start_poller()`, every 5 min, never raises) pulls once a day after setting `klaviyo_pull_time` (default 06:00), retries
+  hourly after a failure and stays silent while no key is set. Feed first, then tables, so a failing table call keeps the numbers.
+  The revenue metric is "Placed Order" (id saved as setting `klaviyo_metric_id`; two of them = an error telling Jack to pick).
+  Days are Klaviyo's account days (offset read from the replies); a day not over there and here is never sent. API
+  `POST /api/feeds/klaviyo/pull` (background), CLI `python app/klaviyo.py check|pull`, docs/klaviyo-feed.md, tests test_klaviyo.py
+  (a fake Klaviyo; report shapes come from Klaviyo's docs, so the first real `check`/`pull` is the proof).
 - KPI windows (v13): the default period is rolling 30 days (`DEFAULT_PERIOD = "30d"`; `28d` still works for
   callers). Without `end`, each metric's window ends on its own newest day (a ratio: its denominator's), returned
   as per-metric `as_of` / `window` / `prior_window`. `kpi_defs.mature_days` (ratios only; trial_to_paid = 30)

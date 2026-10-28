@@ -18,6 +18,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory  # noq
 
 import db  # noqa: E402
 import feeds  # noqa: E402
+import klaviyo  # noqa: E402
 import pdfexport  # noqa: E402
 
 WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))
@@ -777,6 +778,11 @@ def feeds_sync():
     return jsonify(feeds.sync())
 
 
+@app.post("/api/feeds/klaviyo/pull")
+def klaviyo_pull():          # a pull takes minutes (Klaviyo's rate limit), so it runs in the background
+    return jsonify({"started": klaviyo.pull_in_background()}), 202
+
+
 @app.post("/api/import/csv")
 def import_csv():
     return jsonify(db.import_kpis_csv(request.get_data(as_text=True)))
@@ -963,6 +969,7 @@ if __name__ == "__main__":
     except SystemExit as e:   # a broken mockup: keep serving the last good web/index.html
         print(e, file=sys.stderr)
     feeds.start_poller()     # picks up the morning routine's files now and every 15 minutes
+    klaviyo.start_poller()   # pulls Klaviyo once a day after the pull time (needs KLAVIYO_API_KEY)
 
     def weekly_timer():       # fixes each week's report window at its scheduled cutoff (db decides; it never raises)
         while True:

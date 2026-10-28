@@ -72,10 +72,11 @@ COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
 SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover",
-                "weekly_day", "weekly_time", "weekly_since", "pdf_branding")
+                "weekly_day", "weekly_time", "weekly_since", "pdf_branding", "klaviyo_pull_time", "klaviyo_metric_id")
 PDF_BRANDING = ("on", "off")       # the Command Center header on a Notebook page's PDF; no row = on
-TIME_SETTINGS = ("wrapup_time", "weekly_time")
+TIME_SETTINGS = ("wrapup_time", "weekly_time", "klaviyo_pull_time")
 DEFAULT_WRAPUP_TIME = "17:00"
+DEFAULT_KLAVIYO_PULL_TIME = "06:00"     # when the daily Klaviyo pull may first run
 WEEKLY_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 DEFAULT_WEEKLY_DAY, DEFAULT_WEEKLY_TIME = "Fri", "08:00"
 WEEKLY_COLS = ("period_start", "period_end", "generated_at", "generated_by", "edited_at", "drafted_at")
@@ -2081,6 +2082,12 @@ def wrapup_time(c=None):
     return _settings(c).get("wrapup_time") or DEFAULT_WRAPUP_TIME
 
 
+def klaviyo_pull_time():
+    """The time of day the daily Klaviyo pull may first run (HH:MM, default 06:00)."""
+    with tx() as c:
+        return _settings(c).get("klaviyo_pull_time") or DEFAULT_KLAVIYO_PULL_TIME
+
+
 def pdf_branding():
     """True when a Notebook page's PDF carries the Command Center header (the default)."""
     with tx() as c:
@@ -2099,6 +2106,9 @@ def set_setting(key, value):
         value = _check(value, WEEKLY_DAYS, "weekly_day")
     elif key == "pdf_branding":
         value = _check(value, PDF_BRANDING, "pdf_branding")
+    elif key == "klaviyo_metric_id":        # Klaviyo's id for the revenue metric (Placed Order), found once by app/klaviyo.py
+        if value not in (None, "") and not re.fullmatch(r"[A-Za-z0-9]{3,40}", str(value)):
+            raise DashboardError(f"klaviyo_metric_id must be letters and digits, got '{value}'")
     elif key == "weekly_since":
         if value not in (None, ""):
             try:
@@ -2300,6 +2310,19 @@ FEEDS = {
         "settled_days": 7,
         "stale_after_days": 4,              # Search Console runs 2-3 days behind
     },
+    # Pulled by the app itself from Klaviyo's REST API once a day (app/klaviyo.py); attributed revenue by day.
+    "klaviyo": {
+        "label": "Klaviyo",
+        "fields": {"flow_revenue": "klaviyo_flow_revenue", "campaign_revenue": "klaviyo_campaign_revenue",
+                   "revenue": "klaviyo_revenue"},
+        "nonzero": (),                      # a day can have no campaign send
+        "at_most": (("flow_revenue", "revenue"), ("campaign_revenue", "revenue")),
+        "decimals": 2,
+        "min_days": 7,
+        "max_value": 500000,
+        "settled_days": 7,                  # Klaviyo credits orders to a send for days afterwards: revisions go up, not down
+        "stale_after_days": 3,
+    },
     "ai_traffic": {
         "label": "AI traffic",
         "fields": {"sessions": "ai_referral_sessions", "key_events": "ai_key_events"},
@@ -2311,7 +2334,7 @@ FEEDS = {
         "stale_after_days": 3,
     },
 }
-FEED_SYSTEMS = ("powerbi", "redshift", "gsc", "ga4", "manual")
+FEED_SYSTEMS = ("powerbi", "redshift", "gsc", "ga4", "klaviyo", "manual")
 FEED_COLS = ("source_system", "data_through", "source_refreshed_at", "generated_at", "last_success_at",
              "last_attempt_at", "last_error", "rows")
 

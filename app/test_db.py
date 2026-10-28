@@ -274,7 +274,7 @@ assert loop["loop"] == "GL1" and loop["open_tasks"] and "kpis" in loop
 today = db.get_today("2026-10-09")
 assert [t["top3_rank"] for t in today["top3"]] == [1, 2] and today["schedule"]
 assert today["kpis"]["period"] == "30d" and today["no_revenue_link"]
-assert [f["feed"] for f in today["feeds"]] == ["trials", "sales", "search", "ai_traffic"]
+assert [f["feed"] for f in today["feeds"]] == ["trials", "sales", "search", "klaviyo", "ai_traffic"]
 assert db.get_today("2026-10-09", period="7d", compare="prev")["kpis"]["compare"] == "prev"
 
 # ---- new task fields, revenue link toggle, today's finished Top 3

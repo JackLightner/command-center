@@ -25,6 +25,7 @@ METRICS = [
     ("ai_paid_signups",   "Paid signups from AI", "Earned", "GL2", "signups", 70, "sum",   "int",   "ai", 0, None),
     ("ai_trial_rate",     "AI trial-start rate", "Earned", "GL1", "%",       80, "ratio", "pct",   "ai", 0, ("ai_trial_starts", "ai_referral_sessions")),
     # Reporting: Klaviyo
+    ("klaviyo_revenue",          "Klaviyo revenue",  "Owned", "GL2", "usd", 5,  "sum", "usd", "klaviyo", 0, None),
     ("klaviyo_flow_revenue",     "Flow revenue",     "Owned", "GL2", "usd", 10, "sum", "usd", "klaviyo", 0, None),
     ("klaviyo_campaign_revenue", "Campaign revenue", "Owned", "GL2", "usd", 20, "sum", "usd", "klaviyo", 0, None),
     ("klaviyo_flow_conv",        "Flow conversion rate", "Owned", "GL2", "%", 30, "avg", "pct", "klaviyo", 0, None),
