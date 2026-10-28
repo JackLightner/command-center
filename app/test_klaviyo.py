@@ -182,13 +182,14 @@ del sleeps[:]
 script[:] = [err(429, {"Retry-After": "7"}), {"data": [{"id": "A"}]}]
 assert klaviyo._http("GET", klaviyo.API + "/flows/") == {"data": [{"id": "A"}]}
 assert sleeps == [8] and len(seen) == 2
+assert seen[0].get_header("User-agent").startswith("CommandCenter")
 assert seen[0].get_header("Authorization") == "Klaviyo-API-Key pk_test_not_a_real_key" and seen[0].get_header("Revision") == klaviyo.REVISION
 script[:] = [err(403)]
 try:
     klaviyo._http("GET", klaviyo.API + "/flows/")
     raise SystemExit("403 accepted")
 except klaviyo.KlaviyoError as e:
-    assert "pk_test" not in str(e) and "refused" in str(e)
+    assert "pk_test" not in str(e) and "403" in str(e) and "/api/flows/" in str(e)
 script[:] = [err(400)]
 try:
     klaviyo._http("GET", klaviyo.API + "/flows/")

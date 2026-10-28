@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -68,7 +69,9 @@ def _http(method, url, body=None):
     key = os.environ.get(KEY_VAR, "").strip()
     if not key:
         raise KlaviyoError(f"{KEY_VAR} is not set (set it as a Windows user environment variable and restart the app)")
-    headers = {"Authorization": f"Klaviyo-API-Key {key}", "revision": REVISION, "accept": "application/vnd.api+json"}
+    headers = {"Authorization": f"Klaviyo-API-Key {key}", "revision": REVISION, "accept": "application/vnd.api+json",
+               "user-agent": "CommandCenter/1.0 (personal dashboard)"}
+    where = urllib.parse.urlsplit(url).path            # named in errors so a failing call is easy to find (never the key)
     data = None
     if body is not None:
         data = json.dumps(body).encode("utf-8")
@@ -80,11 +83,10 @@ def _http(method, url, body=None):
                 return json.loads(r.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as e:
             if e.code == 401:
-                raise KlaviyoError("Klaviyo does not recognize the API key (HTTP 401): it may be incomplete, deleted, "
-                                   "or a public key; a private key starts with pk_")
+                raise KlaviyoError(f"Klaviyo answered 401 on {where}: {_detail(e)} (the key may be incomplete, deleted or a public key)")
             if e.code == 403:
-                raise KlaviyoError("Klaviyo refused the API key (HTTP 403); it needs read access to campaigns, "
-                                   "flows and metrics")
+                raise KlaviyoError(f"Klaviyo answered 403 on {where}: {_detail(e)} (the key needs read access to "
+                                   "campaigns, flows and metrics)")
             if e.code == 429 and attempt < RETRIES:
                 try:
                     wait = int(e.headers.get("Retry-After", ""))
@@ -95,7 +97,7 @@ def _http(method, url, body=None):
             if e.code >= 500 and attempt < RETRIES:
                 SLEEP(10 * (attempt + 1))
                 continue
-            raise KlaviyoError(f"Klaviyo answered {e.code}: {_detail(e)}")
+            raise KlaviyoError(f"Klaviyo answered {e.code} on {where}: {_detail(e)}")
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             if attempt < RETRIES:
                 SLEEP(10 * (attempt + 1))
@@ -358,10 +360,13 @@ def start_poller(interval=POLL_SECONDS):
 def check():
     """Key set and accepted, revenue metric found. Writes nothing but the saved metric id."""
     mid = metric_id()
-    acct = _http("GET", f"{API}/accounts/")
-    a = ((acct.get("data") or [{}])[0].get("attributes") or {})
-    return {"key": "accepted", "revenue_metric": mid, "account": (a.get("contact_information") or {}).get("organization_name"),
-            "timezone": a.get("timezone")}
+    out = {"key": "accepted", "revenue_metric": mid}
+    try:                                    # nice to have; a key without account access still works for the pull
+        a = ((_http("GET", f"{API}/accounts/").get("data") or [{}])[0].get("attributes") or {})
+        out.update(account=(a.get("contact_information") or {}).get("organization_name"), timezone=a.get("timezone"))
+    except KlaviyoError as e:
+        out["account"] = f"not readable with this key ({e})"
+    return out
 
 
 if __name__ == "__main__":

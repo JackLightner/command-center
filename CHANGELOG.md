@@ -15,7 +15,8 @@ to it are ordinary features, however big. Dates before 2026-10-20 come from the 
 
 ## 0.55.1 — 2026-10-28 — Clearer Klaviyo key errors
 ### Fixed
-- A Klaviyo key that isn't recognized (wrong, cut short or deleted) is now told apart from one without the right permissions.
+- A Klaviyo key that isn't recognized is now told apart from one without the right permissions, and Klaviyo errors name the call that failed.
+- The Klaviyo requests now identify themselves as Command Center, and the key check no longer needs account access.
 
 ## 0.55.0 — 2026-10-28 — Klaviyo on Reporting and Today
 Reporting › Klaviyo and the Lifecycle channel on Today now show real Klaviyo revenue once the daily pull has run.
