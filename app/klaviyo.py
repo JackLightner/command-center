@@ -7,14 +7,15 @@ check and write is in db.py (db.ingest_feed, db.replace_breakdown).
     python app/klaviyo.py check          is the key set and accepted, is the revenue metric found (writes nothing)
     python app/klaviyo.py pull           pull now (a first pull goes back BACKFILL_DAYS; later ones re-pull the last 30)
 
-What it pulls (revenue is the "Placed Order" metric, the revenue Klaviyo attributes to each send):
-  - daily revenue for campaigns and for flows (the feed: flow_revenue, campaign_revenue, revenue = both),
-  - the last 30 days per flow (with the 30 days before, for the change) and per campaign, for the two tables.
-Klaviyo's report endpoints allow only a couple of calls a minute, so calls are spaced REPORT_GAP seconds apart; a full
-pull takes a few minutes and runs in the app's background. Klaviyo keeps crediting orders to a send for days afterwards,
-so the recent days are re-sent every time (db.ingest_feed replaces days; a settled day may not halve).
-Which day an order falls on is Klaviyo's own (its account time zone, read from the dates it sends back), and a day that
-has not finished in that zone is never sent.
+What it pulls (revenue is the "Placed Order" metric of the store, set once as klaviyo_metric_id):
+  - daily revenue for flows and for campaigns (the feed: flow_revenue, campaign_revenue, revenue = both) from the metric
+    aggregates API, split by the flow / message each order is attributed to (the reports API has no daily campaign view),
+  - the last 30 days per flow (with the 30 days before, for the change) and per campaign from the reports API, for the tables.
+The reports API allows only 2 calls a minute, so those calls are spaced REPORT_GAP seconds apart; a full pull takes a
+couple of minutes and runs in the app's background. Klaviyo keeps crediting orders to a send for days afterwards, so the
+recent days are re-sent every time (db.ingest_feed replaces days; a settled day may not halve). Days are counted in the
+account's time zone and today is never sent. The daily figures use the aggregates' attribution, so they can differ a little
+from the totals in Klaviyo's own reports.
 """
 import json
 import os
@@ -24,7 +25,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import db  # noqa: E402
@@ -34,7 +35,6 @@ REVISION = "2025-07-15"          # pinned: Klaviyo changes field names between r
 KEY_VAR = "KLAVIYO_API_KEY"
 REVENUE_METRIC = "Placed Order"
 BACKFILL_DAYS = 390              # first pull: a year and a month, so last year's comparison window is there
-RECENT_KEY = "last_30_days"      # Klaviyo's own window: aligned to the account's days
 RECENT_DAYS = 30
 REPORT_GAP = 31                  # seconds between report calls (the limit is about 2 a minute)
 TIMEOUT = 60
@@ -125,7 +125,7 @@ def _report(kind, mode, attrs):
     if wait > 0:
         SLEEP(wait)
     try:
-        r = _http("POST", f"{API}/{kind}-{mode}-reports/",
+        r = _http("POST", f"{API}/{kind}-{mode}-reports",
                   {"data": {"type": f"{kind}-{mode}-report", "attributes": attrs}})
     finally:
         _last_report[0] = time.monotonic()
@@ -153,54 +153,82 @@ def metric_id():
     return found[0]["id"]
 
 
-# ------------------------------------------------------------------------------------- daily series
+# ----------------------------------------------------------------------------------------- daily revenue
+# The reports API has no daily campaign breakdown, so the daily figures come from the metric aggregates API: revenue
+# (sum_value of the revenue metric) by day, split by the message and the flow each order is attributed to. An order
+# attributed to a flow is flow revenue; attributed to a message but no flow, campaign revenue; attributed to neither
+# (a plain site order) is not Klaviyo's and is left out.
 
-def _when(s):
-    d = datetime.fromisoformat(str(s))
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
-
-
-def _series(kind, mid, timeframe):
-    """Revenue by day for every campaign (or flow) added together: ({date: dollars}, first date_time, utc offset)."""
-    a = _report(kind, "series", {"timeframe": timeframe, "interval": "daily", "conversion_metric_id": mid,
-                                 "statistics": ["conversion_value"]})
-    dts = a.get("date_times") or []
-    if not dts:
-        raise KlaviyoError(f"the {kind} series report had no days")
-    totals = [0.0] * len(dts)
-    for res in a["results"]:
-        vals = (res.get("statistics") or {}).get("conversion_value") or []
-        if len(vals) != len(dts):
-            raise KlaviyoError(f"the {kind} series report has {len(vals)} values for {len(dts)} days")
-        for i, v in enumerate(vals):
-            totals[i] += float(v or 0)
-    first = _when(dts[0])
-    return {_when(t).date().isoformat(): round(v, 2) for t, v in zip(dts, totals)}, first, first.utcoffset()
+AGG_GAP = 0.5                    # seconds between aggregate calls (the limit is 3 a second, 60 a minute)
+AGG_CHUNK = 120                  # days per query
+_NONE = ("", "none", "null", "(none)", "nan")
 
 
-def pull_days(mid, backfill, now_utc):
-    """The feed's rows: [{date, flow_revenue, campaign_revenue, revenue}] for finished days, and the account's
-    offset and window start (for the tables)."""
-    by = {}
-    start = off = None
-    for kind in ("campaign", "flow"):
-        days, first, off = _series(kind, mid, {"key": RECENT_KEY})
-        start = first
-        if backfill:                      # the older stretch, ending exactly where the recent window begins
-            older, _, _ = _series(kind, mid, {"start": (first - timedelta(days=BACKFILL_DAYS - RECENT_DAYS)).isoformat(),
-                                              "end": first.isoformat()})
-            days = {**older, **days}
-        by[kind] = days
-    local_today = (now_utc + off).date()
-    cutoff = min(local_today.isoformat(), db._today())          # a day is finished only once it is over here and there
-    dates = sorted(d for d in set(by["campaign"]) | set(by["flow"]) if d < cutoff)
-    if not dates:
-        raise KlaviyoError("Klaviyo returned no finished days")
-    rows = []
-    for d in dates:
-        c, f = by["campaign"].get(d, 0.0), by["flow"].get(d, 0.0)
-        rows.append({"date": d, "campaign_revenue": c, "flow_revenue": f, "revenue": round(c + f, 2)})
-    return rows, off, start
+def _has(x):
+    return str(x if x is not None else "").strip().lower() not in _NONE
+
+
+def account_timezone():
+    """The account's time zone name (days are counted in it); UTC if the key cannot read the account."""
+    try:
+        a = ((_http("GET", f"{API}/accounts").get("data") or [{}])[0].get("attributes") or {})
+        return a.get("timezone") or "UTC"
+    except KlaviyoError:
+        return "UTC"
+
+
+def _aggregate(mid, tz, first, end):
+    """Revenue by day for [first, end) (dates): {"flow": {date: $}, "campaign": {date: $}}, every page of the answer."""
+    out = {"flow": {}, "campaign": {}}
+    attrs = {"metric_id": mid, "measurements": ["sum_value"], "interval": "day", "timezone": tz, "page_size": 500,
+             "by": ["$attributed_message", "$attributed_flow"],
+             "filter": [f"greater-or-equal(datetime,{first.isoformat()}T00:00:00)",
+                        f"less-than(datetime,{end.isoformat()}T00:00:00)"]}
+    for _ in range(100):
+        SLEEP(AGG_GAP)
+        r = _http("POST", f"{API}/metric-aggregates", {"data": {"type": "metric-aggregate", "attributes": attrs}})
+        a = (r.get("data") or {}).get("attributes")
+        if not isinstance(a, dict) or not isinstance(a.get("dates"), list) or not isinstance(a.get("data"), list):
+            raise KlaviyoError("the revenue-by-day query came back in a shape this app does not know")
+        days = [datetime.fromisoformat(str(t)).date().isoformat() for t in a["dates"]]
+        for row in a["data"]:
+            dims, vals = row.get("dimensions") or [], (row.get("measurements") or {}).get("sum_value") or []
+            if len(dims) != 2 or len(vals) != len(days):
+                raise KlaviyoError(f"a revenue row has {len(dims)} labels and {len(vals)} values for {len(days)} days")
+            kind = "flow" if _has(dims[1]) else "campaign" if _has(dims[0]) else None
+            if kind:
+                for d, v in zip(days, vals):
+                    out[kind][d] = out[kind].get(d, 0.0) + float(v or 0)
+        nxt = (r.get("links") or {}).get("next")
+        cur = None
+        if nxt:
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(nxt).query)
+            cur = (q.get("page[cursor]") or q.get("page_cursor") or [None])[0]
+        if not cur:
+            return out
+        attrs = dict(attrs, page_cursor=cur)
+    raise KlaviyoError("the revenue-by-day query has too many pages")
+
+
+def pull_days(mid, backfill, tz):
+    """The feed's rows: [{date, flow_revenue, campaign_revenue, revenue}] for every finished day (today is not)."""
+    end = date.fromisoformat(db._today())
+    start = end - timedelta(days=BACKFILL_DAYS if backfill else RECENT_DAYS)
+    by = {"flow": {}, "campaign": {}}
+    a = start
+    while a < end:
+        b = min(a + timedelta(days=AGG_CHUNK), end)
+        got = _aggregate(mid, tz, a, b)
+        for k in by:
+            by[k].update(got[k])
+        a = b
+    rows, d = [], start
+    while d < end:
+        c, f = by["campaign"].get(d.isoformat(), 0.0), by["flow"].get(d.isoformat(), 0.0)
+        rows.append({"date": d.isoformat(), "campaign_revenue": round(c, 2), "flow_revenue": round(f, 2),
+                     "revenue": round(c + f, 2)})
+        d += timedelta(days=1)
+    return rows
 
 
 # ------------------------------------------------------------------------------------------ tables
@@ -211,7 +239,7 @@ def _pct(x):
 
 def _day(s):
     try:
-        d = _when(s)
+        d = datetime.fromisoformat(str(s))
         return d.strftime("%b ") + str(d.day)
     except (TypeError, ValueError):
         return "—"
@@ -239,12 +267,17 @@ def _values(kind, mid, timeframe):
     return out
 
 
-def tables(mid, offset, start, as_of):
-    """Rewrite the Flows and Campaigns tables from the last 30 days (flows are compared with the 30 days before)."""
-    flows_now = _values("flow", mid, {"key": RECENT_KEY})
-    flows_before = _values("flow", mid, {"start": (start - timedelta(days=RECENT_DAYS)).isoformat(),
-                                         "end": start.isoformat()})
-    camps_now = _values("campaign", mid, {"key": RECENT_KEY})
+def _frame(first, end):
+    return {"start": f"{first.isoformat()}T00:00:00", "end": f"{end.isoformat()}T00:00:00"}   # the company's time zone
+
+
+def tables(mid, as_of):
+    """Rewrite the Flows and Campaigns tables from the 30 days up to as_of (flows are compared with the 30 before)."""
+    end = date.fromisoformat(as_of) + timedelta(days=1)
+    start = end - timedelta(days=RECENT_DAYS)
+    flows_now = _values("flow", mid, _frame(start, end))
+    flows_before = _values("flow", mid, _frame(start - timedelta(days=RECENT_DAYS), start))
+    camps_now = _values("campaign", mid, _frame(start, end))
     flow_info = {f["id"]: f.get("attributes") or {} for f in _paged(f"{API}/flows/")}
     camp_info = {}
     for ch in ("email", "sms"):
@@ -282,20 +315,19 @@ def tables(mid, offset, start, as_of):
 
 # ------------------------------------------------------------------------------------------ the pull
 
-def pull(now_utc=None):
+def pull():
     """One full pull: the feed first (so a failing table call cannot lose the numbers), then the tables.
     Failures are recorded as the feed's error and raised."""
-    now_utc = now_utc or datetime.now(timezone.utc)
     try:
         mid = metric_id()
         backfill = db.feed_status("klaviyo")["data_through"] is None
-        rows, offset, start = pull_days(mid, backfill, now_utc)
+        rows = pull_days(mid, backfill, account_timezone())
     except KlaviyoError as e:
         db.record_feed_error("klaviyo", str(e), "klaviyo")
         raise
     result = db.ingest_feed("klaviyo", rows, rows[-1]["date"], "klaviyo")     # a refusal records itself
     try:
-        result["tables"] = tables(mid, offset, start, rows[-1]["date"])
+        result["tables"] = tables(mid, rows[-1]["date"])
     except (KlaviyoError, db.DashboardError) as e:
         db.record_feed_error("klaviyo", f"Klaviyo tables: {e}", "klaviyo")
         raise
@@ -362,7 +394,7 @@ def check():
     mid = metric_id()
     out = {"key": "accepted", "revenue_metric": mid}
     try:                                    # nice to have; a key without account access still works for the pull
-        a = ((_http("GET", f"{API}/accounts/").get("data") or [{}])[0].get("attributes") or {})
+        a = ((_http("GET", f"{API}/accounts").get("data") or [{}])[0].get("attributes") or {})
         out.update(account=(a.get("contact_information") or {}).get("organization_name"), timezone=a.get("timezone"))
     except KlaviyoError as e:
         out["account"] = f"not readable with this key ({e})"

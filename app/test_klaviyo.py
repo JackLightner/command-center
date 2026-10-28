@@ -7,7 +7,7 @@ import os
 import sys
 import tempfile
 import urllib.error
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 tmp = tempfile.mkdtemp()
 os.environ["DASHBOARD_DB"] = os.path.join(tmp, "klaviyo.db")
@@ -19,10 +19,8 @@ import seed  # noqa: E402
 seed.main()
 sleeps = []
 klaviyo.SLEEP = sleeps.append
-OFF = timezone(timedelta(hours=-5))
 TODAY = date(2026, 10, 22)                       # the account's today
 db.CLOCK = lambda: datetime(2026, 10, 22, 7, 5)
-NOW_UTC = datetime(2026, 10, 22, 12, 5, tzinfo=timezone.utc)
 calls = []
 broken = {"shape": False, "metrics": 1}
 
@@ -32,49 +30,47 @@ def stored(key, d):
     return s[0]["value"] if s else None
 
 
-def dts(tf):
-    if "key" in tf:                              # last 30 days, and today so far (an unfinished day)
-        a = datetime.combine(TODAY - timedelta(days=30), datetime.min.time(), OFF)
-        return [(a + timedelta(days=i)).isoformat() for i in range(31)]
-    a, b = datetime.fromisoformat(tf["start"]), datetime.fromisoformat(tf["end"])
-    out = []
-    while a < b:
-        out.append(a.isoformat())
-        a += timedelta(days=1)
-    return out
-
-
 def fake(method, url, body=None):
     calls.append((method, url))
-    if "/metrics/" in url:
+    if "/metrics" in url:
         m = [{"id": "MET1", "attributes": {"name": "Placed Order", "integration": {"name": "Shopify"}}},
              {"id": "MET9", "attributes": {"name": "Opened Email"}}]
         if broken["metrics"] == 2:
             m.append({"id": "MET2", "attributes": {"name": "Placed Order", "integration": {"name": "Other"}}})
         return {"data": m}
-    if "/accounts/" in url:
-        return {"data": [{"attributes": {"timezone": "America/Chicago", "contact_information": {"organization_name": "Acme"}}}]}
-    if "/flows/" in url:
+    if "/accounts" in url:
+        return {"data": [{"attributes": {"timezone": "US/Central", "contact_information": {"organization_name": "Acme"}}}]}
+    if "/flows" in url:
         return {"data": [{"id": "F1", "attributes": {"name": "Welcome series", "status": "live"}},
                          {"id": "F2", "attributes": {"name": "Referral prompt", "status": "draft"}},
                          {"id": "F3", "attributes": {"name": "Trial nurture", "status": "live"}}]}
-    if "/campaigns/" in url:
+    if "/campaigns" in url:
         if "'email'" not in url:
             return {"data": []}
         return {"data": [{"id": "C1", "attributes": {"name": "Semester kickoff", "send_time": "2026-10-14T15:00:00+00:00"}},
                          {"id": "C2", "attributes": {"name": "Weekly study tips", "send_time": "2026-10-01T15:00:00+00:00"}}]}
-    kind, mode = url.rstrip("/").split("/")[-1].replace("-reports", "").split("-")
     a = body["data"]["attributes"]
-    assert body["data"]["type"] == f"{kind}-{mode}-report" and a["conversion_metric_id"] == "MET1"
+    if url.endswith("/metric-aggregates"):
+        assert body["data"]["type"] == "metric-aggregate" and a["metric_id"] == "MET1" and a["interval"] == "day"
+        assert a["by"] == ["$attributed_message", "$attributed_flow"] and a["timezone"] == "US/Central"
+        if broken["shape"]:
+            return {"data": {"attributes": {"oops": 1}}}
+        first = date.fromisoformat(a["filter"][0].split(",")[1][:10])
+        end = date.fromisoformat(a["filter"][1].split(",")[1][:10])
+        assert end <= TODAY, "today is never asked for"
+        d = [(first + timedelta(days=i)).isoformat() + "T00:00:00+00:00" for i in range((end - first).days)]
+        row = lambda m, f, v: {"dimensions": [m, f], "measurements": {"sum_value": [v] * len(d)}}
+        if "page_cursor" not in a:                  # two pages: flows first
+            return {"data": {"attributes": {"dates": d, "data": [row("M1", "F1", 40.0), row("M2", "F3", 60.0)]}},
+                    "links": {"next": "https://a.klaviyo.com/api/metric-aggregates?page%5Bcursor%5D=abc"}}
+        assert a["page_cursor"] == "abc"
+        return {"data": {"attributes": {"dates": d, "data": [
+            row("CM1", "", 100.0), row("CM2", None, 50.0), row("CM3", "None", 0.0), row("", "", 999.0)]}}, "links": {}}
+    kind, mode = url.rstrip("/").split("/")[-1].replace("-reports", "").split("-")
+    assert mode == "values" and body["data"]["type"] == f"{kind}-values-report" and a["conversion_metric_id"] == "MET1"
     if broken["shape"]:
         return {"data": {"attributes": {"oops": 1}}}
-    if mode == "series":
-        d = dts(a["timeframe"])
-        per = {"campaign": [100.0, 50.0], "flow": [40.0, 60.0]}[kind]
-        return {"data": {"attributes": {"date_times": d, "results": [
-            {"groupings": {f"{kind}_id": f"X{i}"}, "statistics": {"conversion_value": [v] * len(d)}}
-            for i, v in enumerate(per)]}}}
-    cur = "key" in a["timeframe"]
+    cur = a["timeframe"]["start"][:10] == (TODAY - timedelta(days=30)).isoformat()
     g = lambda i, rev, n, o, c: {"groupings": {f"{kind}_id": i}, "statistics": {
         "conversion_value": rev, "recipients": n, "open_rate": o, "click_rate": c}}
     if kind == "flow":
@@ -84,14 +80,14 @@ def fake(method, url, body=None):
     return {"data": {"attributes": {"results": res}}}
 
 
-real_http, real_pull = klaviyo._http, klaviyo.pull
+real_http = klaviyo._http
 klaviyo._http = fake
 os.environ[klaviyo.KEY_VAR] = "pk_test_not_a_real_key"
 
 # ---- first pull: a year of days, the feed, both tables
 assert db.feed_status("klaviyo")["status"] == "never"
-r = klaviyo.pull(NOW_UTC)
-assert r["data_through"] == "2026-10-21" and r["days"] == klaviyo.BACKFILL_DAYS == 390, r
+r = klaviyo.pull()
+assert r["data_through"] == "2026-10-21" and r["days"] == klaviyo.BACKFILL_DAYS == 390, r  # 999 unattributed per day would show as 1249 below
 assert stored("klaviyo_campaign_revenue", "2026-10-21") == 150 and stored("klaviyo_flow_revenue", "2026-10-21") == 100
 assert stored("klaviyo_revenue", "2026-10-21") == 250 and stored("klaviyo_revenue", "2025-09-27") == 250
 assert stored("klaviyo_revenue", "2026-10-22") is None, "today is not finished"
@@ -107,13 +103,13 @@ assert [x["label"] for x in cp] == ["Semester kickoff", "Weekly study tips"]
 assert cp[1]["recipients"] == 1000 and cp[1]["open_rate"] == "40.0%" and cp[1]["click_rate"] == "1.0%", "messages of one campaign add up"
 assert cp[0]["sent"] == "Oct 14" and cp[0]["revenue"] == 3000
 reports = [u for m, u in calls if m == "POST"]
-assert len(reports) == 7 and len(sleeps) >= 6, "7 report calls, each spaced out"
+assert len(reports) == 11 and len(sleeps) >= 10, "4 revenue-by-day chunks of 2 pages, 3 reports, each spaced out"
 
 # ---- later pulls re-send the recent days only
 TODAY = date(2026, 10, 23)
 db.CLOCK = lambda: datetime(2026, 10, 23, 7, 5)
 calls.clear()
-r = klaviyo.pull(NOW_UTC + timedelta(days=1))
+r = klaviyo.pull()
 assert r["data_through"] == "2026-10-22" and r["days"] == 30 and stored("klaviyo_revenue", "2026-10-22") == 250
 assert len([1 for m, u in calls if m == "POST"]) == 5
 
@@ -122,7 +118,7 @@ TODAY = date(2026, 10, 24)
 db.CLOCK = lambda: datetime(2026, 10, 24, 7, 5)
 broken["shape"] = True
 try:
-    klaviyo.pull(NOW_UTC + timedelta(days=2))
+    klaviyo.pull()
     raise SystemExit("an unknown report shape was accepted")
 except klaviyo.KlaviyoError:
     pass
@@ -136,15 +132,15 @@ old = fake
 
 def halved(method, url, body=None):
     r = old(method, url, body)
-    if "series" in url and "key" in (body or {}).get("data", {}).get("attributes", {}).get("timeframe", {}):
-        for res in r["data"]["attributes"]["results"]:
-            res["statistics"]["conversion_value"] = [v / 10 for v in res["statistics"]["conversion_value"]]
+    if url.endswith("/metric-aggregates"):
+        for row in r["data"]["attributes"]["data"]:
+            row["measurements"]["sum_value"] = [v / 10 for v in row["measurements"]["sum_value"]]
     return r
 
 
 klaviyo._http = halved
 try:
-    klaviyo.pull(NOW_UTC + timedelta(days=2))
+    klaviyo.pull()
     raise SystemExit("a collapsed pull was accepted")
 except db.DashboardError:
     pass
