@@ -79,8 +79,11 @@ def _http(method, url, body=None):
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return json.loads(r.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                raise KlaviyoError(f"Klaviyo refused the API key (HTTP {e.code}); it needs read access to campaigns, "
+            if e.code == 401:
+                raise KlaviyoError("Klaviyo does not recognize the API key (HTTP 401): it may be incomplete, deleted, "
+                                   "or a public key; a private key starts with pk_")
+            if e.code == 403:
+                raise KlaviyoError("Klaviyo refused the API key (HTTP 403); it needs read access to campaigns, "
                                    "flows and metrics")
             if e.code == 429 and attempt < RETRIES:
                 try:

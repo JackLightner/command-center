@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.55.1 — 2026-10-28 — Clearer Klaviyo key errors
+### Fixed
+- A Klaviyo key that isn't recognized (wrong, cut short or deleted) is now told apart from one without the right permissions.
+
 ## 0.55.0 — 2026-10-28 — Klaviyo on Reporting and Today
 Reporting › Klaviyo and the Lifecycle channel on Today now show real Klaviyo revenue once the daily pull has run.
 ### Changed
