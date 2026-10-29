@@ -12,6 +12,7 @@ from mcp.server.fastmcp import FastMCP  # noqa: E402
 
 import db  # noqa: E402
 import pdfexport  # noqa: E402
+import snapshot  # noqa: E402
 
 db.init_db()  # safe/idempotent; creates or upgrades the database
 db.set_default_actor("claude")  # the activity record notes that these changes came from Claude
@@ -238,6 +239,27 @@ def export_growth_pdf(week_start: str | None = None, folder: str | None = None) 
         f.write(data)
     db.mark_weekly_exported(g["week"], "pdf")
     return {"path": path, "bytes": len(data), "week": g["week"]}
+
+
+@mcp.tool()
+def export_campaign_html(campaign_id: int, folder: str | None = None, include_notes: bool = True) -> dict:
+    """Save one campaign as a single .html file into `folder` (default: Jack's Downloads): the campaign page as it is now
+    (Overview with its calendar, the Tasks board, the comment drawer with its links, pictures and PDFs, and the Notes tab),
+    frozen, read-only, shown "As of" the time it was made. It opens by double-click in Edge or Chrome on any computer, needs no
+    app and no internet, and carries only this campaign (nothing from other campaigns, the Notebook, tests or wrap-ups).
+    include_notes=False leaves out the Notes tab and the Decisions log. Whiteboards are left out. Doesn't need the app running.
+    Returns the file's path, its size, what went in (summary) and any warnings (e.g. an attachment too large to fit)."""
+    out = snapshot.export(campaign_id, include_notes)
+    out_dir = folder or os.path.join(os.path.expanduser("~"), "Downloads")
+    os.makedirs(out_dir, exist_ok=True)
+    stem, ext = os.path.splitext(out["filename"])
+    path, n = os.path.join(out_dir, out["filename"]), 1
+    while os.path.exists(path):                          # never over a file that is already there
+        n += 1
+        path = os.path.join(out_dir, "%s (%d)%s" % (stem, n, ext))
+    with open(path, "wb") as f:
+        f.write(out["html"])
+    return {"path": path, "bytes": len(out["html"]), "summary": out["summary"], "warnings": out["warnings"]}
 
 
 @mcp.tool()

@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.68.0 — 2026-10-29 — Share a campaign — milestone
+Export a campaign as one file your team can open, and see what goes in before you send it.
+### Added
+- An Export button on every campaign. It shows what the file will hold (tasks, comments, attachments, pages, files) and how big it is, with one choice, Leave out Notes, which drops the Notes tab and the Decisions log and counts again.
+- Export saves the file to your Downloads as "<campaign> – Snapshot – <date and time>.html". Open it by double-click, or send it. It shows the campaign as it was at that moment, and cannot change anything.
+- Claude can export a campaign too, to any folder, and never over a file that is already there.
+- Each export is recorded in your activity.
+
 ## 0.67.0 — 2026-10-29 — A campaign as a file
 A campaign can now be built into one file that opens on any computer and works like the campaign page. There is no button for it yet.
 ### Added

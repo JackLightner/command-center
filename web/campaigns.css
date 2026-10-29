@@ -223,6 +223,15 @@ button.cmp-more:hover, button.cmp-more[aria-expanded=true] { color: var(--text);
 .cmp-wsr .cmp-wa .btn.sm { height: 24px; padding: 0 6px; }
 /* rename / remove hang over the end of the name (hover only) so every row's lead and count stay in line */
 .cmp-wsr .cmp-wa { position: absolute; top: 9px; right: 108px; padding-left: 18px; background: linear-gradient(90deg, transparent, var(--surface) 18px); }
+/* export: what would go into the file, one choice, and the button */
+.cmp-export { margin: 0 0 22px; padding: 0 0 18px; border-bottom: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 12px; }
+.cmp-xs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 0; color: var(--text-2); font-size: 15px; }
+.cmp-xs b { color: var(--text); font-weight: 600; }
+.cmp-xz { margin-left: auto; color: var(--text-3); }
+.cmp-xn, .cmp-xe { margin: 0; font-size: 14px; color: var(--text-3); }
+.cmp-xe { color: var(--bad); }
+.cmp-xc { display: inline-flex; align-items: center; gap: 9px; width: fit-content; font-size: 15px; cursor: pointer; }
+.cmp-xc input { width: 16px; height: 16px; accent-color: var(--text-2); }
 /* a workstream's lead: their initials, or a dashed person that only shows on hover; the menu is the people list */
 /* the card clips its children (.live); the lead menu has to hang over its edge */
 .cmp-wscard { overflow: visible; }

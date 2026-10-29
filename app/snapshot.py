@@ -134,3 +134,16 @@ def build(campaign_id, include_notes=True, selftest=False, now=None):
     if "<!--SNAPSHOT" in html or re.search(r'<script[^>]* src="', html):
         raise SnapshotError("the template has a script or spot snapshot.py didn't fill")
     return {"filename": filename(camp["name"], when), "html": html.encode("utf-8"), "summary": data["summary"], "warnings": warnings}
+
+
+def summary(campaign_id, include_notes=True):
+    """What an export would hold and how big the file would be, for the confirm: {summary, bytes, warnings, filename}."""
+    out = build(campaign_id, include_notes)
+    return {"summary": out["summary"], "bytes": len(out["html"]), "warnings": out["warnings"], "filename": out["filename"]}
+
+
+def export(campaign_id, include_notes=True):
+    """build(), and the activity record that this campaign was exported. What the page's button and Claude's tool both call."""
+    out = build(campaign_id, include_notes)
+    db.log_campaign_export(campaign_id, include_notes, len(out["html"]), out["summary"])
+    return out

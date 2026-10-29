@@ -349,4 +349,8 @@ sj = open(os.path.join(ROOT, "web", "snapshot.js"), encoding="utf-8").read()
 for marker in ("var ALLOW = [", "function open(", "'dragenter', 'dragover', 'drop', 'submit'", "window.fetch = function", "window.__blocked.push", "function stay()"):
     assert marker in sj, "snapshot.js lost part of its guard: " + marker
 assert os.path.isfile(os.path.join(ROOT, "web", "snapshot.css")) and os.path.isfile(os.path.join(ROOT, "web", "snapshot-test.js"))
+# the Export button and its panel (0.68): the page asks the server for the count and the file; the file itself has neither
+for hook in ('data-act="export"', "function exportHTML(", "function exportGo(", "/snapshot/summary?notes=", "/snapshot.html?notes=", "data-x-notes", "C.exp.cid !== c.id"):
+    assert hook in cj, "campaigns.js lost part of the export button: " + hook
+assert ".cmp-export" in cc and ".cmp-export" in open(os.path.join(ROOT, "web", "snapshot.css"), encoding="utf-8").read(), "the file carries no export panel"
 print("web build test passed")

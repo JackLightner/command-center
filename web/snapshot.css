@@ -11,7 +11,7 @@ html.snap .rail .nav a .count { display: none; }
 /* the campaign: its name stays as a title, its state and every way of changing it go */
 html.snap .cmp-pick .dBtn { pointer-events: none; }
 html.snap .cmp-pick .dBtn > .ic:last-child, html.snap .cmp-pick .tpop { display: none; }
-html.snap .cmp-right { display: none; }
+html.snap .cmp-right, html.snap .cmp-export { display: none !important; }
 
 /* Overview: key dates, workstreams and Details are shown, not edited */
 html.snap .cmp-add, html.snap .cmp-wa, html.snap .cmp-wsadd, html.snap [data-act="delete"], html.snap .cmp-addrow, html.snap .cmp-ld.empty { display: none !important; }

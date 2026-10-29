@@ -223,6 +223,14 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   no ping, pull, push timer; notebook.js: editor `editable: false`, title readonly). `web/snapshot.css` hides what would do nothing
   (search, Next action, the campaign switcher's menu, Add / Edit / Delete, composers, New page ...) and `INERT` controls (`.tt .ed .stp
   [data-km]`) lose their tab stop. Search and Next action are not in the file (Ctrl K would reach pages that aren't there).
+  Export (0.68): the campaign toolbar's Export button (`data-act="export"`, campaigns.js `C.exp`, state tied to its campaign so it stays
+  up across tabs; `exportHTML` / `exportCount` / `exportGo`) opens a panel above the tab: counts (tasks, comments, attachments, pages,
+  files), the file's size, a "Leave out Notes" checkbox (re-counts) and Export, which fetches the file and saves it through an anchor
+  (`Campaign exported.`). Server: `snapshot.summary(id, include_notes)` (API `GET /api/campaigns/<id>/snapshot/summary?notes=`: builds
+  the file to count it, nothing written) and `snapshot.export(id, include_notes)` = build + `db.log_campaign_export` (activity
+  `campaign_exported`: notes, bytes, tasks, pages, files), used by API `GET /api/campaigns/<id>/snapshot.html?notes=` (a download named
+  "<campaign> – Snapshot – <date time>.html") and MCP `export_campaign_html(campaign_id, folder=~/Downloads, include_notes=True)`
+  (writes the file, never over an existing one: " (2)"; no running app needed). The file itself hides the button and panel.
   To let a new control work in the file: add it to `ALLOW`; to take a dead one away: `snapshot.css`. `app/test_snapshot_page.py` is the
   guard: it builds a file (`selftest=True` adds `web/snapshot-test.js`, never in a real file), opens it in headless Edge and walks
   Overview / Tasks (table, board, timeline, filter, search, drawer) / Notes, lists every visible control the guard would ignore

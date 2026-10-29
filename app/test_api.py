@@ -369,6 +369,14 @@ assert sn.status_code == 200 and sn.json["campaign_id"] == cid and [c["id"] for 
 assert set(sn.json["bootstrap"]) == set(call("get", "/api/bootstrap").json), "the page gets every key it loads from"
 assert call("get", f"/api/campaigns/{cid}/snapshot?notes=0").json["notebook"]["notes"] == []
 assert call("get", "/api/campaigns/99999/snapshot").status_code == 400
+sm = call("get", f"/api/campaigns/{cid}/snapshot/summary").json          # the export: what goes in and how big it is, then the file itself
+assert sm["summary"]["tasks"] == sn.json["summary"]["tasks"] and sm["bytes"] > 100000 and sm["filename"].endswith(".html") and sm["warnings"] == []
+ex = call("get", f"/api/campaigns/{cid}/snapshot.html")
+assert ex.status_code == 200 and ex.mimetype == "text/html" and ex.headers["Content-Disposition"].startswith("attachment")
+assert "Snapshot" in ex.headers["Content-Disposition"] and b"Content-Security-Policy" in ex.data and b'id="snap-data"' in ex.data and len(ex.data) == sm["bytes"]
+assert call("get", f"/api/campaigns/{cid}/snapshot.html?notes=0").status_code == 200
+assert call("get", "/api/campaigns/99999/snapshot.html").status_code == 400 and call("get", "/api/campaigns/99999/snapshot/summary").status_code == 400
+assert [a["detail"]["notes"] for a in call("get", "/api/activity?kind=campaign_exported&limit=5").json] == [False, True], "each export is in the record"
 cl = call("post", f"/api/campaigns/{cid}/close", json={"close_note": "went well"}).json
 assert cl["status"] == "Closed" and cl["close_note"] == "went well" and cl["health"]["open"] == 1
 assert call("post", f"/api/campaigns/{cid}/reopen").json["status"] == "Open"

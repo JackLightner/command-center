@@ -89,6 +89,15 @@ sd = json.loads(re.search(r'<script type="application/json" id="snap-data">(.*?)
 rows = sd["bootstrap"]["attachments"]["task"][str(t1["id"])]
 assert all(a["kind"] == "link" and a["url"] == "" and a["note"] == "Too large to include" for a in rows if a["title"] in ("launch-page.png", "Signed-off brief.pdf")), rows
 snapshot.FILE_CAP = 25 * 1024 ** 2
+snapshot.export(cid, include_notes=False)                  # what the page's button and Claude's tool call: the file, and a line in the record
+rec = db.get_activity(kind="campaign_exported")
+assert len(rec) == 1 and rec[0]["detail"]["notes"] is False and rec[0]["detail"]["bytes"] > 100000 and rec[0]["detail"]["tasks"] == 4 and rec[0]["entity_id"] == cid, rec
+assert snapshot.summary(cid)["summary"]["pages"] == 2 and snapshot.summary(cid, False)["summary"]["pages"] == 0 and len(db.get_activity(kind="campaign_exported")) == 1, "counting writes nothing"
+try:
+    db.log_campaign_export(99999, True, 1, {})
+    raise AssertionError("an unknown campaign")
+except db.DashboardError:
+    pass
 print("snapshot file checks passed (%d KB)" % (len(built["html"]) // 1024))
 
 # ---- opened in a browser

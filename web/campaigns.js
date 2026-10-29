@@ -123,6 +123,7 @@
     if (!active()) { projLeave(); nbLeave(); return; }
     pickDefault();
     var c = cur();
+    if (C.exp && (!c || C.exp.cid !== c.id)) C.exp = null;                // the export panel belongs to the campaign it was opened on
     if (c) remember('cmp.sel', String(c.id));
     var inner = '<div class="vhead"><div><h1>Campaigns</h1></div></div>';
     if (C.creating) inner += newFormHTML();
@@ -167,7 +168,7 @@
     var state = c.status === 'Closed' ? '<button class="tb view" data-act="reopen">Reopen</button>'
       : c.status === 'Open' ? '<button class="tb" data-act="closing">Close campaign</button>'
         : '<button class="tb view" data-act="open">Open campaign</button>';
-    return '<div class="ptb cmp-pick">' + menu + pill + '<span class="cmp-right">' + state +
+    return '<div class="ptb cmp-pick">' + menu + pill + '<span class="cmp-right"><button class="tb" data-act="export" aria-expanded="' + !!C.exp + '">Export</button>' + state +
       (C.tab === 'tasks' ? '' : '<button class="btn primary" data-act="add-task">' + icon('plus') + 'Add task</button>') + '</span></div>' + tabs;
   }
 
@@ -178,7 +179,53 @@
 
   function panelHTML(c) {                                            // the campaign's own name lives in Details; this heading is for screen readers
     return '<h2 class="sr">' + esc(c.name) + '</h2><div class="cmp-body cmp-' + C.tab + '" id="cmp-panel" role="tabpanel" aria-labelledby="cmp-t-' + C.tab + '">' +
-      (C.tab === 'tasks' ? tasksHTML(c) : C.tab === 'notes' ? notesHTML(c) : overviewHTML(c)) + '</div>';
+      (C.exp ? exportHTML(c) : '') + (C.tab === 'tasks' ? tasksHTML(c) : C.tab === 'notes' ? notesHTML(c) : overviewHTML(c)) + '</div>';
+  }
+
+  /* ---------------------------------------------------------------- export: the campaign as one file to send */
+  /* The panel above the tab shows what would go in and how big the file is, with one choice (leave out Notes); Export saves it
+     (app/snapshot.py builds it, snapshot.js runs it). It stays up while you look around the tabs. */
+  function sizeText(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function exportHTML(c) {
+    var x = C.exp, s = x.sum, out = '<div class="cmp-export" role="group" aria-label="Export this campaign">';
+    if (x.err) out += '<p class="cmp-xe" role="alert">' + esc(x.err) + '</p>';
+    else if (!s) out += '<p class="cmp-xn">Counting…</p>';
+    else {
+      out += '<p class="cmp-xs">' + [[s.tasks, 'task'], [s.comments, 'comment'], [s.attachments, 'attachment'], [s.pages, 'page'], [s.files, 'file']]
+        .filter(function (p, i) { return i === 0 || p[0]; }).map(function (p) { return '<span><b>' + p[0] + '</b> ' + (p[0] === 1 ? p[1] : p[1] + 's') + '</span>'; }).join('') +
+        '<span class="cmp-xz">' + sizeText(x.bytes) + '</span></p>';
+      if (s.boards_left_out) out += '<p class="cmp-xn">' + plural(s.boards_left_out, 'whiteboard') + ' left out</p>';
+      (x.warnings || []).forEach(function (w) { out += '<p class="cmp-xn">' + esc(w) + '</p>'; });
+    }
+    return out + '<label class="cmp-xc"><input type="checkbox" data-x-notes' + (x.notes ? '' : ' checked') + '> Leave out Notes</label>' +
+      '<div class="cmp-act"><button class="btn primary" data-act="export-go"' + (x.busy || !s ? ' disabled' : '') + '>' + (x.busy ? 'Exporting…' : 'Export') + '</button>' +
+      '<button class="btn" data-act="export-cancel">Cancel</button></div></div>';
+  }
+  function paintExport() { var p = view.querySelector('.cmp-export'), c = cur(); if (p && C.exp && c) p.replaceWith(el(exportHTML(c))); }
+  function exportCount() {
+    var c = cur(), x = C.exp; if (!c || !x) return;
+    var seq = x.seq = (x.seq || 0) + 1; x.sum = null; x.err = null;
+    api('GET', '/campaigns/' + c.id + '/snapshot/summary?notes=' + (x.notes ? 1 : 0)).then(function (r) {
+      if (C.exp !== x || x.seq !== seq) return;
+      x.sum = r.summary; x.bytes = r.bytes; x.warnings = r.warnings; paintExport();
+    }, function (e) {
+      if (C.exp !== x || x.seq !== seq) return;
+      x.err = e && e.network ? 'Can’t reach the server. Try again in a moment.' : (e && e.message) || 'Could not count what is in it.'; paintExport();
+    });
+  }
+  function exportGo() {
+    var c = cur(), x = C.exp; if (!c || !x || x.busy || !x.sum) return;
+    x.busy = true; paintExport();
+    fetch('/api/campaigns/' + c.id + '/snapshot.html?notes=' + (x.notes ? 1 : 0), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { throw new Error((j && j.error) || 'Could not export.'); }, function () { throw new Error('Could not export.'); });
+      var m = /filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('Content-Disposition') || ''), name = m ? decodeURIComponent(m[1]) : 'campaign.html';
+      return r.blob().then(function (b) {
+        var u = URL.createObjectURL(b), a = document.createElement('a');
+        a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
+      });
+    }).then(function () { C.exp = null; toast('Campaign exported.'); draw(); },
+      function (e) { x.busy = false; x.err = e && e.name === 'TypeError' ? 'Can’t reach the server. Try again in a moment.' : (e && e.message) || 'Could not export.'; paintExport(); });
   }
 
   /* ---------------------------------------------------------------- overview */
@@ -639,6 +686,9 @@
     if (act === 'open') { api('POST', '/campaigns/' + c.id + '/open').then(function (r) { replaceCamp(r); toast('Campaign opened.'); draw(); }, fail); return; }
     if (act === 'closing') { C.closing = true; C.tab = 'overview'; draw(); return; }
     if (act === 'close-cancel') { C.closing = false; draw(); return; }
+    if (act === 'export') { if (C.exp) { C.exp = null; draw(); return; } C.exp = { notes: true, cid: c.id }; draw(); exportCount(); return; }
+    if (act === 'export-cancel') { C.exp = null; draw(); return; }
+    if (act === 'export-go') { exportGo(); return; }
     if (act === 'close-confirm') {
       var note = view.querySelector('[data-close-note]'), val = note ? note.value : '';
       settle().then(function () { return api('POST', '/campaigns/' + c.id + '/close', { close_note: val }); })
@@ -705,6 +755,7 @@
   function onChange(e) {
     var t = e.target;
     if (inNotes(t)) return;
+    if (t.matches('[data-x-notes]') && C.exp) { C.exp.notes = !t.checked; paintExport(); exportCount(); paintExport(); return; }
     if (t.matches('[data-f]')) {
       saveField(t.dataset.f, t.value); return;
     }
@@ -733,6 +784,7 @@
     if ((e.key === 'Enter' || e.key === ' ') && t.matches('[role=link][data-task], [role=button][data-km], [role=button][data-act=day-open]')) { e.preventDefault(); t.click(); return; }
     if (e.key === 'Escape') {
       if (C.dayOpen) { C.dayOpen = null; draw(); }
+      else if (C.exp) { C.exp = null; draw(); }
       else if (C.closing) { C.closing = false; draw(); }
       else if (C.creating) { C.creating = false; draw(); }
       else if (C.adding) { C.adding = false; draw(); }

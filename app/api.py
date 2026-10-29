@@ -20,6 +20,7 @@ import db  # noqa: E402
 import feeds  # noqa: E402
 import klaviyo  # noqa: E402
 import pdfexport  # noqa: E402
+import snapshot  # noqa: E402
 
 WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))
 app = Flask(__name__, static_folder=None)
@@ -390,6 +391,29 @@ def campaigns_snapshot(cid):
     """One campaign as its page shows it, frozen (the data the exported file carries); ?notes=0 leaves out the Notes tab."""
     notes = request.args.get("notes", "1").lower() not in ("0", "false", "off", "no")
     return jsonify(db.campaign_snapshot(cid, notes))
+
+
+def _notes_arg():
+    return request.args.get("notes", "1").lower() not in ("0", "false", "off", "no")
+
+
+@app.get("/api/campaigns/<int:cid>/snapshot/summary")
+def campaigns_export_summary(cid):
+    """What an export of this campaign would hold and how big the file would be (the page's confirm); ?notes=0 leaves out the Notes tab."""
+    try:
+        return jsonify(snapshot.summary(cid, _notes_arg()))
+    except snapshot.SnapshotError as e:
+        return jsonify(error=str(e)), 500
+
+
+@app.get("/api/campaigns/<int:cid>/snapshot.html")
+def campaigns_export(cid):
+    """The campaign as one file that opens on any computer (a download); ?notes=0 leaves out the Notes tab."""
+    try:
+        out = snapshot.export(cid, _notes_arg())
+    except snapshot.SnapshotError as e:
+        return jsonify(error=str(e)), 500
+    return send_file(io.BytesIO(out["html"]), mimetype="text/html", as_attachment=True, download_name=out["filename"])
 
 
 @app.delete("/api/campaigns/<int:cid>")

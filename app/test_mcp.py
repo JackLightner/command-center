@@ -154,6 +154,15 @@ async def main():
             assert list(wl["leads"]) == ["Web"] and wl["health"]["workstreams"][0]["lead"] == wl["leads"]["Web"]
             assert data(await s.call_tool("set_workstream_lead", {"campaign_id": camp["id"], "workstream": "Web"}))["leads"] == {}
             assert (await s.call_tool("set_workstream_lead", {"campaign_id": camp["id"], "workstream": "Nope", "person": "Wes Web"})).isError
+            out_dir = tempfile.mkdtemp()
+            ex = data(await s.call_tool("export_campaign_html", {"campaign_id": camp["id"], "folder": out_dir}))
+            assert os.path.dirname(ex["path"]) == out_dir and ex["path"].endswith(".html") and os.path.getsize(ex["path"]) == ex["bytes"] > 100000
+            assert ex["summary"]["tasks"] == 1 and ex["warnings"] == [], ex
+            with open(ex["path"], encoding="utf-8") as fh:
+                assert 'id="snap-data"' in fh.read()
+            ex2 = data(await s.call_tool("export_campaign_html", {"campaign_id": camp["id"], "folder": out_dir, "include_notes": False}))
+            assert ex2["path"] != ex["path"] and "(2)" in ex2["path"] and sorted(os.listdir(out_dir)) == sorted([os.path.basename(ex["path"]), os.path.basename(ex2["path"])]), "never over an existing file"
+            assert (await s.call_tool("export_campaign_html", {"campaign_id": 99999, "folder": out_dir})).isError
             assert len(items(await s.call_tool("list_tasks", {"campaign_id": camp["id"]}))) == 1
             ms = data(await s.call_tool("add_calendar_item", {"title": "Preview week", "start_date": "2026-11-16",
                                                               "campaign_id": camp["id"]}))

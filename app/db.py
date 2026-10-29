@@ -2025,6 +2025,16 @@ def campaign_snapshot(campaign_id, include_notes=True):
             "notes": notes, "backlinks": backlinks, "comments": decisions, "files": files, "summary": summary}
 
 
+def log_campaign_export(campaign_id, include_notes, size, summary):
+    """Record that a campaign was exported as a file (what went in, how big). Nothing else changes."""
+    with tx() as c:
+        row = c.execute("SELECT name FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        _log(c, "campaign_exported", "campaign", campaign_id, row[0], notes=bool(include_notes), bytes=size,
+             tasks=summary.get("tasks"), pages=summary.get("pages"), files=summary.get("files"))
+
+
 def _campaign_brief(camp):
     h = camp["health"]
     return {"id": camp["id"], "name": camp["name"], "status": camp["status"], "objective": camp["objective"],
