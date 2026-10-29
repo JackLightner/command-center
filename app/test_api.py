@@ -235,6 +235,18 @@ assert call("patch", f"/api/calendar/items/{it['id']}", json={"color": "orange"}
 assert [i["color"] for i in call("get", "/api/calendar?start=2026-10-01&end=2026-10-31").json if i["title"] == "Kickoff"] == ["violet"]
 assert call("delete", f"/api/calendar/items/{it['id']}").json["deleted"] == it["id"]
 
+# a campaign's own notes: kept out of the Notebook, never movable into it
+cn = call("post", "/api/campaigns", json={"name": "Notes camp"}).json
+cpg = call("post", "/api/notes", json={"title": "Plan", "campaign_id": cn["id"]}).json
+assert cpg["campaign_id"] == cn["id"]
+assert all(n["id"] != cpg["id"] for n in call("get", "/api/notebook").json["notes"])
+assert [n["id"] for n in call("get", f"/api/campaigns/{cn['id']}/notebook").json["notes"]] == [cpg["id"]]
+assert not call("get", "/api/notes/search?q=Plan").json and call("get", f"/api/notes/search?q=Plan&campaign_id={cn['id']}").json
+nbp = call("post", "/api/notes", json={"title": "Notebook only"}).json
+assert call("post", f"/api/notes/{cpg['id']}/move", json={"parent_id": nbp["id"]}).status_code == 400
+assert call("get", "/api/campaigns/9999/notebook").status_code == 400
+call("post", f"/api/notes/{nbp['id']}/trash"); call("delete", f"/api/notes/{nbp['id']}")          # leave the Notebook as it was
+
 # today, loops, weekly, meta
 today_ = call("get", "/api/today?period=7d&compare=prev").json
 assert today_["kpis"]["period"] == "7d" and today_["kpis"]["compare"] == "prev"

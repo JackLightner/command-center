@@ -156,6 +156,11 @@ async def main():
             assert ms["campaign_id"] == camp["id"] and ms["color"] is None
             assert data(await s.call_tool("update_calendar_item", {"item_id": ms["id"], "color": "teal"}))["color"] == "teal"
             assert data(await s.call_tool("update_calendar_item", {"item_id": ms["id"], "color": ""}))["color"] is None
+            cn = data(await s.call_tool("add_note", {"title": "Camp page", "campaign_id": camp["id"]}))
+            assert cn["campaign_id"] == camp["id"]
+            tree = data(await s.call_tool("get_campaign_notebook", {"campaign_id": camp["id"]}))
+            assert [n["title"] for n in tree["notes"]] == ["Camp page"]
+            assert "Camp page" not in [n["title"] for n in items(await s.call_tool("list_notes", {}))]
             got = data(await s.call_tool("get_campaign", {"campaign_id": camp["id"]}))
             assert got["health"]["total"] == 1 and got["tasks"][0]["id"] == ct["id"] and \
                 got["health"]["milestones"][0]["title"] == "Preview week"

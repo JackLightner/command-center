@@ -39,8 +39,16 @@ const EMBED_OK = /^https:\/\/(www\.youtube(-nocookie)?\.com\/embed\/|player\.vim
 const SAFE_HREF = /^(https?:\/\/[^\s/]|mailto:[^\s]|#notebook\/\d+$)/i;
 
 /* ================================================================ state */
-const T = { folders: [], notes: [], loaded: false };               // the tree (no bodies)
-const NB = { cur: null, editor: null, board: null, view: null, side: null, main: null, opening: 0, stale: false, newFolder: null, renaming: null };
+const T = { folders: [], notes: [], shared: [], loaded: false };               // the tree (no bodies)
+const NB = { cur: null, editor: null, board: null, view: null, nb: null, host: null, scope: 0, side: null, main: null, opening: 0, stale: false, newFolder: null, renaming: null };
+/* A campaign's own notes (Campaigns > Notes) run on this same page. While a campaign is chosen NB.scope is its id: the tree and every
+   call are for that campaign only, and links point at #campaigns/<id>/notes/<note>. campaigns.js moves .nb into its tab and calls
+   __notebook.attach(id, host) / detach(). The Notebook itself never sees these pages (the server keeps them apart). */
+const base = () => NB.scope ? '#campaigns/' + NB.scope + '/notes' : '#notebook';
+const lastKey = () => 'nb.last' + (NB.scope ? '.c' + NB.scope : '');
+const withScope = o => NB.scope ? Object.assign({ campaign_id: NB.scope }, o) : o;
+function sharedOf(id) { return NB.scope ? T.shared.find(n => n.id === id) || null : null; }      // a Notebook page a campaign page links to
+function hrefOf(id) { return NB.scope && !T.notes.some(n => n.id === id) ? '#notebook/' + id : base() + '/' + id; }
 const SET = { brand: true };                                       // the saved setting: Command Center header on a page's PDF (server setting pdf_branding)
 const SV = { pending: {}, first: 0, timer: null, inflight: null, conflict: null, offline: false, error: null, retry: 3000 };
 
@@ -63,7 +71,10 @@ function noteOf(id) { return T.notes.find(n => n.id === id) || null; }
 function folderOf(id) { return T.folders.find(f => f.id === id) || null; }
 function titleOf(n) { return (n && n.title) || 'Untitled'; }
 function iconOf(n) { return n.icon ? esc(n.icon) : svg(n.kind === 'board' ? I.board : I.page); }
-function active() { return NB.view && NB.view.classList.contains('is-active'); }
+function active() {
+  if (NB.scope) return !!(NB.host && NB.host.isConnected && NB.host.closest('.view.is-active'));
+  return !!(NB.view && NB.view.classList.contains('is-active') && !NB.scope);
+}
 
 /* the page's own fetch: like live.js's api() but keeps the response body on errors (409 carries `current`) */
 function call(method, path, body, extra) {
@@ -114,7 +125,7 @@ const NoteLink = Node.create({
   parseHTML() { return [{ tag: 'a[data-note]', getAttrs: a => ({ id: +a.getAttribute('data-note') || null, title: a.textContent }) }]; },
   renderHTML({ node }) {
     const n = noteOf(node.attrs.id);                                     // show the note's current title
-    return ['a', { class: 'nb-nlink', 'data-note': node.attrs.id, href: '#notebook/' + node.attrs.id },
+    return ['a', { class: 'nb-nlink', 'data-note': node.attrs.id, href: hrefOf(node.attrs.id) },
       n ? titleOf(n) : (node.attrs.title || 'Missing page')];
   },
   renderText({ node }) { return node.attrs.title || ''; },
@@ -411,6 +422,7 @@ function mount() {
   NB.view = el('<section class="view" id="v-notebook" data-view="notebook" aria-label="Notebook">' +
     '<div class="nb"><nav class="nb-side" aria-label="Notebook pages"></nav><div class="nb-main"></div></div></section>');
   document.getElementById('main').appendChild(NB.view);
+  NB.nb = $('.nb', NB.view);
   NB.side = $('.nb-side', NB.view);
   NB.main = $('.nb-main', NB.view);
   const nav = document.getElementById('nav'), after = nav.querySelector('a[href="#campaigns"]') || nav.querySelector('a[href="#calendar"]');
@@ -426,8 +438,8 @@ function mount() {
   NB.main.addEventListener('keydown', onMainKey);
   // a file dropped beside the text (not on it) is added at the end, instead of the browser opening it
   const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].indexOf('Files') >= 0;
-  NB.view.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
-  NB.view.addEventListener('drop', e => {
+  NB.nb.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  NB.nb.addEventListener('drop', e => {
     if (!hasFiles(e) || e.target.closest('.ProseMirror, .bd-host')) return;
     e.preventDefault();
     if (NB.editor) uploadImages(NB.editor, e.dataTransfer.files, NB.editor.state.doc.content.size);
@@ -443,17 +455,20 @@ function mount() {
   if (/^#notebook/.test(location.hash) && typeof route === 'function') route();   // the mockup routed before this view existed
 }
 
-function hashId() { const m = /^#notebook(?:\/(\d+))?/.exec(location.hash || ''); return m ? (m[1] ? +m[1] : 0) : null; }
-function hashCard() { const m = /^#notebook\/\d+\/card\/([\w-]+)$/.exec(location.hash || ''); return m ? m[1] : null; }
+function hashId() {
+  const m = (NB.scope ? new RegExp('^#campaigns/' + NB.scope + '/notes(?:/(\\d+))?') : /^#notebook(?:\/(\d+))?/).exec(location.hash || '');
+  return m ? (m[1] ? +m[1] : 0) : null;
+}
+function hashCard() { const m = NB.scope ? null : /^#notebook\/\d+\/card\/([\w-]+)$/.exec(location.hash || ''); return m ? m[1] : null; }
 
 async function onRoute() {
   const id = hashId();
   if (id === null) { tb.hide(); if (NB.cur) flush(); return; }
   if (!T.loaded) await loadTree();
   if (id === 0) {                                                        // #notebook: the last page you had open, else the first
-    const last = +remember('nb.last');
+    const last = +remember(lastKey());
     const pick = noteOf(last) || T.notes.find(n => !n.parent_id && !n.folder_id) || T.notes[0];
-    if (pick) { location.replace('#notebook/' + pick.id); return; }
+    if (pick) { location.replace(base() + '/' + pick.id); return; }
     closeNote(); drawSide(); drawBlank(); return;
   }
   if (NB.cur && NB.cur.id === id) { drawSide(); if (hashCard() && NB.board) NB.board.openCard(hashCard()); return; }
@@ -462,10 +477,13 @@ async function onRoute() {
 
 async function loadTree() {
   try {
-    const [t, s] = await Promise.all([call('GET', '/notebook'), call('GET', '/settings').catch(() => null)]);
+    const scope = NB.scope;
+    const [t, s, sh] = await Promise.all([call('GET', scope ? '/campaigns/' + scope + '/notebook' : '/notebook'), call('GET', '/settings').catch(() => null),
+      scope ? call('GET', '/notebook').catch(() => null) : null]);
+    if (scope !== NB.scope) return;                                      // the campaign changed while this was loading
     if (s) SET.brand = s.pdf_branding !== 'off';
-    T.folders = t.folders; T.notes = t.notes; T.loaded = true;
-    t.notes.forEach(n => { KNOWN_TITLES[n.id] = titleOf(n); });
+    T.folders = t.folders; T.notes = t.notes; T.shared = sh ? sh.notes : []; T.loaded = true;
+    t.notes.concat(T.shared).forEach(n => { KNOWN_TITLES[n.id] = titleOf(n); });
   } catch (e) { if (!T.loaded) say(e.network ? 'Can’t reach the server.' : e.message); }
 }
 
@@ -503,7 +521,7 @@ function noteRow(n, d, open, fav) {
     (kids.length && !fav ? ' aria-expanded="' + isOpen + '"' : '') + (on ? ' aria-current="page"' : '') + '>' +
     '<button class="nb-tw' + (kids.length && !fav ? '' : ' nb-leaf') + '" data-toggle="' + key + '" tabindex="-1" aria-label="Show sub-pages">' + svg(I.chev) + '</button>' +
     (!fav && isRenaming('note', n.id) ? '<span class="nb-rl">' + icon + renameInput(n.title || '', 'Untitled') + '</span>'
-      : '<a class="nb-rl" href="#notebook/' + n.id + '" draggable="false">' + icon + '<span class="nb-rt' + (n.title ? '' : ' nb-untitled') + '">' + esc(titleOf(n)) + '</span></a>') +
+      : '<a class="nb-rl" href="' + base() + '/' + n.id + '" draggable="false">' + icon + '<span class="nb-rt' + (n.title ? '' : ' nb-untitled') + '">' + esc(titleOf(n)) + '</span></a>') +
     moreBtn('note', n.id, titleOf(n)) +
     (fav ? '' : '<button class="nb-ra" data-new-sub="' + n.id + '" title="Add a page inside" aria-label="Add a page inside ' + esc(titleOf(n)) + '">' + svg(I.plus) + '</button>') + '</div>';
   if (!fav && kids.length && isOpen) kids.forEach(k => { h += noteRow(k, d + 1, open); });
@@ -553,7 +571,7 @@ function drawSide() {
   notesIn(null).forEach(n => { h += noteRow(n, 0, open); });
   if (NB.newFolder === 0) h += newFolderRow(0);
   h += '</div><div class="nb-side-foot"><button data-new-page>' + svg(I.plus) + 'New page</button>' +
-    '<button data-new-board>' + svg(I.board) + 'New board</button>' +
+    (NB.scope ? '' : '<button data-new-board>' + svg(I.board) + 'New board</button>') +
     '<button data-new-folder>' + svg(I.folder) + 'New folder</button>' +
     '<button data-trash aria-haspopup="dialog">' + use('trash') + 'Trash</button></div>';
   NB.side.innerHTML = h;
@@ -603,7 +621,7 @@ function onSideKey(e) {
     const name = inp.value.trim(), parent = NB.newFolder || null;
     NB.newFolder = null;
     if (!name) { drawSide(); return; }
-    call('POST', '/note-folders', { name, parent_id: parent }).then(f => {
+    call('POST', '/note-folders', withScope({ name, parent_id: parent })).then(f => {
       T.folders.push(Object.assign({ note_count: 0 }, f)); setOpen('f' + f.id, true);
       if (parent) setOpen('f' + parent, true);
       drawSide();
@@ -656,15 +674,15 @@ document.addEventListener('focusout', e => {                               // cl
 async function newPage(where) {
   if (!(await flush())) return;
   try {
-    const n = await call('POST', '/notes', Object.assign({ title: '' }, where));
+    const n = await call('POST', '/notes', Object.assign({ title: '' }, withScope(where)));
     T.notes.push(metaOf(n));
     if (where.parent_id) setOpen('n' + where.parent_id, true);
     NB.focusTitle = true;
-    location.hash = '#notebook/' + n.id;
+    location.hash = base() + '/' + n.id;
   } catch (e) { say(e.network ? 'Can’t reach the server. Try again in a moment.' : e.message); }
 }
 function metaOf(n) {
-  const keys = ['id', 'folder_id', 'parent_id', 'kind', 'title', 'icon', 'cover', 'font', 'small_text', 'full_width', 'favorite', 'version', 'position', 'created_at', 'updated_at', 'trashed_at'];
+  const keys = ['id', 'folder_id', 'parent_id', 'campaign_id', 'kind', 'title', 'icon', 'cover', 'font', 'small_text', 'full_width', 'favorite', 'version', 'position', 'created_at', 'updated_at', 'trashed_at'];
   const m = {}; keys.forEach(k => { m[k] = n[k]; }); return m;
 }
 function syncMeta(n) {                                                    // keep the tree's copy in step after a save
@@ -684,20 +702,22 @@ function closeNote() {
 async function openNote(id) {
   const ticket = ++NB.opening;
   if (!(await flush())) {                                                // unsaved edits that can't reach the server: stay put
-    if (NB.cur) history.replaceState(null, '', '#notebook/' + NB.cur.id);
+    if (NB.cur) history.replaceState(null, '', base() + '/' + NB.cur.id);
     return;
   }
   let n;
   try { n = await call('GET', '/notes/' + id); }
   catch (e) {
     if (ticket !== NB.opening) return;
-    if (e.status === 404) { say('That page no longer exists.'); remember('nb.last', ''); location.replace('#notebook'); return; }
+    if (e.status === 404) { say('That page no longer exists.'); remember(lastKey(), ''); location.replace(base()); return; }
     say(e.network ? 'Can’t reach the server.' : e.message); return;
   }
   if (ticket !== NB.opening || hashId() !== id) return;
-  if (n.trashed_at) { say('That page is in the Trash.'); location.replace('#notebook'); return; }
+  const home = n.campaign_id || 0;                                       // a campaign's page opens in its campaign, a Notebook page in the Notebook
+  if (home !== NB.scope) { location.replace(home ? '#campaigns/' + home + '/notes/' + id : '#notebook/' + id); return; }
+  if (n.trashed_at) { say('That page is in the Trash.'); location.replace(base()); return; }
   closeNote();
-  NB.cur = n; syncMeta(n); remember('nb.last', String(id));
+  NB.cur = n; syncMeta(n); remember(lastKey(), String(id));
   revealNote(id);
   SV.pending = {}; SV.conflict = null; SV.error = null;
   drawPage();
@@ -707,7 +727,7 @@ async function openNote(id) {
 function crumbs(n, here = true) {                                         // here=false: just the path leading to it (a board's bar)
   const parts = [];
   let p = n.parent_id ? noteOf(n.parent_id) : null, guard = 0;
-  while (p && guard++ < 50) { parts.unshift('<a href="#notebook/' + p.id + '">' + (p.icon ? esc(p.icon) + ' ' : '') + esc(titleOf(p)) + '</a>'); p = p.parent_id ? noteOf(p.parent_id) : null; }
+  while (p && guard++ < 50) { parts.unshift('<a href="' + base() + '/' + p.id + '">' + (p.icon ? esc(p.icon) + ' ' : '') + esc(titleOf(p)) + '</a>'); p = p.parent_id ? noteOf(p.parent_id) : null; }
   let f = n.folder_id ? folderOf(n.folder_id) : null;
   while (f && guard++ < 100) { parts.unshift('<span>' + esc(f.name) + '</span>'); f = f.parent_id ? folderOf(f.parent_id) : null; }
   if (here) parts.push('<span class="nb-here">' + (n.icon ? esc(n.icon) + ' ' : '') + esc(titleOf(n)) + '</span>');
@@ -850,8 +870,9 @@ async function loadBacklinks() {
 }
 
 function drawBlank() {
-  NB.main.innerHTML = '<div class="nb-blank"><h1>Your notebook is empty</h1><p>Pages hold notes, plans and meeting write-ups. ' +
-    'Folders keep them together, and pages can link to each other.</p><button class="btn primary" data-new-page>' + svg(I.plus) + 'New page</button></div>';
+  NB.main.innerHTML = '<div class="nb-blank"><h1>' + (NB.scope ? 'No notes for this campaign yet' : 'Your notebook is empty') + '</h1><p>' + (NB.scope
+    ? 'Pages here belong to this campaign only. Folders keep them together, and pages can link to each other and to Notebook pages.'
+    : 'Pages hold notes, plans and meeting write-ups. Folders keep them together, and pages can link to each other.') + '</p><button class="btn primary" data-new-page>' + svg(I.plus) + 'New page</button></div>';
 }
 
 /* ================================================================ page interactions */
@@ -860,7 +881,7 @@ function onEditorClick(e) {
   if (nl) {
     e.preventDefault();
     if (nl.classList.contains('nb-gone')) say('That page is in the Trash or was deleted. Restore it from the Trash to open it.');
-    else location.hash = '#notebook/' + nl.dataset.note;
+    else location.hash = hrefOf(+nl.dataset.note);
     return;
   }
   const a = e.target.closest('a[href]');
@@ -1035,7 +1056,7 @@ async function pageAction(a) {
   if (a === 'export-pdf') exportPdf(n);
   if (a === 'duplicate') {
     if (!(await flush())) return;
-    try { const d = await call('POST', '/notes/' + n.id + '/duplicate'); syncMeta(d); location.hash = '#notebook/' + d.id; }
+    try { const d = await call('POST', '/notes/' + n.id + '/duplicate'); syncMeta(d); location.hash = base() + '/' + d.id; }
     catch (e) { say(e.message); }
   }
   if (a === 'trash') trashNote(n.id);
@@ -1467,10 +1488,10 @@ const slash = suggestPopup({
 /* ================================================================ links between pages: [[ and @ */
 function linkItems(query) {
   const q = (query || '').replace(/\]+$/, '').trim().toLowerCase(), here = NB.cur && NB.cur.id;
-  let notes = T.notes.filter(n => n.id !== here);
+  let notes = T.notes.filter(n => n.id !== here).concat(NB.scope ? T.shared.map(n => Object.assign({}, n, { _nb: 1 })) : []);
   if (q) {
     notes = notes.map(n => {
-      const t = titleOf(n).toLowerCase(), all = t + ' ' + notePath(n).toLowerCase();
+      const t = titleOf(n).toLowerCase(), all = t + ' ' + wherePath(n).toLowerCase();
       return [t === q ? 0 : t.startsWith(q) ? 1 : t.split(/\s+/).some(w => w.startsWith(q)) ? 2 : all.includes(q) ? 3 : -1, n];
     }).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   } else {
@@ -1480,6 +1501,7 @@ function linkItems(query) {
   if (NB.cur) out.push({ kind: 'new', title: (query || '').replace(/\]+$/, '').trim() });
   return out;
 }
+function wherePath(n) { return n._nb ? 'Notebook' : notePath(n); }
 function insertLink(e, range, n) {
   e.chain().focus().deleteRange(range)
     .insertContent([{ type: 'noteLink', attrs: { id: n.id, title: titleOf(n) } }, { type: 'text', text: ' ' }]).run();
@@ -1500,7 +1522,7 @@ async function newSubpage(e, title, go) {
   e.chain().focus().insertContent([{ type: 'noteLink', attrs: { id: n.id, title: titleOf(n) } }, { type: 'text', text: ' ' }]).run();
   if (go) {
     if (!(await flush())) return;
-    NB.focusTitle = true; location.hash = '#notebook/' + n.id;
+    NB.focusTitle = true; location.hash = base() + '/' + n.id;
   } else say('Added the sub-page “' + titleOf(n) + '”');
 }
 
@@ -1511,11 +1533,11 @@ const links = suggestPopup({
     ? '<span class="nb-sl-ic">' + svg(I.plus) + '</span><span class="nb-sl-t"><b>' + (it.title ? 'New sub-page “' + esc(it.title) + '”' : 'New sub-page') +
       '</b><small>Inside ' + esc(titleOf(NB.cur)) + '</small></span>'
     : '<span class="nb-sl-ic">' + iconOf(it.n) + '</span><span class="nb-sl-t"><b>' + esc(titleOf(it.n)) + '</b>' +
-      '<small>' + esc(notePath(it.n) || 'Top level') + '</small></span>',
+      '<small>' + esc(wherePath(it.n) || 'Top level') + '</small></span>',
   onUpdate: p => {                                                          // "[[Title]]" typed out in full links straight away
     if (!/\]\]$/.test(p.query || '')) return false;
     const want = p.query.slice(0, -2).trim().toLowerCase();
-    const n = T.notes.find(x => NB.cur && x.id !== NB.cur.id && titleOf(x).toLowerCase() === want);
+    const n = T.notes.concat(NB.scope ? T.shared : []).find(x => NB.cur && x.id !== NB.cur.id && titleOf(x).toLowerCase() === want);
     if (n) { insertLink(p.editor, p.range, n); return true; }
     return false;
   }
@@ -1551,8 +1573,8 @@ function freshLinkTitles(doc) {
   return doc;
 }
 function paintLink(a, node) {
-  const id = node.attrs.id, n = noteOf(id);
-  a.dataset.note = id; a.href = '#notebook/' + id;
+  const id = node.attrs.id, n = noteOf(id) || sharedOf(id);
+  a.dataset.note = id; a.href = hrefOf(id);
   a.textContent = n ? titleOf(n) : (KNOWN_TITLES[id] || node.attrs.title || 'Untitled');
   if (n && n.icon) a.dataset.icon = n.icon; else delete a.dataset.icon;
   const gone = T.loaded && !n;
@@ -1894,7 +1916,7 @@ const rm = (() => {
         try {
           const r = await call('DELETE', '/note-folders/' + target.id);
           say('Deleted “' + (f ? f.name : 'folder') + '”.' + (r.notes_trashed ? ' ' + r.notes_trashed + (r.notes_trashed === 1 ? ' page is' : ' pages are') + ' in the Trash.' : ''));
-          if (openGone) { closeNote(); remember('nb.last', ''); location.hash = '#notebook'; }
+          if (openGone) { closeNote(); remember(lastKey(), ''); location.hash = base(); }
           await afterMove();
         } catch (e) { say(e.message); }
       }
@@ -1909,7 +1931,7 @@ const rm = (() => {
     if (a === 'newsub') return newPage({ parent_id: target.id });
     if (a === 'dup') {
       if (!(await flush())) return;
-      try { const d = await call('POST', '/notes/' + target.id + '/duplicate'); await loadTree(); location.hash = '#notebook/' + d.id; drawSide(); }
+      try { const d = await call('POST', '/notes/' + target.id + '/duplicate'); await loadTree(); location.hash = base() + '/' + d.id; drawSide(); }
       catch (e) { say(e.message); }
       return;
     }
@@ -1938,13 +1960,13 @@ async function trashNote(id) {
     T.notes = T.notes.filter(x => r.trashed.indexOf(x.id) < 0);
     if (isOpen) {
       const next = n.parent_id || 0;
-      closeNote(); remember('nb.last', next ? String(next) : '');
-      location.hash = next ? '#notebook/' + next : '#notebook';
+      closeNote(); remember(lastKey(), next ? String(next) : '');
+      location.hash = next ? base() + '/' + next : base();
     }
     drawSide();
     if (typeof toastUndo === 'function') {
       toastUndo('Moved “' + esc(titleOf(n)) + '” to Trash', () => {
-        call('POST', '/notes/' + id + '/restore').then(async () => { await loadTree(); drawSide(); if (isOpen) location.hash = '#notebook/' + id; }, e => say(e.message));
+        call('POST', '/notes/' + id + '/restore').then(async () => { await loadTree(); drawSide(); if (isOpen) location.hash = base() + '/' + id; }, e => say(e.message));
       });
     } else say('Moved to Trash');
   } catch (e) { say(e.message); }
@@ -2235,7 +2257,7 @@ const trash = (() => {
   }
   async function load() {
     loading = true; draw();
-    try { items = await call('GET', '/notes?trashed=1'); } catch (e) { say(e.message); }
+    try { items = await call('GET', '/notes?trashed=1' + (NB.scope ? '&campaign_id=' + NB.scope : '')); } catch (e) { say(e.message); }
     loading = false; draw();
   }
   async function run(fn, msg) {
@@ -2251,7 +2273,7 @@ const trash = (() => {
     const ky = t.closest('[data-kill-yes]'); if (ky) return run(() => call('DELETE', '/notes/' + ky.dataset.killYes), 'Deleted forever');
     if (t.closest('[data-kill-no]')) { ask = null; draw(); q.focus(); return; }
     if (t.closest('[data-empty]')) { ask = 'all'; draw(); const b = $('[data-empty-yes]', root); if (b) b.focus(); return; }
-    if (t.closest('[data-empty-yes]')) return run(() => call('POST', '/notes/empty-trash'), 'The Trash is empty');
+    if (t.closest('[data-empty-yes]')) return run(() => call('POST', '/notes/empty-trash', NB.scope ? { campaign_id: NB.scope } : undefined), 'The Trash is empty');
   });
   q.addEventListener('input', draw);
   root.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (ask) { ask = null; draw(); q.focus(); } else close(); } });
@@ -2274,8 +2296,8 @@ function hookSearch() {
   const snippet = s => esc(s || '').replace(/«/g, '<mark>').replace(/»/g, '</mark>').replace(/\n/g, ' ');
   window.searchIndex = function () {
     const idx = baseIndex.apply(this, arguments);
-    idx.push(['Notebook', '#notebook', 'Page']);
-    T.notes.forEach(n => idx.push([titleOf(n), '#notebook/' + n.id, 'Note', notePath(n) || 'Notebook']));
+    if (!NB.scope) idx.push(['Notebook', '#notebook', 'Page']);
+    T.notes.forEach(n => idx.push([titleOf(n), base() + '/' + n.id, 'Note', notePath(n) || (NB.scope ? 'Campaign notes' : 'Notebook')]));
     return idx;
   };
   window.searchIndex.nbHooked = true;
@@ -2287,15 +2309,15 @@ function hookSearch() {
     if (term.length < 2) return;
     timer = setTimeout(async () => {                                        // words inside notes come from the server's search
       let hits;
-      try { hits = await call('GET', '/notes/search?limit=8&q=' + encodeURIComponent(term)); } catch (e) { return; }
+      try { hits = await call('GET', '/notes/search?limit=8&q=' + encodeURIComponent(term) + (NB.scope ? '&campaign_id=' + NB.scope : '')); } catch (e) { return; }
       const input = box.querySelector('input'), pop = box.querySelector('.spop');
       if (my !== seq || !input || input.value.trim() !== term || !pop || pop.hidden) return;
       const have = new Set([...pop.querySelectorAll('[data-go]')].map(b => b.dataset.go));
-      const fresh = hits.filter(h => !have.has('#notebook/' + h.id));
+      const fresh = hits.filter(h => !have.has(base() + '/' + h.id));
       if (!fresh.length) return;
       const none = pop.querySelector('.none'); if (none) none.remove();
       pop.insertAdjacentHTML('beforeend', '<div class="sg">In notes</div>' + fresh.map(h =>
-        '<button class="nb-sres" role="option" data-go="#notebook/' + h.id + '" aria-selected="false"><span>' + (h.icon ? esc(h.icon) + ' ' : '') + esc(titleOf(h)) +
+        '<button class="nb-sres" role="option" data-go="' + base() + '/' + h.id + '" aria-selected="false"><span>' + (h.icon ? esc(h.icon) + ' ' : '') + esc(titleOf(h)) +
         '</span><small class="nb-snip">' + snippet(h.snippet) + '</small></button>').join(''));
       if (!pop.querySelector('[aria-selected="true"]')) { const f = pop.querySelector('button'); if (f) f.setAttribute('aria-selected', 'true'); }
     }, 160);
@@ -2530,4 +2552,20 @@ else {
   if (hashId() !== null) onRoute();
   else loadTree();                                                           // so Ctrl K can find notes from any page
 }
-window.__notebook = { state: NB, tree: T, save: SV, flush };                 // handy in the console and for tests
+/* campaigns.js: put the page into a campaign's Notes tab (attach) and give it back (detach) */
+async function setScope(id, host) {
+  id = id || 0;
+  if (id === NB.scope) {                                                    // the tab was redrawn: same campaign, new place for the page
+    if (id && host && NB.nb.parentNode !== host) { NB.host = host; host.appendChild(NB.nb); }
+    return;
+  }
+  await flush();                                                            // save the page that is open before leaving it
+  closeNote(); drawBlank();
+  T.loaded = false; T.folders = []; T.notes = []; T.shared = [];
+  NB.scope = id; NB.newFolder = null; NB.renaming = null;
+  if (id) { NB.host = host; host.appendChild(NB.nb); NB.nb.classList.add('nb-in-cmp'); }
+  else { NB.host = null; NB.view.appendChild(NB.nb); NB.nb.classList.remove('nb-in-cmp'); }
+  if (hashId() !== null) await onRoute(); else await loadTree();
+  drawSide();
+}
+window.__notebook = { state: NB, tree: T, save: SV, flush, attach: (id, host) => setScope(id, host), detach: () => setScope(0), route: onRoute };                 // handy in the console and for tests

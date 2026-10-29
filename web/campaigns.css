@@ -143,6 +143,13 @@ button.cmp-more:hover, button.cmp-more[aria-expanded=true] { color: var(--text);
 .cmp-swb[aria-checked=true] { outline: 2px solid var(--text); outline-offset: 2px; }
 .cmp-swb:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
 
+/* the Notes tab: the Notebook page, scoped to this campaign */
+.cmp-nbhost { margin-bottom: 28px; }
+.cmp-nbhost .nb { margin: 0; min-height: 68vh; grid-template-columns: 240px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 12px; }
+.cmp-nbhost .nb-side { top: 70px; height: auto; max-height: calc(100vh - 90px); border-radius: 12px 0 0 12px; }
+.cmp-nbhost .nb-blank { margin-top: 10vh; }
+@media (max-width: 860px) { .cmp-nbhost .nb { grid-template-columns: minmax(0, 1fr); } .cmp-nbhost .nb-side { position: static; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); } }
+
 /* the day panel: everything on one day, by owner then workstream */
 .cmp-tm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
 .cmp-tm .av { width: 18px; height: 18px; font-size: 9px; box-shadow: none; background: var(--surface-2); }

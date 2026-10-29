@@ -420,4 +420,63 @@ db.trash_note(b["id"]), db.trash_note(dup["id"])
 assert f2["name"] not in db.prune_files(min_age_days=0)["deleted"] and db.file_path(f2["name"]), "a trashed board still holds its pictures"
 assert db.restore_note(b["id"])["kind"] == "board"
 
+# ---- campaign notes (schema v21): a campaign's own folders and pages, never part of the Notebook
+camp = db.add_campaign("Notes campaign")
+other = db.add_campaign("Other campaign")
+cf = db.add_note_folder("Plans", campaign_id=camp["id"])
+assert cf["campaign_id"] == camp["id"]
+cp = db.add_note("Launch plan", folder_id=cf["id"], markdown="# Plan\n\nHello")
+assert cp["campaign_id"] == camp["id"], "a folder decides the page's campaign"
+sub = db.add_note("Details", parent_id=cp["id"])
+assert sub["campaign_id"] == camp["id"] and sub["folder_id"] == cf["id"]
+loose = db.add_note("Loose", campaign_id=camp["id"])
+assert loose["campaign_id"] == camp["id"] and loose["folder_id"] is None
+nb = db.add_note("Notebook page", markdown="Secret-free text")
+nbf = db.add_note_folder("Notebook folder")
+# nothing leaks into the Notebook
+tree = db.get_notebook()
+assert "Launch plan" not in [n["title"] for n in tree["notes"]] and "Plans" not in [f["name"] for f in tree["folders"]]
+assert not {"Launch plan", "Details", "Loose"} & {n["title"] for n in db.list_notes()} and not {n["id"] for n in db.list_notes()} & {cp["id"], sub["id"], loose["id"]}
+assert not [r for r in db.search_notes("launch")], "the Notebook search never finds campaign pages"
+assert [r["title"] for r in db.search_notes("launch", campaign_id=camp["id"])] == ["Launch plan"]
+ct = db.get_campaign_notebook(camp["id"])
+assert sorted(n["title"] for n in ct["notes"]) == ["Details", "Launch plan", "Loose"] and [f["name"] for f in ct["folders"]] == ["Plans"]
+assert db.get_campaign_notebook(other["id"]) == {"folders": [], "notes": []}
+assert raises(db.get_campaign_notebook, 9999)
+# positions are per campaign: top-level pages of different scopes don't share an order
+o1 = db.add_note("Other first", campaign_id=other["id"])
+assert o1["position"] == 0 and loose["position"] == 0, "each campaign numbers its own top level"
+# moves never cross scopes
+assert raises(db.move_note, cp["id"], folder_id=nbf["id"]), "campaign page into a Notebook folder"
+assert raises(db.move_note, nb["id"], folder_id=cf["id"]), "Notebook page into a campaign folder"
+assert raises(db.move_note_folder, cf["id"], parent_id=nbf["id"])
+assert raises(db.add_note, "x", folder_id=cf["id"], campaign_id=other["id"]), "a folder of another campaign"
+assert raises(db.reorder_notes, None, None, [cp["id"], nb["id"]])
+assert db.move_note(loose["id"], folder_id=cf["id"])["campaign_id"] == camp["id"]
+# links: a campaign page may link a Notebook page and its own pages; the Notebook can't link into a campaign
+db.update_note(cp["id"], markdown="See [[Notebook page]] and [[Details]]")
+assert sorted(l["title"] for l in db.get_note(cp["id"])["links"]) == ["Details", "Notebook page"]
+assert db.get_note(nb["id"])["backlinks"] == [], "a Notebook page never lists a campaign page as a backlink"
+assert [b["id"] for b in db.get_note(sub["id"])["backlinks"]] == [cp["id"]]
+link_doc = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "noteLink", "attrs": {"id": cp["id"], "title": "Launch plan"}}]}]}
+assert raises(db.update_note, nb["id"], doc=link_doc), "Notebook -> campaign is refused"
+assert raises(db.add_note, "Sneaky", doc=link_doc)
+o_link = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "noteLink", "attrs": {"id": cp["id"], "title": "x"}}]}]}
+assert raises(db.update_note, o1["id"], doc=o_link), "another campaign's page is refused"
+db.update_note(nb["id"], markdown="Mentions [[Launch plan]]")
+assert "[[Launch plan]]" in db.get_note(nb["id"], markdown=True)["markdown"], "a title only a campaign has stays plain text in the Notebook"
+# trash and duplicate stay inside the campaign
+dup = db.duplicate_note(cp["id"])
+assert dup["campaign_id"] == camp["id"] and dup["folder_id"] == cf["id"]
+db.trash_note(dup["id"])
+assert [n["id"] for n in db.list_notes(trashed=True, campaign_id=camp["id"])] == [dup["id"]]
+assert dup["id"] not in db.empty_note_trash()["deleted"] and db.get_note(dup["id"]), "emptying the Notebook Trash leaves campaign trash alone"
+assert db.empty_note_trash(camp["id"])["deleted"] == [dup["id"]]
+# deleting the campaign deletes its notes and folders (and nothing else)
+n_before = len(db.list_notes())
+db.delete_campaign(camp["id"])
+assert db.get_note(cp["id"]) is None and db.get_note(sub["id"]) is None and db.get_note(loose["id"]) is None
+assert len(db.list_notes()) == n_before and db.get_note(o1["id"]) and db.get_note(nb["id"])
+print("campaign notes passed")
+
 print("notebook test passed")

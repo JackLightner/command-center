@@ -513,15 +513,20 @@ def notebook_tree():
     return jsonify(db.get_notebook())
 
 
+@app.get("/api/campaigns/<int:cid>/notebook")
+def campaign_notebook(cid):
+    return jsonify(db.get_campaign_notebook(cid))
+
+
 @app.get("/api/note-folders")
 def note_folders_list():
-    return jsonify(db.list_note_folders())
+    return jsonify(db.list_note_folders(qint("campaign_id")))
 
 
 @app.post("/api/note-folders")
 def note_folders_add():
     b = body()
-    return jsonify(db.add_note_folder(b.get("name"), b.get("parent_id"), b.get("icon"))), 201
+    return jsonify(db.add_note_folder(b.get("name"), b.get("parent_id"), b.get("icon"), b.get("campaign_id"))), 201
 
 
 @app.patch("/api/note-folders/<int:fid>")
@@ -539,7 +544,7 @@ def note_folders_move(fid):
 @app.put("/api/note-folders/order")
 def note_folders_order():
     b = body()
-    return jsonify(db.reorder_note_folders(b.get("parent_id"), b.get("ids")))
+    return jsonify(db.reorder_note_folders(b.get("parent_id"), b.get("ids"), b.get("campaign_id")))
 
 
 @app.delete("/api/note-folders/<int:fid>")
@@ -549,7 +554,7 @@ def note_folders_delete(fid):
 
 @app.get("/api/notes")
 def notes_list():
-    return jsonify(db.list_notes(qint("folder_id"), bool(qbool("trashed")), bool(qbool("favorites"))))
+    return jsonify(db.list_notes(qint("folder_id"), bool(qbool("trashed")), bool(qbool("favorites")), qint("campaign_id")))
 
 
 @app.post("/api/notes")
@@ -561,7 +566,7 @@ def notes_add():
 
 @app.get("/api/notes/search")
 def notes_search():
-    return jsonify(db.search_notes(request.args.get("q"), qint("limit", 20), qint("folder_id")))
+    return jsonify(db.search_notes(request.args.get("q"), qint("limit", 20), qint("folder_id"), qint("campaign_id")))
 
 
 @app.get("/api/notes/<int:nid>")
@@ -608,7 +613,7 @@ def notes_move(nid):
 @app.put("/api/notes/order")
 def notes_order():
     b = body()
-    return jsonify(db.reorder_notes(b.get("folder_id"), b.get("parent_id"), b.get("ids")))
+    return jsonify(db.reorder_notes(b.get("folder_id"), b.get("parent_id"), b.get("ids"), b.get("campaign_id")))
 
 
 @app.post("/api/notes/<int:nid>/duplicate")
@@ -633,7 +638,7 @@ def notes_delete(nid):
 
 @app.post("/api/notes/empty-trash")
 def notes_empty_trash():
-    return jsonify(db.empty_note_trash())
+    return jsonify(db.empty_note_trash(body().get("campaign_id")))
 
 
 @app.get("/api/notes/<int:nid>/backlinks")

@@ -636,10 +636,18 @@ def get_notebook() -> dict:
 
 
 @mcp.tool()
-def list_notes(folder_id: int | None = None, trashed: bool = False, favorites: bool = False) -> list[dict]:
+def get_campaign_notebook(campaign_id: int) -> dict:
+    """One campaign's own notes: its folders and pages laid out like the Notebook (no bodies; read a page with
+    get_note). These never appear in get_notebook or search_notes unless you pass campaign_id."""
+    return db.get_campaign_notebook(campaign_id)
+
+
+@mcp.tool()
+def list_notes(folder_id: int | None = None, trashed: bool = False, favorites: bool = False,
+               campaign_id: int | None = None) -> list[dict]:
     """Note details without bodies. folder_id: just that folder. trashed: what's in the Trash.
-    favorites: starred notes only."""
-    return db.list_notes(folder_id, trashed, favorites)
+    favorites: starred notes only. campaign_id: that campaign's own notes instead of the Notebook's."""
+    return db.list_notes(folder_id, trashed, favorites, campaign_id)
 
 
 @mcp.tool()
@@ -652,23 +660,24 @@ def get_note(note_id: int, include_doc: bool = False) -> dict | None:
 
 
 @mcp.tool()
-def search_notes(q: str, limit: int = 20, folder_id: int | None = None) -> list[dict]:
+def search_notes(q: str, limit: int = 20, folder_id: int | None = None, campaign_id: int | None = None) -> list[dict]:
     """Search note titles and text; every word must appear, word starts match. Title hits rank first;
-    snippet marks matches with « »."""
-    return db.search_notes(q, limit, folder_id)
+    snippet marks matches with « ». Searches the Notebook, or one campaign's own notes with campaign_id."""
+    return db.search_notes(q, limit, folder_id, campaign_id)
 
 
 @mcp.tool()
 def add_note(title: str, markdown: str | None = None, folder_id: int | None = None,
              parent_id: int | None = None, icon: str | None = None, favorite: bool = False,
-             kind: str = "page") -> dict:
-    """Create a note. markdown supports # headings (1-6), - / 1. lists (nested by indent), - [ ] checklists,
+             kind: str = "page", campaign_id: int | None = None) -> dict:
+    """Create a note. campaign_id makes it one of that campaign's own notes (never shown in the Notebook; it may
+    link to Notebook pages, not the other way round). markdown supports # headings (1-6), - / 1. lists (nested by indent), - [ ] checklists,
     > quotes, > [!NOTE] / [!TIP] / [!WARNING] callouts, ``` code, ---, | tables |, ![alt](url) images, links,
     **bold** *italic* ~~strike~~ `code` ==highlight== <u>underline</u> <sup>/<sub>, and [[Note title]] to
     link another note (matched by title). folder_id null = top level; parent_id makes it a sub-page.
     icon: one emoji. kind='board' makes an empty whiteboard instead (no markdown); Jack draws on it."""
     return db.add_note(title, folder_id=folder_id, parent_id=parent_id, markdown=markdown, icon=icon,
-                       favorite=favorite, kind=kind)
+                       favorite=favorite, kind=kind, campaign_id=campaign_id)
 
 
 @mcp.tool()
@@ -702,9 +711,10 @@ def move_note(note_id: int, folder_id: int | None = None, parent_id: int | None 
 
 
 @mcp.tool()
-def reorder_notes(ids: list[int], folder_id: int | None = None, parent_id: int | None = None) -> list[dict]:
+def reorder_notes(ids: list[int], folder_id: int | None = None, parent_id: int | None = None,
+                  campaign_id: int | None = None) -> list[dict]:
     """Order the notes in one folder (or under one page); listed notes from elsewhere move in."""
-    return db.reorder_notes(folder_id, parent_id, ids)
+    return db.reorder_notes(folder_id, parent_id, ids, campaign_id)
 
 
 @mcp.tool()
@@ -732,9 +742,9 @@ def delete_note(note_id: int) -> dict:
 
 
 @mcp.tool()
-def empty_note_trash() -> dict:
-    """Permanently delete everything in the Notebook Trash. Confirm with Jack first."""
-    return db.empty_note_trash()
+def empty_note_trash(campaign_id: int | None = None) -> dict:
+    """Permanently delete everything in the Notebook Trash (or one campaign's own Trash). Confirm with Jack first."""
+    return db.empty_note_trash(campaign_id)
 
 
 @mcp.tool()
@@ -770,15 +780,16 @@ def add_card(note_id: int, html: str = "", css: str = "", js: str = "", name: st
 
 
 @mcp.tool()
-def list_note_folders() -> list[dict]:
-    """Every Notebook folder (parent_id null = top level) with its note count."""
-    return db.list_note_folders()
+def list_note_folders(campaign_id: int | None = None) -> list[dict]:
+    """Every Notebook folder (parent_id null = top level) with its note count, or one campaign's own."""
+    return db.list_note_folders(campaign_id)
 
 
 @mcp.tool()
-def add_note_folder(name: str, parent_id: int | None = None, icon: str | None = None) -> dict:
-    """Create a folder (inside parent_id, or at the top level)."""
-    return db.add_note_folder(name, parent_id, icon)
+def add_note_folder(name: str, parent_id: int | None = None, icon: str | None = None,
+                    campaign_id: int | None = None) -> dict:
+    """Create a folder (inside parent_id, or at the top level; campaign_id for one of a campaign's own)."""
+    return db.add_note_folder(name, parent_id, icon, campaign_id)
 
 
 @mcp.tool()
@@ -794,9 +805,9 @@ def move_note_folder(folder_id: int, parent_id: int | None = None, position: int
 
 
 @mcp.tool()
-def reorder_note_folders(ids: list[int], parent_id: int | None = None) -> list[dict]:
+def reorder_note_folders(ids: list[int], parent_id: int | None = None, campaign_id: int | None = None) -> list[dict]:
     """Order the folders inside parent_id (null = top level)."""
-    return db.reorder_note_folders(parent_id, ids)
+    return db.reorder_note_folders(parent_id, ids, campaign_id)
 
 
 @mcp.tool()

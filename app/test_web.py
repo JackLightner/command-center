@@ -219,6 +219,11 @@ for hook in ("dayPanel(", "ownChip(", "jumpTo(", "revealTask(", 'data-act="day-o
 for hook in ("swatchesHTML(", "paintEvents(", "data-sw="):
     assert hook in cj, "campaigns.js lost its key-date colour hook " + hook
 assert "col: a.color" in open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read(), "live.js must carry an event's colour to the Calendar page"
+nbj = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
+for hook in ("attach: (id, host)", "detach:", "const base = () =>", "function hrefOf(", "function sharedOf("):
+    assert hook in nbj, "notebook.js lost its campaign-scope hook " + hook
+for hook in ("nbPark(", "nbEnter(", "nbLeave(", 'id="cmp-nbhost"', "inNotes("):
+    assert hook in cj, "campaigns.js lost its Notes-tab hook " + hook
 for fn in ("gSet", "groupsFor", "scopeTasks", "personName", "firstName", "avatar"):
     assert re.search(r"function " + fn + r"\(", mock), "campaigns.js calendar needs the mockup's " + fn
 assert ".cmp-bx > b" in cc and ".cmp-bx b" not in cc.replace(".cmp-bx > b", ""), "the bar rules must not reach the tooltip's <b> (it showed as a highlight)"

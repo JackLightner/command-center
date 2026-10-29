@@ -343,6 +343,18 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   become a link card). Image and embed blocks have node views with a caption box (`captionField`: Enter/Down
   continues below, Up selects the block). `insertBlockAt` replaces an empty line instead of splitting around it.
   `tt` is the table toolbar (rows, columns, header row, delete), shown while the cursor is in a table.
+- Campaign notes (schema v21, 0.62): `notes.campaign_id` / `note_folders.campaign_id` (NULL = the Notebook, a number = that campaign's own
+  notes). Every Notebook query filters `campaign_id IS NULL` (`get_notebook`, `list_notes`, `list_note_folders`, `search_notes`,
+  `empty_note_trash`, backlinks); `_scope_for` / `_sibling_notes` keep positions, moves, reorders and duplicates inside one scope
+  (a page never moves between the Notebook and a campaign or to another campaign); `_save_note_body` refuses a link from the
+  Notebook into a campaign (campaign pages may link their own campaign's pages and Notebook pages); `delete_campaign` deletes
+  its notes and folders. `get_campaign_notebook(id)` (API `GET /api/campaigns/<id>/notebook`, MCP `get_campaign_notebook`) is
+  its tree; `add_note` / `add_note_folder` / `list_notes` / `search_notes` / `reorder_*` / `empty_note_trash` take `campaign_id`.
+  Front end: the Notes tab IS notebook.js's page. campaigns.js `nbEnter` moves `.nb` into `#cmp-nbhost` and calls
+  `__notebook.attach(id, host)` (`NB.scope`: `base()` gives `#campaigns/<id>/notes`, every call carries the scope, `T.shared` =
+  the Notebook's pages for the link picker, `hrefOf`); `nbPark` / `nbLeave` park it in `#cmp-hold` before a redraw and hand it
+  back to `#v-notebook` (`detach`); `inNotes` stops campaigns.js's own click/key handlers acting on the page's `data-act`
+  buttons. Opening a campaign page under `#notebook/<id>` redirects to its campaign. The old `campaigns.notes` column stays, unused.
 - Notebook (schema v11): `note_folders` (nest via `parent_id`,
   `position`) and `notes` (folder_id, `parent_id` = sub-page of another note and always shares its folder, title, icon,
   cover, font default|serif|mono, small_text, full_width, favorite, `doc`, `body_text`, `version`, position,

@@ -368,7 +368,8 @@ CREATE TABLE IF NOT EXISTS note_folders (
     icon        TEXT,
     position    INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    campaign_id INTEGER                   -- schema v21: a folder of a campaign's own notes (NULL = the Notebook)
 );
 CREATE INDEX IF NOT EXISTS idx_note_folders_parent ON note_folders(parent_id);
 
@@ -390,7 +391,8 @@ CREATE TABLE IF NOT EXISTS notes (
     position    INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    trashed_at  TEXT
+    trashed_at  TEXT,
+    campaign_id INTEGER                   -- schema v21: a page of a campaign's own notes, never shown in the Notebook (NULL = the Notebook)
 );
 CREATE INDEX IF NOT EXISTS idx_notes_folder ON notes(folder_id);
 CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);

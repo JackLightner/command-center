@@ -120,7 +120,7 @@
   function draw() {
     if (!view) return;
     chromeBits();
-    if (!active()) { projLeave(); return; }
+    if (!active()) { projLeave(); nbLeave(); return; }
     pickDefault();
     var c = cur();
     if (c) remember('cmp.sel', String(c.id));
@@ -130,10 +130,11 @@
     if (!camps().length) {
       if (!C.creating) inner += '<p class="cmp-empty">No campaigns yet. A campaign groups the tasks, key dates and notes for something like Black Friday.</p>';
     } else if (c) inner += panelHTML(c);
-    projPark();
+    projPark(); nbPark();
     view.innerHTML = inner;
     body = view.querySelector('.cmp-body');
     if (c && C.tab === 'tasks') projEnter(c); else projLeave();
+    if (c && C.tab === 'notes') nbEnter(c); else nbLeave();
     var n = view.querySelector('[data-focus]'); if (n) { n.focus(); n.removeAttribute('data-focus'); }
     if (C.popFocus) { var pp = view.querySelector('.cmp-pop'); if (pp) pp.focus({ preventScroll: true }); C.popFocus = false; }
     if (C.focusTask && c && C.tab === 'tasks') { var ft = C.focusTask; C.focusTask = null; revealTask(ft); }
@@ -457,8 +458,7 @@
   /* ---------------------------------------------------------------- notes */
   function notesHTML(c) {
     var cms = (S.campComments && S.campComments[String(c.id)]) || [];
-    var out = '<section class="cmp-sec">' + secHead('Notes') +
-      '<textarea class="cmp-ta cmp-notes" data-f="notes" rows="10" placeholder="Plan, links, open questions" aria-label="Campaign notes">' + esc(c.notes || '') + '</textarea></section>';
+    var out = '<section class="cmp-nbhost" id="cmp-nbhost" aria-label="Campaign notes"></section>';
     if (c.status === 'Closed') out += '<section class="cmp-sec">' + secHead('Close-out') +
       '<textarea class="cmp-ta" data-f="close_note" rows="3" placeholder="What happened, and what would you change next time?" aria-label="Close-out note">' + esc(c.close_note || '') + '</textarea></section>';
     out += '<section class="cmp-sec">' + secHead('Decisions');
@@ -569,8 +569,10 @@
     setTimeout(function () { row.classList.remove('cmp-hl'); }, 2600);
   }
 
+  function inNotes(t) { return !!(t && t.closest && t.closest('#cmp-nbhost')); }                  // the Notebook page has its own data-act buttons and keys
   function onClick(e) {
     var t = e.target;
+    if (inNotes(t)) return;
     if (C.dayOpen && !t.closest('.cmp-pop') && !t.closest('[data-act=day-open]')) {      // a click anywhere else puts the day panel away
       C.dayOpen = null; var pp = view.querySelector('.cmp-pop'); if (pp) pp.remove();
     }
@@ -665,30 +667,26 @@
 
   function onChange(e) {
     var t = e.target;
+    if (inNotes(t)) return;
     if (t.matches('[data-f]')) {
-      if (t.dataset.f === 'notes') return;                           // notes save as you type
       saveField(t.dataset.f, t.value); return;
     }
   }
 
-  var noteT;
   function onInput(e) {
     var t = e.target;
+    if (inNotes(t)) return;
     if (t.matches('[data-add-q]')) {
       C.addQ = t.value;
       var p = view.querySelector('.cmp-existing');
       if (p) { var n = el(addExistingHTML(cur())); p.replaceWith(n); var i = n.querySelector('[data-add-q]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
       return;
     }
-    if (t.matches('[data-f=notes]')) {
-      var c = cur(); if (!c) return;
-      clearTimeout(noteT);
-      noteT = setTimeout(function () { patch(c.id, { notes: t.value }).then(function () { }, fail); }, 900);
-    }
   }
 
   function onKey(e) {
     var t = e.target;
+    if (inNotes(t)) return;
     if (e.key === 'Enter' && t.matches('#cmpf-name')) { e.preventDefault(); t.blur(); }
     if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && t.matches('[role=tab][data-tab]')) {           // arrow keys move between the tabs
       var ids = TABS.map(function (x) { return x[0]; }), i = ids.indexOf(t.dataset.tab), n = ids[(i + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length], c3 = cur();
@@ -728,6 +726,29 @@
       api('POST', '/campaigns/' + c.id + '/comments', { author: 'Jack', body: fd.body }).then(function () { return loadComments(c); }, fail);
     }
   });
+
+  /* ============================================================ the Notes tab IS the Notebook page, scoped to this campaign
+     notebook.js's whole page (page tree, editor, Trash, search) is moved into #cmp-nbhost and given this campaign's id
+     (__notebook.attach), so the pages, folders and sub-pages work exactly as they do in the Notebook but belong to the
+     campaign only and never show there. Before this view redraws the page is parked in #cmp-hold; leaving the tab hands it back. */
+  var NBF = { el: null, sel: null };
+  function nbState() { return window.__notebook && window.__notebook.state; }
+  function nbPark() {
+    var st = nbState(); if (!st || !st.nb || !st.scope || !view.contains(st.nb)) return;
+    var a = document.activeElement;
+    NBF.el = a && st.nb.contains(a) ? a : null; NBF.sel = NBF.el && 'selectionStart' in NBF.el ? [NBF.el.selectionStart, NBF.el.selectionEnd] : null;
+    holder.appendChild(st.nb);
+  }
+  function nbEnter(c) {
+    var nb = window.__notebook, host = view.querySelector('#cmp-nbhost');
+    if (!nb || !host) { if (host) setTimeout(function () { if (active() && C.tab === 'notes') draw(); }, 400); return; }      // notebook.js loads after this file
+    nb.attach(c.id, host);
+    var a = NBF.el, st = nbState(); NBF.el = null;                                                  // put the cursor back where it was
+    if (!a || !a.isConnected) return;
+    if (a.closest('.ProseMirror') && st.editor) st.editor.view.focus();
+    else { a.focus({ preventScroll: true }); if (NBF.sel) { try { a.setSelectionRange(NBF.sel[0], NBF.sel[1]); } catch (e) { } } }
+  }
+  function nbLeave() { var nb = window.__notebook, st = nbState(); if (nb && st && st.scope) nb.detach(); }
 
   /* ============================================================ the Tasks tab IS the Projects board
      The real Projects toolbar and table (#ptb, #ptable, #pboard, #pgantt) are moved into this tab and scoped to

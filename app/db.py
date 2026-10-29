@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -163,6 +163,7 @@ def init_db():
         _migrate_v16_to_v17(conn)
         _migrate_v17_to_v18(conn)
         _migrate_v19_to_v20(conn)
+        _migrate_v20_to_v21(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -398,6 +399,17 @@ def _migrate_v19_to_v20(conn):
     have = {r[1] for r in conn.execute("PRAGMA table_info(calendar_items)")}
     if have and "color" not in have:
         conn.execute("ALTER TABLE calendar_items ADD COLUMN color TEXT")
+
+
+def _migrate_v20_to_v21(conn):
+    """v21: campaign notes. A note or folder with a campaign_id belongs to that campaign only and never shows in the
+    Notebook (NULL = the Notebook, as every existing row). Additive."""
+    for table, index in (("notes", "idx_notes_campaign"), ("note_folders", "idx_note_folders_campaign")):
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if have and "campaign_id" not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN campaign_id INTEGER")
+        if have:
+            conn.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {table}(campaign_id)")
 
 
 def _split_person(raw):
@@ -1887,6 +1899,10 @@ def delete_campaign(campaign_id):
         c.execute("DELETE FROM calendar_items WHERE campaign_id=?", (campaign_id,))
         c.execute("DELETE FROM comments WHERE entity_type='campaign' AND entity_id=?", (campaign_id,))
         c.execute("DELETE FROM attachments WHERE entity_type='campaign' AND entity_id=?", (campaign_id,))
+        pages = [r[0] for r in c.execute("SELECT id FROM notes WHERE campaign_id=?", (campaign_id,))]
+        if pages:
+            _purge_notes(c, pages)
+        c.execute("DELETE FROM note_folders WHERE campaign_id=?", (campaign_id,))
         c.execute("DELETE FROM campaigns WHERE id=?", (campaign_id,))
         _log(c, "campaign_deleted", "campaign", campaign_id, row[0], tasks_untagged=n)
     return {"deleted": campaign_id, "tasks_untagged": n}
@@ -4990,7 +5006,7 @@ NOTE_FONTS = ("default", "serif", "mono")
 NOTE_KINDS = ("page", "board")
 NOTE_FIELDS = ("title", "icon", "cover", "font", "small_text", "full_width", "favorite", "doc", "markdown")
 NOTE_FLAGS = ("small_text", "full_width", "favorite")
-NOTE_META = ("SELECT id, folder_id, parent_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
+NOTE_META = ("SELECT id, folder_id, parent_id, campaign_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
              "version, position, created_at, updated_at, trashed_at, substr(body_text, 1, 160) AS preview "
              "FROM notes")
 NOTE_EDIT_GAP = timedelta(minutes=30)     # 'note_edited' is logged at most once per note per actor in this gap
@@ -5040,8 +5056,23 @@ def _place(c, table, where, args, item_id, position=None):
         c.execute(f"UPDATE {table} SET position=? WHERE id=?", (i, x))
 
 
-def _sibling_notes(folder_id, parent_id):
-    return "folder_id IS ? AND parent_id IS ? AND trashed_at IS NULL", (folder_id, parent_id)
+def _sibling_notes(folder_id, parent_id, campaign_id=None):
+    return "folder_id IS ? AND parent_id IS ? AND campaign_id IS ? AND trashed_at IS NULL", (folder_id, parent_id, campaign_id)
+
+
+def _scope_for(c, folder_id, parent_id, campaign_id=None):
+    """The campaign (None = the Notebook) a place in the tree belongs to: its parent page's or folder's, else the
+    campaign_id given. A given campaign that disagrees with the folder or page is refused."""
+    given = _check_campaign(c, campaign_id) if campaign_id not in (None, "", 0) else None
+    if parent_id is not None:
+        found = _note_or_fail(c, parent_id)["campaign_id"]
+    elif folder_id is not None:
+        found = _folder_or_fail(c, folder_id)["campaign_id"]
+    else:
+        return given
+    if given is not None and found != given:
+        raise DashboardError("that folder or page belongs to a different campaign")
+    return found
 
 
 def _folder_subtree(c, folder_id):
@@ -5065,10 +5096,10 @@ def _note_links_out(c, note_id):
 def _note_backlinks(c, note_id):
     """Pages that link here, with `context`: the linking sentence, the link itself marked « »."""
     out = []
-    me = c.execute("SELECT title FROM notes WHERE id=?", (note_id,)).fetchone()
+    me = c.execute("SELECT title, campaign_id FROM notes WHERE id=?", (note_id,)).fetchone()
     for r in c.execute("SELECT n.id, n.kind, n.title, n.icon, n.folder_id, n.parent_id, n.doc FROM note_links l "
-                       "JOIN notes n ON n.id=l.from_id WHERE l.to_id=? AND n.trashed_at IS NULL "
-                       "ORDER BY n.updated_at DESC, n.id", (note_id,)):
+                       "JOIN notes n ON n.id=l.from_id WHERE l.to_id=? AND n.trashed_at IS NULL AND n.campaign_id IS ? "
+                       "ORDER BY n.updated_at DESC, n.id", (note_id, me[1] if me else None)):      # a Notebook page never lists a campaign page
         d = dict(r)
         doc, mod = json.loads(d.pop("doc")), _docmod(d["kind"])
         if me:
@@ -5100,7 +5131,7 @@ def _note_full(c, row, markdown=False):
     return d
 
 
-def _resolve_note_links(c, doc):
+def _resolve_note_links(c, doc, scope=None):
     """[[Title]] links from markdown arrive with no id: match a note by title (ignoring case), or turn
     the link back into plain text if there is no such note."""
     def fix(nodes):
@@ -5109,7 +5140,8 @@ def _resolve_note_links(c, doc):
             if n.get("type") == "noteLink" and not (n.get("attrs") or {}).get("id"):
                 title = ((n.get("attrs") or {}).get("title") or "").strip()
                 r = c.execute("SELECT id, title FROM notes WHERE LOWER(title)=LOWER(?) AND trashed_at IS NULL "
-                              "ORDER BY updated_at DESC LIMIT 1", (title,)).fetchone() if title else None
+                              "AND (campaign_id IS NULL OR campaign_id IS ?) "
+                              "ORDER BY campaign_id IS NULL, updated_at DESC LIMIT 1", (title, scope)).fetchone() if title else None
                 if r:
                     out.append({"type": "noteLink", "attrs": {"id": r[0], "title": r[1]}})
                 elif title:
@@ -5129,14 +5161,21 @@ def _save_note_body(c, note_id, title, doc, kind="page"):
     text = mod.doc_to_text(doc)
     c.execute("UPDATE notes SET doc=?, body_text=? WHERE id=?", (json.dumps(doc, ensure_ascii=False), text, note_id))
     c.execute("DELETE FROM note_links WHERE from_id=?", (note_id,))
+    mine = c.execute("SELECT campaign_id FROM notes WHERE id=?", (note_id,)).fetchone()
+    mine = mine[0] if mine else None
     for to in mod.note_ids(doc):
-        if to != note_id and c.execute("SELECT 1 FROM notes WHERE id=?", (to,)).fetchone():
-            c.execute("INSERT OR IGNORE INTO note_links (from_id, to_id) VALUES (?,?)", (note_id, to))
+        r = c.execute("SELECT campaign_id FROM notes WHERE id=?", (to,)).fetchone() if to != note_id else None
+        if not r:
+            continue
+        if r[0] is not None and r[0] != mine:               # campaign pages are only reachable from their own campaign
+            raise DashboardError("a Notebook page can't link to a campaign page" if mine is None
+                                 else "a campaign page can only link to its own pages and to Notebook pages")
+        c.execute("INSERT OR IGNORE INTO note_links (from_id, to_id) VALUES (?,?)", (note_id, to))
     c.execute("DELETE FROM notes_fts WHERE rowid=?", (note_id,))
     c.execute("INSERT INTO notes_fts (rowid, title, body) VALUES (?,?,?)", (note_id, title or "", text))
 
 
-def _parse_body(c, doc=None, markdown=None, kind="page"):
+def _parse_body(c, doc=None, markdown=None, kind="page", scope=None):
     if doc is not None and markdown is not None:
         raise DashboardError("send doc or markdown, not both")
     if kind == "board" and markdown is not None:
@@ -5145,7 +5184,7 @@ def _parse_body(c, doc=None, markdown=None, kind="page"):
         if kind == "board":
             return boarddoc.clean_doc(doc)
         if markdown is not None:
-            return _resolve_note_links(c, notedoc.clean_doc(notedoc.markdown_to_doc(markdown)))
+            return _resolve_note_links(c, notedoc.clean_doc(notedoc.markdown_to_doc(markdown)), scope)
         return notedoc.clean_doc(doc)
     except notedoc.DocError as e:
         raise DashboardError(str(e))
@@ -5178,25 +5217,28 @@ def _log_note_edit(c, note_id, title):
 
 # ---- folders
 
-def list_note_folders():
-    """Every folder, in tree order (parent_id NULL = top level), with how many notes sit directly in it."""
+def list_note_folders(campaign_id=None):
+    """Every folder, in tree order (parent_id NULL = top level), with how many notes sit directly in it. The
+    Notebook's folders unless campaign_id names a campaign (its own notes have their own folders)."""
     with tx() as c:
         return _rows(c.execute(
             "SELECT f.*, (SELECT COUNT(*) FROM notes n WHERE n.folder_id=f.id AND n.trashed_at IS NULL) AS note_count "
-            "FROM note_folders f ORDER BY f.parent_id IS NOT NULL, f.parent_id, f.position, f.id"))
+            "FROM note_folders f WHERE f.campaign_id IS ? ORDER BY f.parent_id IS NOT NULL, f.parent_id, f.position, f.id",
+            (_check_campaign(c, campaign_id),)))
 
 
-def add_note_folder(name, parent_id=None, icon=None):
+def add_note_folder(name, parent_id=None, icon=None, campaign_id=None):
     name = _text(name)
     if not name:
         raise DashboardError("folder name is required")
     with tx() as c:
-        if parent_id is not None:
-            _folder_or_fail(c, parent_id)
+        scope = (_check_campaign(c, campaign_id) if campaign_id not in (None, "", 0) else None) if parent_id is None else _folder_or_fail(c, parent_id)["campaign_id"]
+        if parent_id is not None and campaign_id not in (None, "", 0) and _check_campaign(c, campaign_id) != scope:
+            raise DashboardError("that folder belongs to a different campaign")
         now = _now()
-        cur = c.execute("INSERT INTO note_folders (parent_id, name, icon, position, created_at, updated_at) "
-                        "VALUES (?,?,?,?,?,?)", (parent_id, name[:200], _text(icon), 1 << 30, now, now))
-        _place(c, "note_folders", "parent_id IS ?", (parent_id,), cur.lastrowid)
+        cur = c.execute("INSERT INTO note_folders (parent_id, name, icon, position, created_at, updated_at, campaign_id) "
+                        "VALUES (?,?,?,?,?,?,?)", (parent_id, name[:200], _text(icon), 1 << 30, now, now, scope))
+        _place(c, "note_folders", "parent_id IS ? AND campaign_id IS ?", (parent_id, scope), cur.lastrowid)
         _log(c, "folder_created", "note_folder", cur.lastrowid, name)
         return _one(c.execute("SELECT * FROM note_folders WHERE id=?", (cur.lastrowid,)))
 
@@ -5223,7 +5265,8 @@ def update_note_folder(folder_id, name=None, icon=None):
 def _check_folder_parent(c, folder_id, parent_id):
     if parent_id is None:
         return
-    _folder_or_fail(c, parent_id)
+    if _folder_or_fail(c, parent_id)["campaign_id"] != _folder_or_fail(c, folder_id)["campaign_id"]:
+        raise DashboardError("a folder can't move between the Notebook and a campaign, or to another campaign")
     if parent_id in _folder_subtree(c, folder_id):
         raise DashboardError("a folder can't go inside itself")
 
@@ -5234,28 +5277,29 @@ def move_note_folder(folder_id, parent_id=None, position=None):
         row = _folder_or_fail(c, folder_id)
         _check_folder_parent(c, folder_id, parent_id)
         c.execute("UPDATE note_folders SET parent_id=?, updated_at=? WHERE id=?", (parent_id, _now(), folder_id))
-        _place(c, "note_folders", "parent_id IS ?", (parent_id,), folder_id, position)
+        _place(c, "note_folders", "parent_id IS ? AND campaign_id IS ?", (parent_id, row["campaign_id"]), folder_id, position)
         if row["parent_id"] != parent_id:
             _log(c, "folder_moved", "note_folder", folder_id, row["name"], parent_id=parent_id)
         return _one(c.execute("SELECT * FROM note_folders WHERE id=?", (folder_id,)))
 
 
-def reorder_note_folders(parent_id, ids):
+def reorder_note_folders(parent_id, ids, campaign_id=None):
     """Order the folders inside `parent_id` (None = top level). A listed folder from elsewhere moves in;
     folders not listed keep their order after the listed ones."""
     ids = [int(i) for i in _jlist(ids)]
     with tx() as c:
-        if parent_id is not None:
-            _folder_or_fail(c, parent_id)
+        scope = _folder_or_fail(c, parent_id)["campaign_id"] if parent_id is not None else (
+            _check_campaign(c, campaign_id) if campaign_id not in (None, "", 0) else None)
         for fid in ids:
-            _folder_or_fail(c, fid)
+            if _folder_or_fail(c, fid)["campaign_id"] != scope:
+                raise DashboardError("a folder can't move between the Notebook and a campaign, or to another campaign")
             _check_folder_parent(c, fid, parent_id)
             c.execute("UPDATE note_folders SET parent_id=? WHERE id=?", (parent_id, fid))
-        rest = [r[0] for r in c.execute("SELECT id FROM note_folders WHERE parent_id IS ? ORDER BY position, id",
-                                        (parent_id,)) if r[0] not in ids]
+        rest = [r[0] for r in c.execute("SELECT id FROM note_folders WHERE parent_id IS ? AND campaign_id IS ? ORDER BY position, id",
+                                        (parent_id, scope)) if r[0] not in ids]
         for i, fid in enumerate(ids + rest):
             c.execute("UPDATE note_folders SET position=? WHERE id=?", (i, fid))
-        return _rows(c.execute("SELECT * FROM note_folders WHERE parent_id IS ? ORDER BY position, id", (parent_id,)))
+        return _rows(c.execute("SELECT * FROM note_folders WHERE parent_id IS ? AND campaign_id IS ? ORDER BY position, id", (parent_id, scope)))
 
 
 def delete_note_folder(folder_id):
@@ -5275,15 +5319,24 @@ def delete_note_folder(folder_id):
 
 # ---- notes
 
-def get_notebook():
-    """The whole tree for the sidebar: folders and every note's details (no bodies)."""
-    return {"folders": list_note_folders(), "notes": list_notes()}
+def get_notebook(campaign_id=None):
+    """The whole tree for the sidebar: folders and every note's details (no bodies). A campaign's own notes are
+    never part of the Notebook: pass campaign_id for that campaign's tree."""
+    return {"folders": list_note_folders(campaign_id), "notes": list_notes(campaign_id=campaign_id)}
 
 
-def list_notes(folder_id=None, trashed=False, favorites=False):
+def get_campaign_notebook(campaign_id):
+    """One campaign's own folders and pages (no bodies), laid out like the Notebook."""
+    with tx() as c:
+        if not _check_campaign(c, campaign_id):
+            raise DashboardError("campaign_id is required")
+    return get_notebook(campaign_id)
+
+
+def list_notes(folder_id=None, trashed=False, favorites=False, campaign_id=None):
     """Note details without bodies (`preview` = the first 160 characters). folder_id: only that folder
     (sub-pages included). trashed: the Trash instead. favorites: only starred notes."""
-    q, args = [NOTE_META + " WHERE trashed_at IS " + ("NOT NULL" if trashed else "NULL")], []
+    q, args = [NOTE_META + " WHERE campaign_id IS ? AND trashed_at IS " + ("NOT NULL" if trashed else "NULL")], [campaign_id]
     if folder_id is not None:
         q.append("AND folder_id=?")
         args.append(folder_id)
@@ -5308,30 +5361,30 @@ def get_note(note_id, markdown=False, include_doc=True):
 
 
 def add_note(title=None, folder_id=None, parent_id=None, doc=None, markdown=None, position=None, kind="page",
-             **fields):
+             campaign_id=None, **fields):
     """Create a note in a folder (None = top level), or as a sub-page of parent_id (it takes the parent's
     folder). The body is `doc` (editor JSON) or `markdown`. kind='board' makes a whiteboard instead of a
-    text page (its doc is a board scene, empty if not given)."""
+    text page (its doc is a board scene, empty if not given). campaign_id puts it among that campaign's own
+    notes (never shown in the Notebook); a folder or parent page decides it on its own."""
     f = _prep_note_fields({**fields, "title": title})
     f.pop("doc", None), f.pop("markdown", None)
     kind = _check(kind or "page", NOTE_KINDS, "kind", nullable=False)
     with tx() as c:
+        scope = _scope_for(c, folder_id, parent_id, campaign_id)
         if parent_id is not None:
             parent = _note_or_fail(c, parent_id)
             if parent["trashed_at"]:
                 raise DashboardError("that page is in the Trash; restore it first")
             folder_id = parent["folder_id"]
-        elif folder_id is not None:
-            _folder_or_fail(c, folder_id)
-        body = _parse_body(c, doc, markdown, kind)
+        body = _parse_body(c, doc, markdown, kind, scope)
         now = _now()
         cur = c.execute(
             "INSERT INTO notes (folder_id, parent_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
-            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "position, created_at, updated_at, campaign_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (folder_id, parent_id, kind, f["title"], f.get("icon"), f.get("cover"), f.get("font", "default"),
-             f.get("small_text", 0), f.get("full_width", 0), f.get("favorite", 0), 1 << 30, now, now))
+             f.get("small_text", 0), f.get("full_width", 0), f.get("favorite", 0), 1 << 30, now, now, scope))
         nid = cur.lastrowid
-        _place(c, "notes", *_sibling_notes(folder_id, parent_id), nid, position)
+        _place(c, "notes", *_sibling_notes(folder_id, parent_id, scope), nid, position)
         _save_note_body(c, nid, f["title"], body, kind)
         _log(c, "note_created", "note", nid, f["title"] or None, folder_id=folder_id, parent_id=parent_id,
              **({"note_kind": kind} if kind != "page" else {}))
@@ -5355,7 +5408,7 @@ def update_note(note_id, base_version=None, **fields):
                                 _note_full(c, row))
         body = None
         if "doc" in f or "markdown" in f:
-            body = _parse_body(c, f.pop("doc", None), f.pop("markdown", None), row["kind"])
+            body = _parse_body(c, f.pop("doc", None), f.pop("markdown", None), row["kind"], row["campaign_id"])
         sets = [f"{k}=?" for k in f] + ["version=version+1", "updated_at=?"]
         c.execute(f"UPDATE notes SET {', '.join(sets)} WHERE id=?", (*f.values(), _now(), note_id))
         title = f.get("title", row["title"])
@@ -5374,7 +5427,7 @@ def append_to_note(note_id, markdown, base_version=None):
         if row["kind"] == "board":
             raise DashboardError("that note is a board; text can only be appended to a page")
         doc = json.loads(row["doc"])
-        extra = _parse_body(c, markdown=markdown)
+        extra = _parse_body(c, markdown=markdown, scope=row["campaign_id"])
     doc["content"] = (doc.get("content") or []) + extra["content"]
     return update_note(note_id, base_version=base_version if base_version is not None else row["version"], doc=doc)
 
@@ -5392,11 +5445,12 @@ def _check_note_parent(c, note_id, parent_id):
 
 def _set_note_home(c, note_id, folder_id, parent_id):
     """Move a note (and its sub-pages, which follow its folder)."""
+    mine = _note_or_fail(c, note_id)["campaign_id"]
+    if _scope_for(c, folder_id, parent_id, mine) != mine:
+        raise DashboardError("a page can't move between the Notebook and a campaign, or to another campaign")
     parent = _check_note_parent(c, note_id, parent_id)
     if parent is not None:
         folder_id = parent["folder_id"]
-    elif folder_id is not None:
-        _folder_or_fail(c, folder_id)
     c.execute("UPDATE notes SET folder_id=?, parent_id=?, updated_at=? WHERE id=?", (folder_id, parent_id, _now(), note_id))
     kids = _note_descendants(c, note_id)
     if kids:
@@ -5412,29 +5466,30 @@ def move_note(note_id, folder_id=None, parent_id=None, position=None):
         if row["trashed_at"]:
             raise DashboardError("that note is in the Trash; restore it first")
         folder_id = _set_note_home(c, note_id, folder_id, parent_id)
-        _place(c, "notes", *_sibling_notes(folder_id, parent_id), note_id, position)
+        _place(c, "notes", *_sibling_notes(folder_id, parent_id, row["campaign_id"]), note_id, position)
         if (row["folder_id"], row["parent_id"]) != (folder_id, parent_id):
             _log(c, "note_moved", "note", note_id, row["title"] or None, folder_id=folder_id, parent_id=parent_id)
         return _note_full(c, _note_or_fail(c, note_id))
 
 
-def reorder_notes(folder_id, parent_id, ids):
+def reorder_notes(folder_id, parent_id, ids, campaign_id=None):
     """Order the notes in one place (folder_id / parent_id; both None = top level). A listed note from
     elsewhere moves in; notes not listed keep their order after the listed ones."""
     ids = [int(i) for i in _jlist(ids)]
     with tx() as c:
+        scope = _scope_for(c, folder_id, parent_id, campaign_id)
         if parent_id is not None:
             folder_id = _note_or_fail(c, parent_id)["folder_id"]
-        elif folder_id is not None:
-            _folder_or_fail(c, folder_id)
         for nid in ids:
             row = _note_or_fail(c, nid)
             if row["trashed_at"]:
                 raise DashboardError(f"note {nid} is in the Trash")
+            if row["campaign_id"] != scope:
+                raise DashboardError("a page can't move between the Notebook and a campaign, or to another campaign")
             if (row["folder_id"], row["parent_id"]) != (folder_id, parent_id):
                 _set_note_home(c, nid, folder_id, parent_id)
                 _log(c, "note_moved", "note", nid, row["title"] or None, folder_id=folder_id, parent_id=parent_id)
-        where, args = _sibling_notes(folder_id, parent_id)
+        where, args = _sibling_notes(folder_id, parent_id, scope)
         rest = [r[0] for r in c.execute(f"SELECT id FROM notes WHERE {where} ORDER BY position, id", args)
                 if r[0] not in ids]
         for i, nid in enumerate(ids + rest):
@@ -5452,11 +5507,11 @@ def duplicate_note(note_id):
         title = ((row["title"] or "Untitled") + " (copy)")[:500]
         cur = c.execute(
             "INSERT INTO notes (folder_id, parent_id, kind, title, icon, cover, font, small_text, full_width, favorite, "
-            "position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?)",
+            "position, created_at, updated_at, campaign_id) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?)",
             (row["folder_id"], row["parent_id"], row["kind"], title, row["icon"], row["cover"], row["font"],
-             row["small_text"], row["full_width"], 1 << 30, now, now))
+             row["small_text"], row["full_width"], 1 << 30, now, now, row["campaign_id"]))
         nid = cur.lastrowid
-        _place(c, "notes", *_sibling_notes(row["folder_id"], row["parent_id"]), nid, row["position"] + 1)
+        _place(c, "notes", *_sibling_notes(row["folder_id"], row["parent_id"], row["campaign_id"]), nid, row["position"] + 1)
         _save_note_body(c, nid, title, json.loads(row["doc"]), row["kind"])
         _log(c, "note_created", "note", nid, title, copied_from=note_id)
         return _note_full(c, _note_or_fail(c, nid))
@@ -5497,7 +5552,7 @@ def restore_note(note_id):
         for nid in [note_id] + kids:
             c.execute("UPDATE notes SET trashed_at=NULL, folder_id=? WHERE id=?", (folder_id, nid))
         c.execute("UPDATE notes SET parent_id=? WHERE id=?", (parent_id, note_id))
-        _place(c, "notes", *_sibling_notes(folder_id, parent_id), note_id)
+        _place(c, "notes", *_sibling_notes(folder_id, parent_id, row["campaign_id"]), note_id)
         _log(c, "note_restored", "note", note_id, row["title"] or None, subpages=len(kids))
         return _note_full(c, _note_or_fail(c, note_id))
 
@@ -5522,10 +5577,11 @@ def delete_note(note_id):
     return {"deleted": ids}
 
 
-def empty_note_trash():
-    """Permanently delete every note in the Trash."""
+def empty_note_trash(campaign_id=None):
+    """Permanently delete every note in the Trash (the Notebook's, or one campaign's own)."""
     with tx() as c:
-        ids = [r[0] for r in c.execute("SELECT id FROM notes WHERE trashed_at IS NOT NULL")]
+        ids = [r[0] for r in c.execute("SELECT id FROM notes WHERE trashed_at IS NOT NULL AND campaign_id IS ?",
+                                       (_check_campaign(c, campaign_id),))]
         ids += [k for i in ids for k in _note_descendants(c, i) if k not in ids]
         if ids:
             _purge_notes(c, ids)
@@ -5533,7 +5589,7 @@ def empty_note_trash():
     return {"deleted": ids}
 
 
-def search_notes(q, limit=20, folder_id=None):
+def search_notes(q, limit=20, folder_id=None, campaign_id=None):
     """Search note titles and text (every word must appear; word starts match, so 'camp' finds
     'campaign'). Title hits rank first. snippet marks matches with « »."""
     words = re.findall(r"\w+", q or "")
@@ -5547,6 +5603,8 @@ def search_notes(q, limit=20, folder_id=None):
     if folder_id is not None:
         sql += " AND n.folder_id=?"
         args.append(folder_id)
+    sql += " AND n.campaign_id IS ?"                  # the Notebook never finds a campaign's notes
+    args.append(campaign_id or None)
     sql += " ORDER BY bm25(notes_fts, 8.0, 1.0), n.updated_at DESC LIMIT ?"
     args.append(max(1, min(int(limit), 100)))
     with tx() as c:

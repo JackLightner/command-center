@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -488,5 +488,21 @@ with db.tx() as c:
     assert tuple(c.execute("SELECT title, color FROM calendar_items").fetchone()) == ("Phase 1", None)
 assert db.update_calendar_item(1, color="blue")["color"] == "blue"
 print("v19 -> latest migration passed")
+
+# ---- a version-20 database: notes and folders have no campaign_id; every existing one stays in the Notebook
+path20 = os.path.join(tempfile.mkdtemp(), "v20.db")
+db.DB_PATH = path20
+db.init_db()
+db.add_note("Old page")
+db.add_note_folder("Old folder")
+conn = sqlite3.connect(path20)
+conn.executescript("DROP INDEX idx_notes_campaign; DROP INDEX idx_note_folders_campaign; "
+                   "ALTER TABLE notes DROP COLUMN campaign_id; ALTER TABLE note_folders DROP COLUMN campaign_id; "
+                   "PRAGMA user_version = 20;")
+conn.close()
+db.init_db()
+assert [n["title"] for n in db.get_notebook()["notes"]] == ["Old page"] and len(db.get_notebook()["folders"]) == 1
+assert db.get_notebook()["notes"][0]["campaign_id"] is None
+print("v20 -> latest migration passed")
 
 print("migration test passed")

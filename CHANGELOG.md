@@ -13,6 +13,16 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.62.0 — 2026-10-29 — Notebook pages inside a campaign
+Each campaign's Notes tab is now a full Notebook of its own: folders, pages and sub-pages with all the same formatting.
+### Added
+- The Notes tab on a campaign has the same page tree, editor, slash menu, images, tables, links, Trash and search as the Notebook, laid out the same way. Its pages belong to that campaign only and never appear in the Notebook, its search or its page lists.
+- A campaign page can link to other pages in the same campaign and to Notebook pages (type [[ or @). A Notebook page can't link into a campaign, so those pages stay private to the campaign.
+- Claude can read and write them too: notes and folders take a campaign, and there is a new call to read a campaign's whole tree.
+- Deleting a campaign deletes its notes and folders.
+### Changed
+- The old plain text box on the Notes tab is gone (the Decisions log stays). Nothing is lost: any text it held is still in the database.
+
 ## 0.61.0 — 2026-10-29 — Colors for key dates
 Key dates (like Phase 1 / Phase 2) can have a color so they stand out on the calendar.
 ### Added
