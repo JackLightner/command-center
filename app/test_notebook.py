@@ -479,4 +479,20 @@ assert db.get_note(cp["id"]) is None and db.get_note(sub["id"]) is None and db.g
 assert len(db.list_notes()) == n_before and db.get_note(o1["id"]) and db.get_note(nb["id"])
 print("campaign notes passed")
 
+# ---- a file attached to a task is in use too: an old screenshot is kept while the task shows it, pruned once it doesn't
+att_task = db.add_task("Landing page live")
+shot = db.add_file_attachment("task", att_task["id"], png + b"launch", "launch.png")
+deck = db.add_file_attachment("task", att_task["id"], b"%PDF-1.4\n%%EOF\n", "brief.pdf")
+shot_n, deck_n = (a["url"].rsplit("/", 1)[1] for a in (shot, deck))
+used = {f["name"]: f["used"] for f in db.list_files()}
+assert used[shot_n] == 1 and used[deck_n] == 1, "attachments count as use"
+NOW[0] += timedelta(days=8)
+assert not {shot_n, deck_n} & set(db.prune_files()["deleted"]), "attached and old: kept"
+db.delete_attachment(shot["id"])
+gone = db.prune_files()["deleted"]
+assert shot_n in gone and db.file_path(shot_n) is None and deck_n not in gone and db.file_path(deck_n), "only the unattached one goes"
+db.delete_task(att_task["id"])
+assert deck_n in db.prune_files()["deleted"], "a deleted task's files go once unused"
+print("attached files passed")
+
 print("notebook test passed")

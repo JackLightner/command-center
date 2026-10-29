@@ -126,8 +126,8 @@
 
   /* ============================================================ adapters */
   function mkCm(c) { return { w: initialFor(c.author), t: c.body, d: stampOf(c.created_at), _id: c.id }; }
-  /* attached links: the mockup keeps them in x.at = [{t: title, u: url, n: note, d: stamp}] */
-  function mkAt(a) { return { t: a.title, u: a.url, n: a.note || '', d: stampOf(a.created_at), _id: a.id }; }
+  /* attached links and files: the mockup keeps them in x.at = [{t: title, u: url, n: note, d: stamp, k: link|note|file}] */
+  function mkAt(a) { return { t: a.title, u: a.url, n: a.note || '', d: stampOf(a.created_at), k: a.kind, _id: a.id }; }
   function atsFor(boot, type, id) { return ((boot.attachments || {})[type] || {})[String(id)] || []; }
   function withAts(x, boot, type, id) {
     x.at = atsFor(boot, type, id).map(mkAt); hid(x, '_atIds', x.at.map(function (a) { return a._id; }));
@@ -1057,6 +1057,29 @@
     });
     return chain;
   }
+
+  /* a picture or PDF dropped on the comment drawer: wait until the row exists on the server, upload it as a form, then
+     show it like any other attachment (it already has its id, so syncAttachments leaves it alone) */
+  function attachTypeOf(x) { return TESTS.indexOf(x) >= 0 ? 'test' : TASKS.indexOf(x) >= 0 ? 'task' : 'subtask'; }
+  function whenSaved(x, tries) {
+    if (x._sid) return Promise.resolve(x._sid);
+    if (tries > 40) return Promise.reject(new Error('This row is still saving. Try again in a moment.'));
+    return new Promise(function (r) { setTimeout(r, 200); }).then(function () { return whenSaved(x, tries + 1); });
+  }
+  window.liveAttachFile = function (x, file) {
+    var type = attachTypeOf(x);
+    return whenSaved(x, 0).then(function (sid) {
+      var fd = new FormData(); fd.append('file', file, file.name || 'image.png');
+      return fetch('/api/' + type + 's/' + sid + '/attachments', { method: 'POST', body: fd, cache: 'no-store' })
+        .catch(function () { throw new Error('Can’t reach the server. Try again in a moment.'); });
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || ('Could not attach that file (' + r.status + ')'));
+        (x.at || (x.at = [])).push(mkAt(j)); hid(x, '_atIds', (x._atIds || []).concat(j.id));
+        return j;
+      });
+    });
+  };
 
   /* links: new ones are created at once; a removed one waits out the mockup's 7 s Undo, then is deleted */
   function syncAttachments(list, type) {

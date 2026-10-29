@@ -450,6 +450,22 @@ assert big.status_code == 413 and "10 MB" in big.json["error"]
 assert [f["url"] for f in call("get", "/api/files").json] == [url]
 assert call("post", "/api/files/prune").json == {"deleted": []}
 
+# files on tasks: a picture or PDF sent as a form, a PDF served under its own name, never accepted as a Notebook image
+pt = call("post", "/api/tasks", json={"title": "Proof task"}).json
+pdf = b"%PDF-1.4\n%%EOF\n"
+form = "multipart/form-data"
+a = call("post", f"/api/tasks/{pt['id']}/attachments", data={"file": (io.BytesIO(pdf), "brief.pdf"), "title": "Brief"}, content_type=form)
+assert a.status_code == 201 and a.json["kind"] == "file" and a.json["title"] == "Brief" and a.json["url"].endswith(".pdf")
+g = call("get", a.json["url"])
+assert g.status_code == 200 and g.data == pdf and g.mimetype == "application/pdf"
+assert "brief.pdf" in g.headers["Content-Disposition"] and g.headers["X-Content-Type-Options"] == "nosniff"
+assert call("post", "/api/files", data={"file": (io.BytesIO(pdf), "x.pdf")}, content_type=form).status_code == 400, "Notebook images refuse PDFs"
+assert call("post", f"/api/tasks/{pt['id']}/attachments", data={"file": (io.BytesIO(b"<svg/>"), "x.svg")}, content_type=form).status_code == 400
+assert call("post", "/api/tasks/999999/attachments", data={"file": (io.BytesIO(png), "d.png")}, content_type=form).status_code in (400, 404)
+assert call("post", f"/api/tasks/{pt['id']}/attachments", json={"url": "https://example.com/x"}).status_code == 201, "links still go as JSON"
+assert [x["kind"] for x in call("get", f"/api/tasks/{pt['id']}/attachments").json] == ["file", "link"]
+assert call("get", "/api/bootstrap").json["attachments"]["task"][str(pt["id"])][0]["kind"] == "file"
+
 # changelog: the app's own release history from CHANGELOG.md
 cl = call("get", "/api/changelog?limit=3").json
 assert len(cl["releases"]) == 3 and cl["running"]["version"] == cl["releases"][0]["version"] and cl["schema_version"]

@@ -49,7 +49,7 @@ def _not_found(e):
 
 @app.errorhandler(413)
 def _too_large(e):
-    return jsonify(error="images can be up to 10 MB"), 413
+    return jsonify(error="files can be up to 10 MB"), 413
 
 
 @app.after_request
@@ -498,6 +498,10 @@ def attachments_list(entity, eid):
 
 @app.post("/api/<entity>s/<int:eid>/attachments")
 def attachments_add(entity, eid):
+    f = request.files.get("file")          # a picture or PDF sent as a form (field 'file'), else a link as JSON
+    if f:
+        return jsonify(db.add_file_attachment(entity, eid, f.read(db.UPLOAD_MAX + 1), f.filename,
+                                              request.form.get("title"), request.form.get("note"))), 201
     b = body()
     return jsonify(db.add_attachment(entity, eid, b.get("url"), b.get("title"), b.get("note"))), 201
 
@@ -680,7 +684,9 @@ def files_get(name):
     found = db.file_path(name)
     if not found:
         return jsonify(error="not found"), 404
-    resp = send_file(found[0], mimetype=found[1], conditional=True)
+    shown = db.file_original_name(name) if found[1] == "application/pdf" else None     # a PDF opens under its own name
+    resp = send_file(found[0], mimetype=found[1], conditional=True, download_name=shown) if shown \
+        else send_file(found[0], mimetype=found[1], conditional=True)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     return resp
 

@@ -615,14 +615,29 @@ def add_attachment(entity_type: str, entity_id: int, url: str, title: str | None
 
 
 @mcp.tool()
+def add_file_attachment(entity_type: str, entity_id: int, path: str, title: str | None = None,
+                        note: str | None = None) -> dict:
+    """Attach a picture or PDF from this computer (PNG, JPG, GIF, WebP or PDF, up to 10 MB) to a task, subtask, test
+    or campaign: a screen capture or a finished deck as proof of completed work. entity_type: task|subtask|test|campaign.
+    The title defaults to the file's name, the note to its type and size."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(db.UPLOAD_MAX + 1)
+    except OSError as e:
+        raise db.DashboardError(f"can't read {path}: {e.strerror}")
+    return db.add_file_attachment(entity_type, entity_id, data, os.path.basename(path), title, note)
+
+
+@mcp.tool()
 def list_attachments(entity_type: str, entity_id: int) -> list[dict]:
-    """Links attached to one task, subtask, test or campaign, oldest first."""
+    """Links and files attached to one task, subtask, test or campaign, oldest first (kind 'file' = an uploaded
+    picture or PDF, its url served by the app)."""
     return db.list_attachments(entity_type, entity_id)
 
 
 @mcp.tool()
 def delete_attachment(attachment_id: int) -> dict:
-    """Remove one attached link. Confirm with Jack first."""
+    """Remove one attached link or file. Confirm with Jack first."""
     return db.delete_attachment(attachment_id)
 
 
@@ -824,13 +839,13 @@ def upload_file(path: str) -> dict:
 
 @mcp.tool()
 def list_files() -> list[dict]:
-    """Stored images, newest first, with how many notes (Trash included) use each."""
+    """Stored images and PDFs, newest first, with how many notes (Trash included) and attachments use each."""
     return db.list_files()
 
 
 @mcp.tool()
 def prune_files(min_age_days: int = 7) -> dict:
-    """Delete stored images no note uses any more and older than min_age_days. Backup copies are kept.
+    """Delete stored files no note or attachment uses any more and older than min_age_days. Backup copies are kept.
     Confirm with Jack first."""
     return db.prune_files(min_age_days)
 

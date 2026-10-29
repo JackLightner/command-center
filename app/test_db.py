@@ -355,6 +355,28 @@ assert db.get_bootstrap()["attachments"]["task"][str(t4["id"])][0]["title"] == "
 assert any(r["kind"] == "attachment_added" for r in db.get_activity(limit=50)), "adding a link is logged"
 assert db.delete_attachment(lk["id"])["deleted"] == lk["id"] and raises(db.delete_attachment, lk["id"])
 assert db.get_task(t4["id"])["attachment_count"] == 2
+# ---- attached files: a picture or PDF as proof of finished work, stored like Notebook images
+import base64  # noqa: E402
+_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+_pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+fa = db.add_file_attachment("task", t4["id"], _png, "C:" + chr(92) + "caps" + chr(92) + "launch page.png")
+assert fa["kind"] == "file" and fa["title"] == "launch page.png" and fa["url"].startswith("/api/files/") and fa["url"].endswith(".png")
+assert fa["note"].startswith("PNG") and "KB" in fa["note"] and fa["note"].count(" · ") == 1
+fp = db.add_file_attachment("task", t4["id"], _pdf, "brief.pdf", "Signed-off brief", "v2")
+assert fp["kind"] == "file" and fp["title"] == "Signed-off brief" and fp["note"] == "v2" and fp["url"].endswith(".pdf")
+pdf_name = fp["url"].rsplit("/", 1)[1]
+assert db.file_path(pdf_name)[1] == "application/pdf" and db.file_original_name(pdf_name) == "brief.pdf"
+assert [a["kind"] for a in db.list_attachments("task", t4["id"])] == ["link", "link", "file", "file"]
+assert db.get_task(t4["id"])["attachment_count"] == 4
+sub_t = db.add_subtask(t4["id"], "Capture the page")
+assert db.add_file_attachment("subtask", sub_t["id"], _png, "step.png")["entity_type"] == "subtask"
+assert db.add_file_attachment("task", t4["id"], _png, "again.png")["url"] == fa["url"], "the same picture is kept once"
+assert raises(db.save_upload, _pdf, "x.pdf"), "the Notebook's images never take a PDF"
+for bad in (b"", b"<svg onload=alert(1)/>", b"plain text", b"MZ" + b"x" * 40, b"%PDF-" + b"x" * db.UPLOAD_MAX):
+    assert raises(db.add_file_attachment, "task", t4["id"], bad, "x.pdf"), bad[:12]
+assert raises(db.add_file_attachment, "task", 9999, _png, "x.png"), "unknown task"
+assert raises(db.add_file_attachment, "project", 1, _png, "x.png"), "bad entity type"
+assert db.get_task(t4["id"])["attachment_count"] == 5, "refused files attach nothing"
 db.delete_task(t4["id"])
 assert db.list_comments("task", t4["id"]) == [], "comments go with their task"
 assert db.list_attachments("task", t4["id"]) == [], "links go with their task"

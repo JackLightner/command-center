@@ -270,8 +270,12 @@ for fn in ("renderThread", "openThread", "postLink", "safeHref", "hostOf"):
     assert ("function " + fn + "(") in mock, "links feature needs the mockup function " + fn
 for marker in ("data-adel", "#lkPost", "target=\"_blank\" rel=\"noopener noreferrer\""):
     assert marker in mock, "mockup lost part of the links feature: " + marker
+# attached files: the drawer picks / pastes / drops them and calls live.js's liveAttachFile; a picture shows as a thumbnail
+for marker in ("function lkRow(", "function attachFiles(", "id=\"lkFile\"", "id=\"lkFileIn\"", "window.liveAttachFile", "i-clip", "i-file",
+               "lk-th", "/api\\/files\\/[0-9a-f]{64}"):
+    assert marker in mock, "mockup lost part of the attached files feature: " + marker
 live = open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read()
-for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(", "/attachments"):
+for marker in ("function mkAt(", "function syncAttachments(", "function atDirty(", "/attachments", "window.liveAttachFile = ", "k: a.kind"):
     assert marker in live, "live.js lost part of the links feature: " + marker
 # the Growth Update fills the mockup's (empty) Weekly view, exports as a PDF and sets the weekly cutoff; it reuses
 # Today's own card and Live tests classes, so those must keep their names in the mockup

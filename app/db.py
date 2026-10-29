@@ -2039,6 +2039,30 @@ def add_attachment(entity_type, entity_id, url, title=None, note=None):
         return _one(c.execute("SELECT * FROM attachments WHERE id=?", (cur.lastrowid,)))
 
 
+def _size_text(n):
+    return "%d KB" % max(1, round(n / 1024)) if n < 1024 ** 2 else "%.1f MB" % (n / 1024 ** 2)
+
+
+def add_file_attachment(entity_type, entity_id, data, filename=None, title=None, note=None):
+    """Attach a picture or PDF (up to 10 MB) to a task, subtask, test or campaign: a screen capture, a finished
+    deck, a signed-off creative. Stored like Notebook images (data/uploads/<hash>), kind 'file', its url is the
+    file's own. Title defaults to the file's name; the note to its type and size."""
+    _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
+    table = COMMENT_TABLES[entity_type]
+    with tx() as c:
+        if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (entity_id,)).fetchone():
+            raise DashboardError(f"{entity_type} {entity_id} not found")
+    f = save_upload(data, filename, pdf=True)
+    kind = f["name"].rsplit(".", 1)[1].upper().replace("JPG", "JPEG")
+    title = _text(title) or f["original_name"] or "File"
+    note = _text(note) or f"{kind} · {_size_text(f['size'])}"
+    with tx() as c:
+        cur = c.execute("INSERT INTO attachments (entity_type,entity_id,kind,title,url,note,created_at) "
+                        "VALUES (?,?,?,?,?,?,?)", (entity_type, entity_id, "file", title, f["url"], note, _now()))
+        _log(c, "attachment_added", entity_type, entity_id, title, url=f["url"], file=True)
+        return _one(c.execute("SELECT * FROM attachments WHERE id=?", (cur.lastrowid,)))
+
+
 def list_attachments(entity_type, entity_id):
     """Links on one task, subtask, test or campaign, oldest first."""
     _check(entity_type, COMMENT_TYPES, "entity_type", nullable=False)
@@ -5670,8 +5694,8 @@ def add_card(note_id, html="", css="", js="", name="", width=1440, beside=None, 
 # SVG is refused (it can carry scripts).
 
 UPLOAD_MAX = 10 * 1024 ** 2
-FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
-MIME_OF = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp|pdf)$")
+MIME_OF = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "pdf": "application/pdf"}
 
 
 def uploads_dir():
@@ -5695,15 +5719,17 @@ def _file_out(d):
     return d
 
 
-def save_upload(data, filename=None):
-    """Keep an image (PNG, JPG, GIF or WebP, up to 10 MB). Returns {id, name, url, mime, size, original_name}."""
+def save_upload(data, filename=None, pdf=False):
+    """Keep an image (PNG, JPG, GIF or WebP, up to 10 MB), or with pdf=True a PDF too (what a task's attachments
+    take; the Notebook's images never do). Returns {id, name, url, mime, size, original_name}."""
     if not data:
         raise DashboardError("the file is empty")
     if len(data) > UPLOAD_MAX:
-        raise DashboardError("images can be up to 10 MB")
-    ext = _sniff_image(data)
+        raise DashboardError("files can be up to 10 MB")
+    ext = _sniff_image(data) or ("pdf" if pdf and data.startswith(b"%PDF-") else None)
     if not ext:
-        raise DashboardError("only PNG, JPG, GIF and WebP images can be added")
+        raise DashboardError("only PNG, JPG, GIF, WebP and PDF files can be attached" if pdf
+                             else "only PNG, JPG, GIF and WebP images can be added")
     name = hashlib.sha256(data).hexdigest() + "." + ext
     folder = uploads_dir()
     os.makedirs(folder, exist_ok=True)
@@ -5730,23 +5756,36 @@ def file_path(name):
     return (path, MIME_OF[name.rsplit(".", 1)[1]]) if os.path.isfile(path) else None
 
 
+def file_original_name(name):
+    """The name a stored file had when it was uploaded (None if unknown)."""
+    with tx() as c:
+        row = c.execute("SELECT original_name FROM files WHERE name=?", (name,)).fetchone()
+        return row[0] if row else None
+
+
+def _file_uses(c, name):
+    """How many notes (Trash included) and attached files point at a stored file."""
+    return (c.execute("SELECT COUNT(*) FROM notes WHERE instr(doc, ?) > 0", (name,)).fetchone()[0]
+            + c.execute("SELECT COUNT(*) FROM attachments WHERE kind='file' AND instr(url, ?) > 0", (name,)).fetchone()[0])
+
+
 def list_files():
-    """Every stored file with `used`: how many notes (Trash included) show it."""
+    """Every stored file with `used`: how many notes (Trash included) and attachments show it."""
     with tx() as c:
         out = _rows(c.execute("SELECT * FROM files ORDER BY created_at DESC, id DESC"), _file_out)
         for f in out:
-            f["used"] = c.execute("SELECT COUNT(*) FROM notes WHERE instr(doc, ?) > 0", (f["name"],)).fetchone()[0]
+            f["used"] = _file_uses(c, f["name"])
         return out
 
 
 def prune_files(min_age_days=7):
-    """Delete stored files no note uses any more (Trash included) and that are older than min_age_days, so
-    an image you just removed (and might Undo) is safe. Copies in data/backups/uploads/ are kept."""
+    """Delete stored files no note and no attachment uses any more (Trash included) and that are older than
+    min_age_days, so a file you just removed (and might Undo) is safe. Copies in data/backups/uploads/ are kept."""
     cutoff = (_nowdt() - timedelta(days=max(0, int(min_age_days)))).strftime("%Y-%m-%d %H:%M:%S")
     removed = []
     with tx() as c:
         for r in c.execute("SELECT id, name FROM files WHERE created_at < ?", (cutoff,)).fetchall():
-            if c.execute("SELECT 1 FROM notes WHERE instr(doc, ?) > 0 LIMIT 1", (r["name"],)).fetchone():
+            if _file_uses(c, r["name"]):
                 continue
             c.execute("DELETE FROM files WHERE id=?", (r["id"],))
             path = os.path.join(uploads_dir(), r["name"])

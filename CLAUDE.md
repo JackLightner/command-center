@@ -242,7 +242,14 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `delete_attachment`. UI: a Links section at the top of the comment drawer (mockup `renderThread` / `postLink`, items in
   `x.at`) and a link count on the row's comment cell. live.js `mkAt` / `withAts` / `syncAttachments`: new links save
   at once, removals wait out the 7 s Undo like row deletes. `week_facts` adds `attachments` to `completed_tasks` and
-  `closed_tests`. Not built yet: file uploads.
+  `closed_tests`.
+  File attachments (0.63): `db.add_file_attachment(entity_type, id, data, filename, title, note)` (API: the same POST as a multipart
+  form, field `file`; MCP `add_file_attachment(path)`) keeps a PNG / JPG / GIF / WebP / PDF (10 MB) through `save_upload(pdf=True)`
+  (Notebook uploads never take a PDF), attachment `kind` 'file', url `/api/files/<name>`, note "PNG · 183 KB" unless given. A PDF is
+  served under its original name. `_file_uses` makes `prune_files` and `list_files.used` count attachments as well as notes, so a
+  screenshot on a task is never pruned. The drawer (mockup `lkRow` / `attachFiles`: paperclip, drop, paste; heading "Attachments")
+  calls live.js `window.liveAttachFile(x, file)`, which waits for the row to exist, POSTs the form and adds the answer to `x.at`;
+  `mkAt` carries `k` (link | note | file) and the mockup's `safeHref` also allows `/api/files/<hash>.<ext>`.
 - Completion moment (mockup, all project boards): `P.hideDone` (default true, Filter popover "Hide completed", saved per
   campaign board in campaigns.js `pstate`) drops Completed tasks from `visibleTasks()`. Marking a task Completed in `setStatus`
   puts it in `LINGER` for `FW_HOLD`+`FW_LEAVE` ms (warm tint, `FW` canvas sparks anchored on the status pill / card, then

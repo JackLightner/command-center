@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.63.0 — 2026-10-29 — Pictures and PDFs on tasks
+Show the finished work itself, not just a link to it.
+### Added
+- A task, subtask or test's comment drawer (now headed Attachments) takes pictures and PDFs: click the paperclip, drop files on the drawer, or paste a screenshot. A picture shows as a thumbnail that opens full size, a PDF opens in its own tab under its own name. Up to 10 MB each.
+- Claude can attach a picture or PDF from your computer too, and a task's attachment list says which ones are files.
+### Changed
+- Clearing out unused files now counts files attached to tasks, so a screenshot is never removed while a task still shows it. Backups copy attached PDFs along with the pictures.
+
 ## 0.62.2 — 2026-10-29 — More event colors
 ### Added
 - Key dates and events can be sky, mint, lime, sand, red, pink or indigo as well as the earlier colors.

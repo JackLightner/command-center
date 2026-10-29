@@ -218,6 +218,13 @@ async def main():
             assert up["url"].startswith("/api/files/") and up["original_name"] == "dot.png"
             assert (await s.call_tool("upload_file", {"path": img + ".missing"})).isError
             assert items(await s.call_tool("list_files", {}))[0]["name"] == up["name"]
+            ft = data(await s.call_tool("add_task", {"title": "Capture the launch page"}))
+            fa = data(await s.call_tool("add_file_attachment", {"entity_type": "task", "entity_id": ft["id"], "path": img,
+                                                                "title": "Launch page"}))
+            assert fa["kind"] == "file" and fa["title"] == "Launch page" and fa["url"] == up["url"]
+            assert (await s.call_tool("add_file_attachment", {"entity_type": "task", "entity_id": ft["id"], "path": img + ".missing"})).isError
+            assert items(await s.call_tool("list_attachments", {"entity_type": "task", "entity_id": ft["id"]}))[0]["kind"] == "file"
+            assert items(await s.call_tool("list_files", {}))[0]["used"] == 1
 
             cl = data(await s.call_tool("get_changelog", {"limit": 1}))
             assert len(cl["releases"]) == 1 and cl["running"]["version"] == cl["latest"]

@@ -105,5 +105,7 @@ os.remove(os.path.join(db.uploads_dir(), f["name"]))
 db.backup()
 assert os.listdir(mirror) == [f["name"]], "the mirror keeps a file after it is pruned"
 assert f["name"] not in db.prune_backups(), "pruning old backups never touches the uploads mirror"
+pf = db.save_upload(b"%PDF-1.4\n%%EOF\n", "brief.pdf", pdf=True)
+assert db.backup_uploads() == 1 and pf["name"] in os.listdir(mirror), "attached PDFs are mirrored like pictures"
 
 print("backup tests passed")
