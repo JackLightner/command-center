@@ -1955,6 +1955,76 @@ def delete_campaign(campaign_id):
     return {"deleted": campaign_id, "tasks_untagged": n}
 
 
+# ------------------------------------------------------------- campaign snapshot
+# One campaign as its page shows it, frozen, for a file that carries the app's own front end (the export). The parts are
+# picked one by one: a new kind of data added to the app later stays out of the file until it is added here.
+
+SNAPSHOT_FILE = re.compile(r"[0-9a-f]{64}\.(?:png|jpg|gif|webp|pdf)")
+
+
+def campaign_snapshot(campaign_id, include_notes=True):
+    """Everything one campaign's page shows, in the shapes the page loads, and nothing else: the campaign, its tasks
+    (your own Top 3 left off), their subtasks, comments, links and files, key dates, the people on it, its project and,
+    unless include_notes is False, its Notes tab (pages, folders and the Decisions log). Reads only: no rollover, no
+    weekly build. Returns campaign_id, today, bootstrap (the keys get_bootstrap has, scoped or emptied), calendar,
+    notebook {folders, notes}, notes {id: note}, backlinks {id: [...]}, comments (the Decisions log), files [{name,
+    mime, size, original_name}: the stored files it points at] and summary (counts for a confirm dialog).
+    Whiteboards are left out (summary.boards_left_out): they can't be drawn without the board editor."""
+    with tx() as c:
+        cid = _check_campaign(c, campaign_id)
+        if not cid:
+            raise DashboardError("campaign_id is required")
+        camp = _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (cid,))))
+        positions = {r[0]: r[1] for r in c.execute("SELECT name, position FROM project_groups WHERE kind='task'")}
+    tasks = list_tasks(include_completed=True, campaign_id=cid)
+    for t in tasks:
+        t["top3_rank"] = None                         # your own Top 3 isn't the team's business
+        if "is_top3" in t:
+            t["is_top3"] = 0
+    tids = {str(t["id"]) for t in tasks}
+    subs = {k: v for k, v in list_all_subtasks().items() if k in tids}
+    sids = {str(s["id"]) for v in subs.values() for s in v}
+    keep = {"task": tids, "subtask": sids, "campaign": {str(cid)}, "test": set()}
+    comments = {k: {i: v for i, v in list_all_comments(k).items() if i in keep[k]} for k in COMMENT_TYPES}
+    attachments = {k: {i: v for i, v in list_all_attachments(k).items() if i in keep[k]} for k in COMMENT_TYPES}
+    if include_notes:
+        tree = get_notebook(cid)
+        pages = [n for n in tree["notes"] if n["kind"] != "board"]
+        boards = len(tree["notes"]) - len(pages)
+        notebook = {"folders": tree["folders"], "notes": pages}
+        notes = {str(n["id"]): get_note(n["id"]) for n in pages}
+        backlinks = {i: get_backlinks(int(i)) for i in notes}
+    else:
+        boards, notebook, notes, backlinks = 0, {"folders": [], "notes": []}, {}, {}
+        comments["campaign"] = {}                     # the Decisions log lives on the Notes tab
+    on_it = {o["id"] for t in tasks for o in t.get("owners", [])} | {o["id"] for v in subs.values() for s in v for o in s.get("owners", [])}
+    on_it |= set(camp["leads"].values())
+    people = [p for p in list_people(include_archived=True) if p["id"] in on_it]
+    for p in people:                                  # how many rows they own here, not across the whole app
+        p["assigned"] = sum(any(o["id"] == p["id"] for o in r.get("owners", [])) for r in tasks + [s for v in subs.values() for s in v])
+    projects = {t["project"] for t in tasks if t.get("project")} | ({camp["project"]} if camp.get("project") else set())
+    groups = sorted(({"name": n, "position": positions.get(n, 0), "count": sum(1 for t in tasks if t.get("project") == n)}
+                     for n in projects), key=lambda g: (g["position"], g["name"]))
+    boot = {"today": _today(), "wrapup": None, "tasks": tasks, "subtasks": subs, "tests": [], "campaigns": [camp],
+            "comments": comments, "attachments": attachments, "people": people, "groups": {"task": groups, "test": []},
+            "notebook": {"folders": [], "notes": []}, "feeds": [], "weekly": None, "settings": {}}
+    calendar = get_calendar("2000-01-01", "2100-01-01", include_closed=True, campaign_id=cid)
+    decisions = comments["campaign"].get(str(cid), [])
+    names = sorted(set(SNAPSHOT_FILE.findall(json.dumps([boot, calendar, notebook, notes, decisions], default=str))))
+    files = []
+    with tx() as c:
+        for n in names:
+            r = c.execute("SELECT mime, size, original_name FROM files WHERE name=?", (n,)).fetchone()
+            if r and file_path(n):
+                files.append({"name": n, "mime": r["mime"], "size": r["size"], "original_name": r["original_name"]})
+    count = lambda d: sum(len(v) for v in d.values())
+    summary = {"tasks": len(tasks), "subtasks": count(subs), "comments": sum(count(d) for d in comments.values()),
+               "attachments": sum(count(d) for d in attachments.values()), "pages": len(notebook["notes"]),
+               "boards_left_out": boards, "files": len(files), "file_bytes": sum(f["size"] for f in files)}
+    return {"campaign_id": cid, "today": boot["today"], "bootstrap": boot, "calendar": calendar, "notebook": notebook,
+            "notes": notes, "backlinks": backlinks, "comments": decisions, "files": files, "summary": summary}
+
+
 def _campaign_brief(camp):
     h = camp["health"]
     return {"id": camp["id"], "name": camp["name"], "status": camp["status"], "objective": camp["objective"],

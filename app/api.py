@@ -385,6 +385,13 @@ def campaigns_ws_lead(cid):
     return jsonify(db.set_workstream_lead(cid, b.get("workstream"), b.get("person")))
 
 
+@app.get("/api/campaigns/<int:cid>/snapshot")
+def campaigns_snapshot(cid):
+    """One campaign as its page shows it, frozen (the data the exported file carries); ?notes=0 leaves out the Notes tab."""
+    notes = request.args.get("notes", "1").lower() not in ("0", "false", "off", "no")
+    return jsonify(db.campaign_snapshot(cid, notes))
+
+
 @app.delete("/api/campaigns/<int:cid>")
 def campaigns_delete(cid):
     return jsonify(db.delete_campaign(cid))

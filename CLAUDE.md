@@ -194,6 +194,17 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   row, dropping a workstream from the list and deleting the campaign delete it, and `delete_person` is refused while someone leads a
   workstream unless `unassign` (which clears those leads: `leads_cleared`). UI: campaigns.js `leadHTML(w)` puts the lead's initials
   (a dashed person, hover only, when empty) in each Workstreams row, opening the mockup's own `.dBtn` / `.dpop.tpop` menu of the people list.
+  Campaign snapshot (0.65, the data for the shareable export): `db.campaign_snapshot(campaign_id, include_notes=True)` (API `GET
+  /api/campaigns/<id>/snapshot?notes=0|1`; no MCP tool, the export tool comes with the export) returns one campaign as its page shows
+  it, in the shapes the page loads: `bootstrap` (every key `get_bootstrap` has, scoped or emptied: only this campaign's tasks with your own
+  Top 3 left off, their subtasks / comments / links / files, the people on it with `assigned` counted here, its project group; tests,
+  feeds, weekly, wrapup, settings and the Notebook emptied), `calendar` (`get_calendar(campaign_id=)`), `notebook` / `notes` / `backlinks`
+  (its Notes tab: pages only, no boards (`summary.boards_left_out`), no Trash), `comments` (the Decisions log), `files` (stored files it
+  points at: name, mime, size, original_name; bytes stay on disk) and `summary` (counts for a confirm dialog). `include_notes=False`
+  drops the Notes tab, its pages' pictures and the Decisions log. It reads only (no rollover, no weekly build, no group rows made), and it
+  builds from a fixed list of parts, so data added to the app later stays out until it is added there; test_snapshot.py fails when
+  `get_bootstrap` gains a key (decide: scoped or emptied) and when any text from another campaign, the Notebook or the wrap-up gets in.
+  A link in a campaign page to a Notebook page keeps its link text (the export can't open that page).
   Comments allow entity_type `campaign` (the v8 migration rebuilds `comments`, CHECK can't be altered).
   `get_calendar(campaign_id=)` returns just that campaign's band (kind `camp`), key dates and task dates.
   Bootstrap, today, weekly facts and export all include campaigns.

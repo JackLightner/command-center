@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.65.0 — 2026-10-29 — A campaign, gathered to share
+The first piece of sharing a campaign with your team as one file. There is nothing to click yet; the export button comes next.
+### Added
+- The app can now gather everything a campaign's page shows, and nothing else, into one frozen copy: its tasks (without your own Top 3 marks), subtasks, comments, links and files, key dates, the people on it, its project, and its Notes pages and Decisions log.
+- Nothing from other campaigns, your Notebook, tests, reports or wrap-up notes goes in, and whiteboards are left out. A copy can leave out the Notes tab altogether.
+
 ## 0.64.0 — 2026-10-29 — A lead for each workstream
 Say who to go to for each part of a campaign.
 ### Added
