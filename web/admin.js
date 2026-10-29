@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var ADM = { data: null, loading: null, q: '', type: 'all', pick: null, open: {}, shut: {}, all: false };
-  var MENU = [['Usage', '#admin/usage', 'report'], ['Settings', '#admin/settings', 'sliders'], ['Changelog', '#admin/changelog', 'clock']];
+  var MENU = [['Usage', '#admin/usage', 'chart'], ['Settings', '#admin/settings', 'sliders'], ['Changelog', '#admin/changelog', 'stamp']];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
