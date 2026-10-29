@@ -373,7 +373,7 @@ sm = call("get", f"/api/campaigns/{cid}/snapshot/summary").json          # the e
 assert sm["summary"]["tasks"] == sn.json["summary"]["tasks"] and sm["bytes"] > 100000 and sm["filename"].endswith(".html") and sm["warnings"] == []
 ex = call("get", f"/api/campaigns/{cid}/snapshot.html")
 assert ex.status_code == 200 and ex.mimetype == "text/html" and ex.headers["Content-Disposition"].startswith("attachment")
-assert "Snapshot" in ex.headers["Content-Disposition"] and b"Content-Security-Policy" in ex.data and b'id="snap-data"' in ex.data and len(ex.data) == sm["bytes"]
+assert "Snapshot" in ex.headers["Content-Disposition"] and b"Content-Security-Policy" in ex.data and b'id="snap-data"' in ex.data and 0 <= sm["bytes"] - len(ex.data) < 2000, "the count is the file's size (no stored files read)"
 assert call("get", f"/api/campaigns/{cid}/snapshot.html?notes=0").status_code == 200
 assert call("get", "/api/campaigns/99999/snapshot.html").status_code == 400 and call("get", "/api/campaigns/99999/snapshot/summary").status_code == 400
 assert [a["detail"]["notes"] for a in call("get", "/api/activity?kind=campaign_exported&limit=5").json] == [False, True], "each export is in the record"

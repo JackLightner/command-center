@@ -51,6 +51,13 @@
       if (withAt) {
         openThread(withAt.id); await wait(500); var th = one('.thread');
         res.drawer = { open: !th.hidden, attachments: all('.lk', th).length, files: all('.lk-th img', th).length, pics: picsOk(th), composer: !!one('.th-c', th) && shown(one('.th-c', th)), addRow: !!one('.lk-add', th) && shown(one('.lk-add', th)) };
+        var thumb = one('.lk-th', th);
+        if (thumb) {                                                        // a picture opens over the page, and Esc closes it before the drawer
+          await click(thumb); var box = document.querySelector('.snap-lb'), bim = box && box.querySelector('img');
+          res.lightbox = { open: !!box, loaded: !!(bim && bim.complete && bim.naturalWidth > 0) };
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100);
+          res.lightbox.closed = !document.querySelector('.snap-lb'); res.lightbox.drawerStillOpen = !th.hidden;
+        }
         out.dead.drawer = deadControls(); var x = one('.th-x', th); if (x) await click(x); res.drawerClosed = th.hidden;
       }
       var before = all('#ptable .mrow').length;

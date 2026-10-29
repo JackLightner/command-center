@@ -89,6 +89,70 @@ sd = json.loads(re.search(r'<script type="application/json" id="snap-data">(.*?)
 rows = sd["bootstrap"]["attachments"]["task"][str(t1["id"])]
 assert all(a["kind"] == "link" and a["url"] == "" and a["note"] == "Too large to include" for a in rows if a["title"] in ("launch-page.png", "Signed-off brief.pdf")), rows
 snapshot.FILE_CAP = 25 * 1024 ** 2
+est = snapshot.summary(cid)["bytes"]                      # the quick count reads no stored file, and is the file's size to within a few bytes each
+assert abs(est - len(built["html"])) < 200 and snapshot.summary(cid, False)["bytes"] < est, (est, len(built["html"]))
+
+# big pictures get smaller when Pillow is there. It isn't installed on this machine, so a stand-in plays Pillow's part: this tests our
+# conditions and bookkeeping (which pictures, what size, which type, never worse, never fatal), not the library itself.
+import io  # noqa: E402,F401
+import types  # noqa: E402
+
+
+class FakeImage:
+    calls = []
+
+    def __init__(self, size, mode):
+        self.size, self.mode, self.info = size, mode, {}
+
+    @classmethod
+    def open(cls, buf):
+        data = buf.read()
+        if b"BROKEN" in data:
+            raise OSError("not a picture")
+        return cls((3000, 2000), "RGBA" if b"SEETHROUGH" in data else "RGB")
+
+    def load(self):
+        pass
+
+    def resize(self, size, resample):
+        FakeImage.calls.append(("resize", size))
+        return FakeImage(size, self.mode)
+
+    def convert(self, mode):
+        return FakeImage(self.size, mode)
+
+    def save(self, buf, fmt, **kw):
+        FakeImage.calls.append(("save", fmt))
+        buf.write(b"x" * (self.size[0] * self.size[1] // 60))
+
+
+fake = types.ModuleType("PIL")
+fake.Image = types.ModuleType("PIL.Image")
+fake.Image.open, fake.Image.LANCZOS = FakeImage.open, 1
+sys.modules["PIL"], sys.modules["PIL.Image"] = fake, fake.Image
+try:
+    big = b"\x89PNG\r\n\x1a\n" + b"0" * 600000
+    out, mime = snapshot._shrink("image/png", big)
+    assert mime == "image/jpeg" and len(out) < len(big) * 0.5 and ("resize", (1600, 1067)) in FakeImage.calls and ("save", "JPEG") in FakeImage.calls, FakeImage.calls
+    out, mime = snapshot._shrink("image/png", big + b"SEETHROUGH")
+    assert mime == "image/png" and ("save", "PNG") in FakeImage.calls, "transparency keeps its type"
+    assert snapshot._shrink("image/png", b"small")[0] == b"small", "a small picture is left alone"
+    assert snapshot._shrink("image/gif", big) == (big, "image/gif"), "a GIF may move"
+    assert snapshot._shrink("image/png", big + b"BROKEN") == (big + b"BROKEN", "image/png"), "never fatal"
+    snapshot.SHRINK_OVER = 10 ** 9
+    assert snapshot._shrink("image/png", big)[0] is big, "and only past the threshold"
+    snapshot.SHRINK_OVER = 300 * 1024
+    shrink_camp = db.add_campaign("Shrink")
+    sk = db.add_task("Screens", campaign_id=shrink_camp["id"])
+    db.add_file_attachment("task", sk["id"], big, "screen.png")
+    packed = snapshot.build(shrink_camp["id"])
+    sd = json.loads(re.search(r'<script type="application/json" id="snap-data">(.*?)</script>', packed["html"].decode("utf-8"), re.S).group(1))
+    assert packed["shrunk"] == 1 and sd["files"][0]["mime"] == "image/jpeg", "the copy in the file is the smaller one"
+    assert os.path.getsize(db.file_path(sd["files"][0]["name"])[0]) == len(big), "the stored picture is untouched"
+finally:
+    del sys.modules["PIL"], sys.modules["PIL.Image"]
+plain = snapshot.build(shrink_camp["id"])
+assert plain["shrunk"] == 0 and len(plain["html"]) - len(packed["html"]) > 400000, "with no Pillow the original goes in; with it, about 470 KB less here"
 snapshot.export(cid, include_notes=False)                  # what the page's button and Claude's tool call: the file, and a line in the record
 rec = db.get_activity(kind="campaign_exported")
 assert len(rec) == 1 and rec[0]["detail"]["notes"] is False and rec[0]["detail"]["bytes"] > 100000 and rec[0]["detail"]["tasks"] == 4 and rec[0]["entity_id"] == cid, rec
@@ -132,6 +196,7 @@ def check(res, label):
     dr = tk["drawer"]
     assert dr["open"] and dr["attachments"] == 3 and dr["files"] == 1 and dr["pics"]["total"] == dr["pics"]["loaded"] == 1, dr
     assert not dr["composer"] and not dr["addRow"] and tk["drawerClosed"], dr
+    assert tk["lightbox"] == {"open": True, "loaded": True, "closed": True, "drawerStillOpen": True}, tk.get("lightbox")
     nt = s["notes"]
     assert nt["rows"] >= 3 and nt["page"]["editor"] and nt["page"]["editable"] == "false" and nt["page"]["titleReadonly"], nt
     assert nt["page"]["text"] and nt["page"]["pics"]["total"] == nt["page"]["pics"]["loaded"] >= 1 and nt["decisions"] == 1, nt

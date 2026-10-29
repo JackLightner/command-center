@@ -346,9 +346,10 @@ for marker in ("var realNow = window.SNAPSHOT ?", "window.TODAY = window.SNAPSHO
     assert marker in live, "live.js lost a snapshot switch: " + marker
 assert "editable: !window.SNAPSHOT" in nbj and "window.SNAPSHOT ? ' readonly'" in nbj, "a snapshot's notes are only read"
 sj = open(os.path.join(ROOT, "web", "snapshot.js"), encoding="utf-8").read()
-for marker in ("var ALLOW = [", "function open(", "'dragenter', 'dragover', 'drop', 'submit'", "window.fetch = function", "window.__blocked.push", "function stay()"):
+for marker in ("var ALLOW = [", "function open(", "'dragenter', 'dragover', 'drop', 'submit'", "window.fetch = function", "window.__blocked.push", "function stay()", "function openLb(", "window.open(a.getAttribute('href')"):
     assert marker in sj, "snapshot.js lost part of its guard: " + marker
 assert os.path.isfile(os.path.join(ROOT, "web", "snapshot.css")) and os.path.isfile(os.path.join(ROOT, "web", "snapshot-test.js"))
+assert ".snap-lb" in open(os.path.join(ROOT, "web", "snapshot.css"), encoding="utf-8").read() and os.path.isfile(os.path.join(ROOT, "app", "cdp_client.py"))
 # the Export button and its panel (0.68): the page asks the server for the count and the file; the file itself has neither
 for hook in ('data-act="export"', "function exportHTML(", "function exportGo(", "/snapshot/summary?notes=", "/snapshot.html?notes=", "data-x-notes", "C.exp.cid !== c.id"):
     assert hook in cj, "campaigns.js lost part of the export button: " + hook

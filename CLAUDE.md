@@ -236,6 +236,15 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   Overview / Tasks (table, board, timeline, filter, search, drawer) / Notes, lists every visible control the guard would ignore
   (`dead`, must be empty), then clicks everything in 5 views (about 1,400 clicks; no data may change, no write attempted), and repeats
   with storage refused. test_web.py checks the template and the switches. Not covered: Firefox / Safari, popups from a sandboxed host.
+  Pictures and PDFs (0.69): snapshot.js turns `/api/files/<name>` into blob URLs and remembers each one's file (`BY_URL`); a click on a picture
+  (an attachment thumbnail or an image in a note) opens `.snap-lb` over the page (Esc closes it, before the drawer behind it), a PDF opens
+  with `window.open` in a new tab, or downloads when no tab is allowed. `app/test_snapshot_links.py` checks this with REAL mouse and key events in
+  headless Edge over the DevTools protocol (`app/cdp_client.py`, stdlib only; --dump-dom runs can't make a trusted click or see a new tab).
+  `snapshot.build(..., dry=True)` is the quick count (no stored file read; `bytes` = file without them + 4/3 of their size, an upper bound,
+  used by `summary`). `_shrink` makes a picture over `SHRINK_OVER` (300 KB) smaller when Pillow imports (longest side `SHRINK_PX` 1600, a PNG
+  without transparency becomes a JPEG, kept only if 10% smaller, never fatal; `build()["shrunk"]` counts them); Pillow is optional and is NOT
+  installed on the work machine, so the logic is tested with a stand-in (test_snapshot_page.py), not against the real library. docs/campaign-export.md
+  is the how-to.
   Comments allow entity_type `campaign` (the v8 migration rebuilds `comments`, CHECK can't be altered).
   `get_calendar(campaign_id=)` returns just that campaign's band (kind `camp`), key dates and task dates.
   Bootstrap, today, weekly facts and export all include campaigns.

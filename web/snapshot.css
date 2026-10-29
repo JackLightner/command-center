@@ -8,6 +8,12 @@ html.snap .rail .nav a[href="#campaigns"] { pointer-events: none; }
 html.snap .rail .nav a .count { display: none; }
 .snap-chip { margin-left: auto; align-self: center; font-size: 13px; color: var(--text-3); white-space: nowrap; }
 
+/* a picture, full size, over the page */
+.snap-lb { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; background: rgba(20, 19, 17, .88); cursor: zoom-out; }
+.snap-lb img { max-width: 92vw; max-height: 90vh; object-fit: contain; border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, .55); }
+.snap-lb-x { position: absolute; top: 14px; right: 18px; width: 38px; height: 38px; border-radius: 50%; font-size: 24px; line-height: 1; color: var(--text); background: var(--surface-3); }
+.snap-lb:focus { outline: none; }
+
 /* the campaign: its name stays as a title, its state and every way of changing it go */
 html.snap .cmp-pick .dBtn { pointer-events: none; }
 html.snap .cmp-pick .dBtn > .ic:last-child, html.snap .cmp-pick .tpop { display: none; }

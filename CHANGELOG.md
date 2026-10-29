@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.69.0 — 2026-10-29 — Pictures open in a shared campaign file
+The campaign file now lets your team look at a picture without leaving the page, and can make big screenshots smaller.
+### Added
+- In an exported campaign, click a picture (on a task or in a note) and it opens full size over the page. Esc closes it and leaves the comments open behind it. A PDF opens in a new tab, or downloads if the place showing the file doesn't allow tabs.
+- If Pillow is installed on your computer (optional: `pip install --user pillow`), pictures over 300 KB are made smaller inside the file: no more than 1,600 pixels wide, and a screenshot saved as a JPEG. The stored picture is never touched.
+### Changed
+- The size in the Export panel now appears at once, even with many pictures. For a campaign with pictures it is an upper bound.
+
 ## 0.68.0 — 2026-10-29 — Share a campaign — milestone
 Export a campaign as one file your team can open, and see what goes in before you send it.
 ### Added
