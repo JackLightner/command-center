@@ -196,7 +196,10 @@
   function sunday(iso) { return addDays(iso, -new Date(iso + 'T00:00:00Z').getUTCDay()); }
   function untilText(iso) { var n = daysTo(iso); return n < 0 ? 'Passed' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n + ' days'; }
   function soon(x) { var d = isoOfDue(x); return x.col !== 4 && !!d && daysTo(d) <= 1; }
-  function tip(title, sub) { return '<span class="cmp-tip" role="tooltip"><b>' + esc(title) + '</b>' + (sub ? esc(sub) : '') + '</span>'; }
+  function tip(title, sub, html) { return '<span class="cmp-tip" role="tooltip"><b>' + esc(title) + '</b>' + (html ? '<span class="cmp-tm">' + sub + '</span>' : sub ? esc(sub) : '') + '</span>'; }
+  function stIc(col) { return '<span class="cmp-sb s' + col + '" title="' + esc(STATUS_OF[col]) + '">' + statusIcon(col) + '</span>'; }   // the same status icon as the task pills
+  function whoIcons(x) { return ownsOf(x).slice(0, 3).map(avatar).join(''); }                                                        // owners as initials, not names
+  function tipLine(parts) { return parts.filter(Boolean).join('<i class="cmp-sep">·</i>'); }
 
   function ownChip(x) {                                              // the owner's initials at the end of a calendar chip (+n when there are more)
     var o = ownsOf(x); if (!o.length) return '';
@@ -226,7 +229,7 @@
       list.forEach(function (x) {
         var name = wsAt(x) === 999 ? 'No workstream' : x.ws;
         if (name !== last) { out += (last === null ? '' : '</ul>') + '<p class="cmp-pw">' + esc(name) + '</p><ul>'; last = name; }
-        out += '<li><button class="cmp-pr" data-task="' + esc(x.id) + '"><i class="cmp-d ' + (x.col === 4 ? 'dn' : x.col ? 'ip' : 'pl') + '"></i><span>' + esc(x.t) + '</span><em>' + (x.col === 4 ? 'Done' : esc(STATUS_OF[x.col])) + '</em></button></li>';
+        out += '<li><button class="cmp-pr" data-task="' + esc(x.id) + '" title="' + esc(x.t) + '">' + stIc(x.col) + '<span>' + esc(x.t) + '</span></button></li>';
       });
       out += '</ul></section>';
     });
@@ -294,15 +297,15 @@
       put(m.start, { cls: 'ms', km: m.id, t: m.title, tt: m.title, ts: md(m.start) + ' · ' + untilText(m.start) });
     });
     tasksOf(c.id).forEach(function (x) {
-      var done = isoOfDone(x), due = isoOfDue(x), where = x.ws ? ' · ' + x.ws : '', who = ownsOf(x).map(firstName).join(', ');
-      if (done) (dots[done] = dots[done] || []).push({ id: x.id, tt: x.t, ts: 'Finished ' + md(done) + (who ? ' · ' + who : '') + where });
+      var done = isoOfDone(x), due = isoOfDue(x), where = x.ws ? ' · ' + x.ws : '';
+      if (done) (dots[done] = dots[done] || []).push({ id: x.id, tt: x.t, tsh: tipLine([stIc(4) + 'Finished ' + esc(md(done)), whoIcons(x), where && esc(x.ws)]) });
       else if (due) put(due, { cls: 'tk' + (soon(x) ? ' att' : ''), id: x.id, dot: x.col ? 'ip' : 'pl', own: ownChip(x), t: x.t, tt: x.t,
-        ts: STATUS_OF[x.col] + (who ? ' · ' + who : '') + where + ' · Due ' + whenText(daysTo(due)) });
+        tsh: tipLine([stIc(x.col) + esc(STATUS_OF[x.col]), whoIcons(x), where && esc(x.ws), 'Due ' + esc(whenText(daysTo(due)))]) });
     });
     function chip(e) {
       var go = e.id ? ' data-task="' + esc(e.id) + '" role="link" tabindex="0"' : e.km ? ' data-km="' + e.km + '" role="button" tabindex="0"' : '';
       return '<span class="cmp-tp' + (go ? ' cmp-go' : '') + '"' + go + '><span class="cmp-ev ' + e.cls + '">' + (e.dot ? '<i class="cmp-d ' + e.dot + '"></i>' : '') +
-        '<span class="cmp-et">' + esc(e.t) + '</span>' + (e.own || '') + '</span>' + tip(e.tt, e.ts) + '</span>';
+        '<span class="cmp-et">' + esc(e.t) + '</span>' + (e.own || '') + '</span>' + tip(e.tt, e.tsh || e.ts, !!e.tsh) + '</span>';
     }
     /* Ranges: one bar per week row, in lanes so two ranges never overlap. The bar hangs in the first cell it covers and is
        as wide as the cells it spans (19px = a cell's side padding plus the 1px line); a piece that carries on over the
@@ -342,7 +345,7 @@
         (dn === 1 || k === 0 ? '<em>' + esc(md(day).split(' ')[0]) + '</em>' : '') + '</span>' +
         (lanes[wi] ? '<span class="cmp-lane" style="height:' + lanes[wi] * 26 + 'px">' + sg.map(bar).join('') + '</span>' : '') + shown.map(chip).join('') +
         (rest.length ? '<button class="cmp-ev mute cmp-more" data-act="day-open" data-day="' + day + '" aria-expanded="' + open + '" aria-haspopup="dialog">+' + rest.length + ' more</button>' : '') +
-        (ds.length ? '<div class="cmp-dots">' + ds.map(function (x) { return '<span class="cmp-tp cmp-go" data-task="' + esc(x.id) + '" role="link" tabindex="0"><i></i>' + tip(x.tt, x.ts) + '</span>'; }).join('') + '</div>' : '') +
+        (ds.length ? '<div class="cmp-dots">' + ds.map(function (x) { return '<span class="cmp-tp cmp-go" data-task="' + esc(x.id) + '" role="link" tabindex="0"><i></i>' + tip(x.tt, x.tsh, true) + '</span>'; }).join('') + '</div>' : '') +
         (open ? dayPanel(c, day, k % 7 >= 4) : '') + '</div>';
     }
     return out + '</div></div></section>';

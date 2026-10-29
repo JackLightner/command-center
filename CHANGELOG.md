@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.60.1 — 2026-10-29 — Easier to read calendar hovers and day panel
+### Changed
+- The hover card over a calendar task shows the owner's initials instead of their name, and the status with the same icon as the task pills.
+- In the day panel each owner is now a larger heading with their count, with workstreams and tasks indented under it, and each task starts with its status icon.
+
 ## 0.60.0 — 2026-10-29 — A better campaign calendar
 The calendar on a campaign's Overview now shows who owns what, handles busy days, spans date ranges and takes you to the work.
 ### Added
