@@ -752,12 +752,13 @@ function drawPage() {
     '<div class="nb-icon-wrap">' + (n.icon ? '<button class="nb-icon" data-icon-pick aria-label="Change icon">' + esc(n.icon) + '</button>' : '') +
     '<div class="nb-menu nb-imenu" role="dialog" aria-label="Choose an icon" hidden></div></div>' +
     '<div class="nb-headtools">' + (n.icon ? '' : '<button data-icon-pick>' + svg(I.smile) + 'Add icon</button>') + '</div>' +
-    '<textarea class="nb-title" rows="1" placeholder="New page" aria-label="Page title" spellcheck="true">' + esc(n.title) + '</textarea>' +
+    '<textarea class="nb-title" rows="1" placeholder="New page" aria-label="Page title" spellcheck="true"' + (window.SNAPSHOT ? ' readonly' : '') + '>' + esc(n.title) + '</textarea>' +
     '<div class="nb-editor"></div><div class="nb-refs"></div></article>';
   NB.editor = new Editor({
     element: $('.nb-editor', NB.main),
     extensions: extensions(),
     content: n.doc,
+    editable: !window.SNAPSHOT,                                            // a shared snapshot is only read
     editorProps: {
       attributes: { class: 'nb-prose', 'aria-label': 'Page content', 'aria-multiline': 'true', role: 'textbox', spellcheck: 'true' },
       handlePaste: (view, event) => {                                      // a pasted picture is uploaded and shown

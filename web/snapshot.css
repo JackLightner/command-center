@@ -1,0 +1,33 @@
+/* A campaign's shareable file: the page as it is, without what only the live app can do. html.snap is set by snapshot.js.
+   The guard in snapshot.js is what stops a change; this only takes away the controls that would do nothing. */
+
+/* the app around the page: one place to be, no search, no next action */
+html.snap .gbar .search, html.snap #nextBtn, html.snap .rail-foot { display: none !important; }
+html.snap .rail .nav a:not([href="#campaigns"]) { display: none !important; }
+html.snap .rail .nav a[href="#campaigns"] { pointer-events: none; }
+html.snap .rail .nav a .count { display: none; }
+.snap-chip { margin-left: auto; align-self: center; font-size: 13px; color: var(--text-3); white-space: nowrap; }
+
+/* the campaign: its name stays as a title, its state and every way of changing it go */
+html.snap .cmp-pick .dBtn { pointer-events: none; }
+html.snap .cmp-pick .dBtn > .ic:last-child, html.snap .cmp-pick .tpop { display: none; }
+html.snap .cmp-right { display: none; }
+
+/* Overview: key dates, workstreams and Details are shown, not edited */
+html.snap .cmp-add, html.snap .cmp-wa, html.snap .cmp-wsadd, html.snap [data-act="delete"], html.snap .cmp-addrow, html.snap .cmp-ld.empty { display: none !important; }
+html.snap .cmp-ld .cmp-ldb, html.snap .cmp-det input, html.snap .cmp-det select, html.snap .cmp-det textarea { pointer-events: none; }
+html.snap .cmp-det input, html.snap .cmp-det select, html.snap .cmp-det textarea { background: transparent; border-color: transparent; padding-left: 0; }
+html.snap .cmp-ld .cmp-lpop { display: none !important; }
+html.snap [data-km] { cursor: default; }
+
+/* Tasks: the board as it is, minus every way of changing it; what looks editable stops looking it */
+html.snap #ptb .split, html.snap .mrow .del, html.snap .mrow .fo-go, html.snap .gmw, html.snap .addgrp, html.snap .addrow { display: none !important; }
+html.snap .mrow .ed:not([data-ed="com"]), html.snap .mrow .stp, html.snap .mrow .tt, html.snap #pboard .stp, html.snap #pboard .tt { cursor: default; }
+html.snap .mrow .ed:not([data-ed="com"]):hover { background: transparent; }
+
+/* the drawer reads: links, files and comments, no way to add or remove */
+html.snap .thread .lk-add, html.snap .thread .th-c, html.snap .thread .lk-del, html.snap .thread .cm-del { display: none !important; }
+
+/* Notes: pages as they are read */
+html.snap [data-fav], html.snap [data-act="cm-del"], html.snap .nb-side-foot, html.snap .nb-tbm, html.snap .nb-headtools, html.snap .nb-conflict-slot, html.snap .nb-rl + .nb-ib, html.snap .nb-row .nb-more { display: none !important; }
+html.snap .nb-title, html.snap [data-icon-pick] { pointer-events: none; }

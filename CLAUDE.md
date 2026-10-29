@@ -205,6 +205,29 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   builds from a fixed list of parts, so data added to the app later stays out until it is added there; test_snapshot.py fails when
   `get_bootstrap` gains a key (decide: scoped or emptied) and when any text from another campaign, the Notebook or the wrap-up gets in.
   A link in a campaign page to a Notebook page keeps its link text (the export can't open that page).
+  The campaign file (0.67, no button yet): `app/snapshot.build(campaign_id, include_notes=True)` -> `{filename, html (bytes), summary,
+  warnings}`: ONE .html that is the app's own campaign page running on embedded data. `build_web.build_snapshot` makes the template
+  `web/snapshot.html` (gitignored; the mockup + `live.css campaigns.css notebook.css snapshot.css` + `snapshot.js live.js campaigns.js
+  notebook.js`, nothing else; two placeholders: `<!--SNAPSHOT-DATA-->`, `<!--SNAPSHOT-TEST-->`); snapshot.py puts every style and script
+  inline (`</script` and `<!--` escaped), the data in `<script type="application/json" id="snap-data">` (`<` escaped) and each stored file
+  as base64 in `id="snap-files"` (`FILE_CAP` 25 MB: a file that doesn't fit becomes a link-less row "Too large to include", with a
+  warning), notebook.js as a module whose TipTap imports go through an import map of `data:` URLs (`./vendor/tiptap/x.js` -> `tt/x.js`;
+  a module with a path to a sibling can't load from a file on disk), and a Content-Security-Policy meta (`default-src 'none'`,
+  `connect-src 'none'`, scripts inline or data:, images blob:/data:), so the file can't reach a network. `web/snapshot.js` runs first: it
+  replaces `window.fetch` (GET answered from the data; any write answered 405 and pushed to `__blocked`; unknown reads to `__unhandled`),
+  keeps the day the file was made (`SNAPSHOT.today`; live.js uses it for `realNow` / `TODAY`), turns `/api/files/<name>` in images and
+  links into blob URLs (a MutationObserver), prefixes localStorage keys per snapshot (memory when storage is refused), keeps the page on
+  `#campaigns/<id>`, shows the "As of <time>" chip in `#gbar`, and is DEFAULT-DENY: capture listeners on window stop every click,
+  key, input, drop, paste and submit unless the nearest interactive element matches `ALLOW` (or sits in `ALLOW_IN`: the notes editor) or the
+  field is `#tbSearch`; also F2 / Delete / Backspace / Ctrl+K,D,/,Up,Down. The app's scripts carry small `window.SNAPSHOT` switches (live.js:
+  no ping, pull, push timer; notebook.js: editor `editable: false`, title readonly). `web/snapshot.css` hides what would do nothing
+  (search, Next action, the campaign switcher's menu, Add / Edit / Delete, composers, New page ...) and `INERT` controls (`.tt .ed .stp
+  [data-km]`) lose their tab stop. Search and Next action are not in the file (Ctrl K would reach pages that aren't there).
+  To let a new control work in the file: add it to `ALLOW`; to take a dead one away: `snapshot.css`. `app/test_snapshot_page.py` is the
+  guard: it builds a file (`selftest=True` adds `web/snapshot-test.js`, never in a real file), opens it in headless Edge and walks
+  Overview / Tasks (table, board, timeline, filter, search, drawer) / Notes, lists every visible control the guard would ignore
+  (`dead`, must be empty), then clicks everything in 5 views (about 1,400 clicks; no data may change, no write attempted), and repeats
+  with storage refused. test_web.py checks the template and the switches. Not covered: Firefox / Safari, popups from a sandboxed host.
   Comments allow entity_type `campaign` (the v8 migration rebuilds `comments`, CHECK can't be altered).
   `get_calendar(campaign_id=)` returns just that campaign's band (kind `camp`), key dates and task dates.
   Bootstrap, today, weekly facts and export all include campaigns.

@@ -335,4 +335,18 @@ for icon in man["icons"]:
     r = c.get("/" + icon["src"], headers=H)
     n = int(icon["sizes"].split("x")[0])
     assert r.status_code == 200 and r.data[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(r.data[16:20], "big") == n, icon["src"]
+# the shareable campaign file (0.67): its template, and the switches the app's own scripts carry for it
+snap = open(os.path.join(ROOT, "web", "snapshot.html"), encoding="utf-8").read()
+order = [snap.index(m) for m in ('<!--SNAPSHOT-DATA-->', 'src="snapshot.js"', 'src="live.js"', 'src="campaigns.js"', '<script type="module" src="notebook.js">', '<!--SNAPSHOT-TEST-->')]
+assert order == sorted(order), "snapshot.js stands in for the server, so it loads before live.js; the data comes first"
+assert snap.index('href="campaigns.css"') < snap.index('href="notebook.css"') < snap.index('href="snapshot.css"')
+assert re.findall(r'<script[^>]* src="([^"]+)"', snap) == ["snapshot.js", "live.js", "campaigns.js", "notebook.js"], "only the scripts a campaign page needs"
+assert re.findall(r'<link[^>]* href="([^"]+)"', snap) == ["live.css", "campaigns.css", "notebook.css", "snapshot.css"], "and only its styles"
+for marker in ("var realNow = window.SNAPSHOT ?", "window.TODAY = window.SNAPSHOT ? SNAPSHOT.today", "if (window.SNAPSHOT) return Promise.resolve();", "if (!window.SNAPSHOT) setInterval"):
+    assert marker in live, "live.js lost a snapshot switch: " + marker
+assert "editable: !window.SNAPSHOT" in nbj and "window.SNAPSHOT ? ' readonly'" in nbj, "a snapshot's notes are only read"
+sj = open(os.path.join(ROOT, "web", "snapshot.js"), encoding="utf-8").read()
+for marker in ("var ALLOW = [", "function open(", "'dragenter', 'dragover', 'drop', 'submit'", "window.fetch = function", "window.__blocked.push", "function stay()"):
+    assert marker in sj, "snapshot.js lost part of its guard: " + marker
+assert os.path.isfile(os.path.join(ROOT, "web", "snapshot.css")) and os.path.isfile(os.path.join(ROOT, "web", "snapshot-test.js"))
 print("web build test passed")

@@ -61,7 +61,7 @@
   window.nowStamp = function () { var d = new Date(); return stampOf(isoOf(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())); };
   function reqEl(sel) { return document.querySelector(sel); }
 
-  var realNow = new Date();
+  var realNow = window.SNAPSHOT ? new Date(SNAPSHOT.today + 'T12:00:00') : new Date();      // a shared snapshot keeps the day it was taken
   window.TODAY = isoOf(realNow);
 
   /* The mockup's md2iso assumed 2026. Pick the year nearest to today instead. */
@@ -779,6 +779,7 @@
     window.addEventListener(ev, function () { lastInput = Date.now(); }, { passive: true, capture: true });
   });
   function ping(force) {
+    if (window.SNAPSHOT) return Promise.resolve();                         // a snapshot has no server to tell
     if (!S.ready && !force) return Promise.resolve();
     var focusing = window.__focus && window.__focus.running();            // a running focus session is use, hands off or not
     if (!force && !focusing && (document.hidden || Date.now() - lastInput > 5 * 60 * 1000)) return Promise.resolve();   // idle or in the background
@@ -1168,6 +1169,7 @@
   };
 
   function pull(force) {
+    if (window.SNAPSHOT) return Promise.resolve();                         // and nothing newer to pull
     if (!force && (S.busy || dirty() || editing())) return Promise.resolve();
     return Promise.all([api('GET', '/bootstrap'), api('GET', '/calendar?start=2000-01-01&end=2100-01-01')]).then(function (res) {
       var h = JSON.stringify(res);
@@ -1195,7 +1197,7 @@
       return loadKpis().then(function (k) {
         buildGlance(k);
         if (curP === '28d') curP = '30d';          // rolling 30 days is the default view
-        window.TODAY = isoOf(new Date());
+        window.TODAY = window.SNAPSHOT ? SNAPSHOT.today : isoOf(new Date());
         renderKpiParts(); markChannels();
         renderBoards(); renderLive();
         buildTiles();                              // the gallery tiles clone the screens, so build them last
@@ -1217,7 +1219,7 @@
     });
   }
 
-  setInterval(function () { if (S.ready && dirty()) syncAll(); }, 500);                 // push edits
+  if (!window.SNAPSHOT) setInterval(function () { if (S.ready && dirty()) syncAll(); }, 500);                 // push edits
   setInterval(function () { if (S.ready && !document.hidden) pull(false); }, 20000);     // pull changes made elsewhere (Claude)
   document.addEventListener('visibilitychange', function () { if (S.ready && !document.hidden) pull(false); });
   window.addEventListener('focus', function () { if (S.ready) pull(false); });

@@ -10,5 +10,6 @@ __pycache__/
 web/index.html
 web/print.html
 web/print-note.html
+web/snapshot.html
 # per-session scratch from the design tool
 .impeccable/live/

@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.67.0 — 2026-10-29 — A campaign as a file
+A campaign can now be built into one file that opens on any computer and works like the campaign page. There is no button for it yet.
+### Added
+- One file holds the whole campaign page as it was at that moment: the Overview with its calendar, key dates and workstreams, the Tasks board (table, board and timeline, with filtering, sorting, grouping and search), the comment drawer with its links, pictures and PDFs, and the Notes tab with its pages and Decisions. "As of" and the time sit at the top.
+- It opens by double-click in Edge or Chrome, with no app and no internet, and it never reaches out to anything.
+- Everything that would change something is switched off or taken away, so nobody can edit your campaign from the copy. The search box and Next action aren't in it.
+- Pictures and PDFs are carried inside the file; one too large to fit shows as a labelled row with nothing to open.
+
 ## 0.66.0 — 2026-10-29 — A tidier Workstreams card
 ### Changed
 - On a campaign's Overview, the Workstreams card now lines up: names on the left, each lead's initials in one column, and the count on the right as "16/24" with the finished number in bold.
