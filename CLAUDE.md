@@ -442,7 +442,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   last `ending`, so a switch reaches the server in order), `send(kind)` per clock action, a ping every 60 s and on
   pagehide, `record(outcome)` = end; all `fetch` with keepalive. A 409 on an event starts a fresh session (`F.sid`).
 - Wrap up flow (0.56): `web/wrapup.js` is two steps then liftoff: Pre-Flight Checks (the picker as a three-slot departures board with
-  paged suggestions, Campaigns first), Taxi For Liftoff (the day's departures with `focus_seconds` from `focus_sessions`, Monday's board, the note)
+  paged suggestions, Campaigns first), Taxi For Liftoff (the day's departures with `focus_seconds` from `focus_sessions`, Monday's board, the note; no list of open tasks to tick, `complete_task_ids` stays an API option only)
   and, the first time a day is finished, `web/liftoff.js` + `liftoff.css` (classes `lo-`): a fixed 1440 x 828 stage scaled to fit. `wrapup_facts`
   gives each completed task `focus_seconds` and each `next_plan` row the task's own status / project / due date / priority.
   Rare endings (0.57): `FATES` in liftoff.js (missile, kaiju, ufo; the normal one is the default) holds each scene's markup, its styles are the end of

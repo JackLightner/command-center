@@ -194,7 +194,7 @@
   /* ======================================================== wrap-up screen
      Two steps, then liftoff. Pre-Flight Checks = pick the next working day's top 3 (saved as you go).
      Taxi For Liftoff = what departed today, a note, Finish the day. Finishing plays liftoff.js, once, the first time. */
-  var W = { facts: null, picker: null, ticks: {}, saveT: null, planT: null, busy: false, step: 1, picks: [], note: '', sealing: false,
+  var W = { facts: null, picker: null, saveT: null, planT: null, busy: false, step: 1, picks: [], note: '', sealing: false,
     lifting: false, enter: false, t2: 0, timers: [] };
   var view;
 
@@ -262,8 +262,7 @@
   }
 
   function step2HTML(f) {
-    var fin = isFinished(), rows = doneRows(f), ticks = W.ticks, nd = f.next_day_label, anim = W.enter && !reduced();
-    var pending = f.in_progress.filter(function (t) { return !f.completed.tasks.some(function (d) { return d.id === t.id; }); });
+    var fin = isFinished(), rows = doneRows(f), nd = f.next_day_label, anim = W.enter && !reduced();
     var shown = W.showAllDone ? rows : rows.slice(0, CAP), n = f.completed.tasks.length;
     var board = '';
     if (rows.length) {
@@ -273,19 +272,8 @@
             esc(r[1]) + '</span><span class="wr-c wr-dim">' + esc(r[2]) + '</span><span>' + esc(r[3]) + '</span></li>';
         }).join('') +
         (rows.length > shown.length ? '<li><button class="wr-more" data-act="moredone">Show ' + (rows.length - shown.length) + ' more</button></li>' : '') + '</ul></div>';
-    } else if (!pending.length) {
+    } else {
       board = '<p class="wr-empty">Nothing marked done yet today.</p>';
-    }
-    var open = '';
-    if (pending.length) {
-      var show = W.showAllTicks ? pending : pending.slice(0, 5);
-      open = '<div class="wr-split"><h3>Still open</h3><span>Tick anything you finished and it is marked done when you finish the day.</span></div><ul class="wr-list" role="list">' +
-        show.map(function (t) {
-          var on = !!ticks[t.id];
-          var why = t.due_date && t.due_date < f.day ? 'Overdue' : t.due_date === f.day ? 'Due today' : t.is_top3 ? 'Top 3' : t.status;
-          return '<li class="wr-row is-pick' + (on ? ' is-ticked' : '') + '" data-act="tick" data-id="' + t.id + '"><button class="chk" role="checkbox" aria-checked="' + on + '" aria-label="Mark ' + esc(t.title) + ' as done">' + icon('check') + '</button>' +
-            '<div><div class="wr-t">' + esc(t.title) + '</div></div><span class="wr-cat' + (why === 'Overdue' || why === 'Due today' ? ' is-due' : '') + '">' + esc(why) + '</span></li>';
-        }).join('') + (pending.length > show.length ? '<li><button class="wr-more" data-act="more">Show ' + (pending.length - show.length) + ' more</button></li>' : '') + '</ul>';
     }
     var mon = '<div class="wr-bd wr-mini"><div class="wr-bh wr-bhd" aria-hidden="true"><span>Slot</span><span>' + esc(nd) + '</span><span></span></div><ul class="wr-bl" role="list">' +
       (W.picks.length ? W.picks.map(function (id, i) { return '<li class="wr-br"><span class="wr-gate" aria-hidden="true">' + (i + 1) + '</span><span class="wr-c">' + esc(planTitle(id)) + '</span><span></span></li>'; }).join('')
@@ -295,7 +283,7 @@
       : '<textarea class="wr-note" id="wuNote" aria-labelledby="wuHNote" placeholder="Where you left off, what to check first">' + esc(W.note) + '</textarea>';
     return '<div class="wr-flow"><div class="wr-main">' +
       (rows.length ? '<div class="wr-count"><span class="wr-big" id="wuCount">' + (anim ? 0 : n) + '</span><span class="wr-bigl">' + (n === 1 ? 'task departing' : 'tasks departing') + '</span></div>' : '') +
-      board + open + '</div><div class="wr-side">' + mon +
+      board + '</div><div class="wr-side">' + mon +
       '<div class="wr-noteblk"><p class="wr-lab" id="wuHNote">Note for ' + esc(nd) + '</p>' + note + '<div class="wr-saved" id="wuSaved" aria-live="polite"></div></div>' +
       '<button class="btn primary wr-fin" id="wuFinish" data-act="finish"' + (W.busy ? ' disabled' : '') + '>' + (W.busy ? 'Saving…' : fin ? 'Save changes' : 'Finish the day') + '</button>' +
       '<p class="wr-err" id="wuErr" role="alert" hidden></p></div></div>';
@@ -321,7 +309,7 @@
     }
     if (focus) {                                                      // a rebuild must not drop the keyboard onto the page body
       var target = focus === 'finish' ? view.querySelector('#wuFinish') : focus === 'heading' ? view.querySelector('h1') :
-        focus === 'tick' ? view.querySelectorAll('.wr-row.is-pick .chk')[5] : focus === 'done' ? view.querySelectorAll('.wr-br')[CAP] : focus === 'input' ? view.querySelector('.wr-find input') : null;
+        focus === 'done' ? view.querySelectorAll('.wr-br')[CAP] : focus === 'input' ? view.querySelector('.wr-find input') : null;
       if (target) { if (!target.matches('button, input, textarea, a')) target.setAttribute('tabindex', '-1'); target.focus(); }
     }
   }
@@ -381,17 +369,7 @@
     var b = e.target.closest('[data-act]'); if (!b) return;
     var act = b.dataset.act;
     if (b.closest('.wr-pick')) return;                                 // the picker handles its own buttons
-    if (act === 'tick') {
-      var id = +b.dataset.id; if (W.ticks[id]) delete W.ticks[id]; else W.ticks[id] = true;
-      var on = !!W.ticks[id], row = b.closest('.wr-row') || b;
-      row.classList.toggle('is-ticked', on);
-      var c = row.querySelector('.chk'); if (c) c.setAttribute('aria-checked', on);
-      if (on && W.picks.indexOf(id) >= 0) {                            // a task you tick as done can't also be tomorrow's priority
-        W.picks = W.picks.filter(function (x) { return x !== id; }); schedulePlan(W.picks); refreshBar();
-        toast('Marked done, so it was taken out of ' + W.facts.next_day_label + "'s top 3.");
-      }
-    } else if (act === 'more') { W.showAllTicks = true; render('tick'); }
-    else if (act === 'moredone') { W.showAllDone = true; render('done'); }
+    if (act === 'moredone') { W.showAllDone = true; render('done'); }
     else if (act === 'step1') { if (W.step !== 1 && !W.busy) { W.step = 1; render('input'); } }
     else if (act === 'step2') { if (W.step === 2) return; toStep2(); }
     else if (act === 'retry') { enter(); }
@@ -414,8 +392,8 @@
         '<div class="wr-br wr-end wr-flip" style="animation-delay:.4s"><span>DAY CLOSED</span><span>' + esc(fmtTime(nowStamp())) + '</span></div></div>';
     }
     api('PUT', '/wrapup', { day: W.facts.day, note: W.note, next_top3: W.picks,
-      complete_task_ids: Object.keys(W.ticks).map(Number), finish: true })
-      .then(function () { W.ticks = {}; L.pull(true).catch(function () { }); return loadFacts(); })   // Today refreshes behind the scene, so liftoff never waits on it
+      finish: true })
+      .then(function () { L.pull(true).catch(function () { }); return loadFacts(); })   // Today refreshes behind the scene, so liftoff never waits on it
       .then(function () { return chancesP; })
       .then(function (ch) { if (chancesP) fate = window.__liftoff.pick(ch); })                 // one roll, the first time you finish a day
       .then(function () { return W.sealing ? wait(Math.max(0, 1000 - (Date.now() - t0))) : null; })
@@ -443,7 +421,7 @@
     mountView();
     view.innerHTML = '<p class="wr-empty" role="status">Loading your day…</p>';
     L.pull(false).then(loadFacts).then(function (f) {
-      W.showAllDone = false; W.showAllTicks = false; W.ticks = {};
+      W.showAllDone = false;
       W.picks = (f.next_plan || []).map(function (p) { return p.task_id; });
       W.note = f.note || '';
       W.step = isFinished() ? 2 : 1; W.enter = false; W.t2 = isFinished() ? 1 : 0; W.sealing = false; W.lifting = false;

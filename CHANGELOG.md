@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.57.1 — 2026-10-28 — Wrap up without the Still open list
+### Removed
+- The "Still open" list on Taxi For Liftoff, where you could tick tasks you had finished. Finish a task where you work and it shows up on the departures board.
+
 ## 0.57.0 — 2026-10-28 — Settings, and rare liftoff endings — milestone
 Admin now has a Settings page, and finishing the day sometimes ends with a surprise.
 ### Added

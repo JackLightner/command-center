@@ -15,23 +15,11 @@
 .wr-t { font-size: 15px; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
 .wr-meta { margin-top: 3px; color: var(--text-3); font-size: 13px; line-height: 1.4; }
 .wr-cat { color: var(--text-3); font-size: 13px; white-space: nowrap; }
-.wr-row .chk.on { cursor: default; }
 .wr-empty { padding: 16px 4px; color: var(--text-2); font-size: 15px; border-bottom: 1px solid var(--line); }
-.wr-split { margin-top: 36px; padding: 0 4px 12px; border-bottom: 1px solid var(--line-2); }
-.wr-split h3 { font-size: 17px; font-weight: 600; margin: 0 0 2px; color: var(--text); }
-.wr-split span { color: var(--text-3); font-size: 14px; }
 .wr-cat.is-due { color: var(--text); font-weight: 500; }
 .wr-more { display: block; width: 100%; padding: 12px 4px; text-align: left; color: var(--text-2); font-size: 14px; border-bottom: 1px solid var(--line); }
 .wr-more:hover { color: var(--text); }
 
-/* open-but-not-ticked rows are buttons, so they work from the keyboard */
-.wr-tick { display: contents; }
-.wr-row.is-pick { cursor: pointer; transition: background .15s; }
-.wr-row.is-pick:hover { background: var(--surface); }
-.wr-row.is-ticked .wr-t { color: var(--text-2); }
-.wr-row .chk { cursor: pointer; }
-.wr-row .chk[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
-.wr-row .chk[aria-checked="true"] .ic { opacity: 1; transform: none; }
 
 /* ---- the Top 3 picker ---- */
 /* split desk: the list of tasks on the left, your three on the right (stacked, slots first, when the picker is narrow) */
@@ -173,7 +161,6 @@
   .wr-t3s-ctl { grid-column: 2; }
   .wr-t3s-ctl .btn { height: 40px; padding: 0 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .wr-row.is-pick { transition: none; } }
 
 /* ================= Pre-Flight Checks, Taxi For Liftoff, Liftoff ================= */
 #v-wrapup { --wr-mono: "Cascadia Mono", Consolas, "Courier New", monospace; }
