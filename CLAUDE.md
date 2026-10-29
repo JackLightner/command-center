@@ -36,6 +36,11 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   REPORT.ai metrics stay sample. The headline chart (`CH_LEAD`: organic_clicks, ai_referral_sessions) is drawn by
   `drawSpan` from `kpi_bars` for the chosen period (`m.bars[curP]`, same bars as the At A Glance cards); other live
   metrics keep the 12-week line, where a comparison week with no data is a gap (`drawLine` wrapper, `priorRaw`).
+- The beat (0.59): `web/beat.js` + `beat.css` (injected after focus.js) wrap `renderGlance` (after live.js's wrapper) and, when a
+  Today At A Glance card's number changed with the same period / comparison / trend switch (or on first sight after
+  `live:ready`), roll the number up the last 12%, wipe the `.ln` / `.la` paths in with a clip-path, and on a card whose
+  `.dl` is `up` add a ring from the end dot (`.lpt:last-of-type`) and the arrow nudge. Classes are put on the card and
+  taken off again after the animations; reduced motion plays nothing. No server or database part.
 - Still sample data (labeled in the UI): Channels block on Today (Lifecycle), Reporting (Klaviyo), Loops, the metric
   page splits. No UI yet to pick the Top 3 (Claude can via MCP).
 - Wrap-up and usage record (schema v6): `activity_log` is an append-only record of everything

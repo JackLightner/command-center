@@ -1,0 +1,30 @@
+/* The beat on Today's At A Glance cards (beat.js). Classes are put on the card for a moment and taken off again. */
+.sc.beat-draw .yl .ln, .sc.beat-draw .yl .la {
+  animation: beat-wipe 1s cubic-bezier(.3, .7, .2, 1) var(--beat-d, 0ms) 1 both;
+}
+@keyframes beat-wipe {
+  from { clip-path: inset(-4px 100% -4px -4px); }
+  to   { clip-path: inset(-4px -4px -4px -4px); }
+}
+.sc.beat-draw .yl .lpt:last-of-type i {
+  animation: beat-dot .25s ease-out calc(var(--beat-d, 0ms) + 950ms) 1 both;
+}
+@keyframes beat-dot { from { opacity: 0; } to { opacity: 1; } }
+
+.beat-ring {
+  position: absolute; left: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box;
+  border: 1.5px solid var(--text); border-radius: 50%; pointer-events: none; opacity: 0;
+  animation: beat-ring 1.3s cubic-bezier(.16, 1, .3, 1) calc(var(--beat-d, 0ms) + 1100ms) 1 both;
+}
+@keyframes beat-ring { 0% { opacity: .75; transform: scale(1); } 100% { opacity: 0; transform: scale(5.5); } }
+
+.sc.beat-up .sc-d .dl.up .ic {
+  animation: beat-nudge .6s cubic-bezier(.34, 1.56, .64, 1) calc(var(--beat-d, 0ms) + 1100ms) 1 both;
+}
+@keyframes beat-nudge { from { opacity: 0; transform: translate(-3px, 3px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sc.beat-draw .yl .ln, .sc.beat-draw .yl .la, .sc.beat-draw .yl .lpt:last-of-type i,
+  .beat-ring, .sc.beat-up .sc-d .dl.up .ic { animation: none; }
+  .beat-ring { display: none; }
+}

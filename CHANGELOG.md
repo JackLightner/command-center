@@ -13,6 +13,13 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.59.0 — 2026-10-28 — A beat when new numbers land
+At A Glance now rewards fresh data with a short moment, without changing how the cards look.
+### Added
+- When new numbers arrive on Today's At A Glance cards, each number rolls up the last stretch to its value and the trend line draws in from the left, one card after another.
+- A card that is up on its comparison gets one more beat: a thin ring from the end dot and the arrow settling into place. A card that is down gets the same roll and draw, without the ring.
+- It plays only when the numbers themselves changed (opening the app, or a later refresh), not when you change the period, the comparison or the trend switch, and not with reduced motion on.
+
 ## 0.58.0 — 2026-10-28 — Back to Today after the liftoff
 ### Added
 - A "Back to Today" button under the arrivals board once it has shown. It takes you to Today, and Enter works as soon as it fades in.

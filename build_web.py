@@ -26,7 +26,7 @@ HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="stylesheet" href="reorder.css">\n<link rel="stylesheet" href="campaigns.css">\n'
             '<link rel="stylesheet" href="notebook.css">\n<link rel="stylesheet" href="boards.css">\n'
             '<link rel="stylesheet" href="admin.css">\n<link rel="stylesheet" href="usage.css">\n<link rel="stylesheet" href="settings.css">\n<link rel="stylesheet" href="collapse.css">\n'
-            '<link rel="stylesheet" href="focus.css">\n<link rel="stylesheet" href="growth.css">\n')
+            '<link rel="stylesheet" href="focus.css">\n<link rel="stylesheet" href="beat.css">\n<link rel="stylesheet" href="growth.css">\n')
 BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>\n'
             '<div id="live-fatal" role="alert"><b>Can’t reach the dashboard server</b>'
             '<p id="live-fatal-msg">Start it from the Command Center shortcut, then try again.</p>'
@@ -36,7 +36,7 @@ BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>
 SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script>\n<script src="liftoff.js"></script>\n'
               '<script src="reorder.js"></script>\n<script src="campaigns.js"></script>\n'
               '<script src="admin.js"></script>\n<script src="usage.js"></script>\n<script src="settings.js"></script>\n<script src="collapse.js"></script>\n'
-              '<script src="focus.js"></script>\n<script src="track.js"></script>\n'   # page events, after every wrapper it reads
+              '<script src="focus.js"></script>\n<script src="beat.js"></script>\n<script src="track.js"></script>\n'   # page events, after every wrapper it reads
               '<script type="module" src="notebook.js"></script>\n'    # a module (imports vendor/tiptap); runs after the rest
               '<script type="module" src="growth.js"></script>\n')     # the Growth Update (Weekly update page), also TipTap
 

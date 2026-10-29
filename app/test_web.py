@@ -22,7 +22,7 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 11 and "</body>" in html
+assert html.count("<script src=") == 12 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
@@ -51,6 +51,14 @@ for name, marker in (("collapse.js", "cc.pages.board"), ("collapse.css", "col-ra
 nbjs = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
 assert all(s in nbjs for s in ('class="nb-side"', 'class="nb-bar"', "nb-title")) and 'class="brand"' in html, \
     "collapse.js needs .nb-side, .nb-bar and the rail's .brand"
+
+# the beat on At A Glance: wraps renderGlance after live.js, plays only when the numbers themselves changed
+assert html.index('src="beat.js"') > html.index('src="live.js"') and 'href="beat.css"' in html
+for name, marker in (("beat.js", "__beat"), ("beat.css", "beat-ring")):
+    r = c.get("/" + name, headers=H)
+    assert r.status_code == 200 and marker in r.get_data(as_text=True), name
+for hook in ('aria-label="At A Glance"', 'data-m="trials"', 'class="sc-v"', 'class="dl', "function renderGlance", "function drawTrend", 'id="v-today"'):
+    assert hook in html, "beat.js needs the mockup's " + hook
 
 # focus mode: takes over Next action, spins the open Top 3, completes through the mockup's setStatus
 assert html.index('src="focus.js"') > html.index('src="live.js"') and 'href="focus.css"' in html
