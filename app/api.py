@@ -916,6 +916,11 @@ def settings_get():
     return jsonify(db.get_settings())
 
 
+@app.get("/api/liftoff/chances")
+def liftoff_chances_get():
+    return jsonify(db.liftoff_chances())
+
+
 @app.put("/api/settings/<key>")
 def settings_put(key):
     return jsonify(db.set_setting(key, body().get("value")))

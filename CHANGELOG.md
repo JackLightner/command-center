@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.57.0 — 2026-10-28 — Settings, and rare liftoff endings — milestone
+Admin now has a Settings page, and finishing the day sometimes ends with a surprise.
+### Added
+- Admin › Settings, with the chance of each rare liftoff ending: a missile, a kaiju or a UFO abduction, 3% each to start. The normal takeoff gets what is left, 0 turns an ending off, and Preview plays any of them.
+- Three rare endings for the liftoff after you finish the day. A missile pops the plane, a giant hand catches it and feeds it to a kaiju, or a flying saucer beams it up. The day is saved first, the board still lists your top 3 with their own statuses, and the heading says your day is still saved.
+### Changed
+- A rare ending never comes twice in a row, and reduced motion always gets the normal takeoff.
+
 ## 0.56.0 — 2026-10-28 — Wrap up in two steps, then liftoff
 Wrap up is now Pre-Flight Checks (pick tomorrow's top 3) and Taxi For Liftoff (what got done, a note), and finishing the day sends a plane off.
 ### Added

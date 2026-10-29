@@ -1,0 +1,18 @@
+/* Admin › Settings (web/settings.js). Classes all start st-. One flat card in the app's own tokens. */
+.st-body { display: flex; flex-direction: column; gap: 22px; max-width: 640px; }
+.st-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px 18px; }
+.st-card h2 { font: 400 22px/1.2 var(--serif); margin: 0 0 4px; }
+.st-sub { margin: 0 0 14px; color: var(--text-3); font-size: 14px; }
+.st-rows { border-top: 1px solid var(--line); }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; column-gap: 16px; align-items: center; min-height: 56px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.st-row label { color: var(--text); }
+.st-normal { color: var(--text-2); }
+.st-num { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.st-num b { font-weight: 600; color: var(--text); min-width: 3ch; text-align: right; }
+.st-num input { width: 76px; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: inherit; text-align: right; }
+.st-num input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.st-foot { display: flex; align-items: center; gap: 14px; padding-top: 14px; }
+.st-saved { color: var(--text-3); font-size: 13px; min-height: 18px; }
+.st-err { color: var(--bad); font-size: 14px; margin: 10px 0 0; }
+.st-err[hidden] { display: none; }
+@media (max-width: 560px) { .st-row { grid-template-columns: minmax(0, 1fr) 96px auto; column-gap: 10px; } }

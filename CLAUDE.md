@@ -441,6 +441,20 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `get_focus_sessions` (the clock tools are the page's own). focus.js: `srvStart` when the clock starts (waits for the
   last `ending`, so a switch reaches the server in order), `send(kind)` per clock action, a ping every 60 s and on
   pagehide, `record(outcome)` = end; all `fetch` with keepalive. A 409 on an event starts a fresh session (`F.sid`).
+- Wrap up flow (0.56): `web/wrapup.js` is two steps then liftoff: Pre-Flight Checks (the picker as a three-slot departures board with
+  paged suggestions, Campaigns first), Taxi For Liftoff (the day's departures with `focus_seconds` from `focus_sessions`, Monday's board, the note)
+  and, the first time a day is finished, `web/liftoff.js` + `liftoff.css` (classes `lo-`): a fixed 1440 x 828 stage scaled to fit. `wrapup_facts`
+  gives each completed task `focus_seconds` and each `next_plan` row the task's own status / project / due date / priority.
+  Rare endings (0.57): `FATES` in liftoff.js (missile, kaiju, ufo; the normal one is the default) holds each scene's markup, its styles are the end of
+  liftoff.css; both were made by the design board's scenes through a one-off script, so change them by editing the scene, not by renaming classes.
+  `__liftoff.pick(chances)` makes one roll per finished day from `GET /api/liftoff/chances` (`db.liftoff_chances()`, MCP `get_liftoff_chances`):
+  the `liftoff_chances` setting is JSON `{"missile": 3, "kaiju": 3, "ufo": 3}` (percent each, whole numbers, total at most 100, no row = those
+  defaults; `_check_liftoff_chances` validates it); the normal takeoff gets the rest; never a rare ending twice in a row (localStorage `lo.last`);
+  localStorage `lo.ending` forces one; reduced motion is always normal. The day is saved before any scene plays. The ending that played is logged as
+  the page event `action wrapup / liftoff-<ending>`.
+- Admin › Settings (0.57, `#admin/settings`): `web/settings.js` + `settings.css` (classes `st-`, never a bare `st`: the mockup owns that) add an
+  `.adm-page` like usage.js. It holds the liftoff chances (inputs save 0.6 s after typing, refused totals over 100 show inline, Reset, and a Preview
+  button per ending that plays liftoff.js). More settings go on this page.
 - Admin menu and Changelog: `CHANGELOG.md` (repo root, newest first, format at its top: `## 0.17.0 — YYYY-MM-DD —
   Title[ — milestone]`, optional summary line, `### Added|Changed|Fixed|Removed` bullets; `~` before a date = approximate)
   is the app's release history. It lives with the code, not the database, so rollbacks and restored backups keep them in step.

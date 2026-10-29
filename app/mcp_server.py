@@ -269,6 +269,13 @@ def get_settings() -> dict:
     return db.get_settings()
 
 
+@mcp.tool()
+def get_liftoff_chances() -> dict:
+    """The percent chance of each rare ending of the Wrap up liftoff (missile, kaiju, ufo), the chance of the normal
+    one and the defaults. Change them with set_setting("liftoff_chances", a JSON string like {"missile": 3, "kaiju": 3, "ufo": 3})."""
+    return db.liftoff_chances()
+
+
 # ------------------------------------------------------------------ write
 
 @mcp.tool()

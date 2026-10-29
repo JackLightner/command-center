@@ -72,7 +72,9 @@ COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
 SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover",
-                "weekly_day", "weekly_time", "weekly_since", "pdf_branding", "klaviyo_pull_time", "klaviyo_metric_id")
+                "weekly_day", "weekly_time", "weekly_since", "pdf_branding", "klaviyo_pull_time", "klaviyo_metric_id", "liftoff_chances")
+LIFTOFF_ENDINGS = ("missile", "kaiju", "ufo")      # the rare endings of the Wrap up liftoff; the normal liftoff gets what is left
+DEFAULT_LIFTOFF_CHANCES = {"missile": 3, "kaiju": 3, "ufo": 3}     # percent each
 PDF_BRANDING = ("on", "off")       # the Command Center header on a Notebook page's PDF; no row = on
 TIME_SETTINGS = ("wrapup_time", "weekly_time", "klaviyo_pull_time")
 DEFAULT_WRAPUP_TIME = "17:00"
@@ -2088,6 +2090,42 @@ def klaviyo_pull_time():
         return _settings(c).get("klaviyo_pull_time") or DEFAULT_KLAVIYO_PULL_TIME
 
 
+def _check_liftoff_chances(value):
+    """The percent chance of each rare liftoff ending as a JSON object, e.g. {"missile": 3, "kaiju": 3, "ufo": 3}.
+    A missing ending keeps its default; each is a whole number 0-100 and together they can't pass 100."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise DashboardError("liftoff_chances must be a JSON object like {\"missile\": 3, \"kaiju\": 3, \"ufo\": 3}")
+    if not isinstance(value, dict):
+        raise DashboardError("liftoff_chances must be an object with missile, kaiju and ufo")
+    bad = sorted(set(value) - set(LIFTOFF_ENDINGS))
+    if bad:
+        raise DashboardError(f"unknown liftoff ending {bad[0]!r}; allowed: {', '.join(LIFTOFF_ENDINGS)}")
+    out = dict(DEFAULT_LIFTOFF_CHANCES)
+    for k, v in value.items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not 0 <= v <= 100:
+            raise DashboardError(f"the chance for {k} must be a whole number from 0 to 100")
+        out[k] = int(v)
+    total = sum(out.values())
+    if total > 100:
+        raise DashboardError(f"the three chances add up to {total}%; they can't go over 100%")
+    return out
+
+
+def liftoff_chances():
+    """What the Wrap up liftoff uses: the percent chance of each rare ending, the chance of the normal one
+    (whatever is left) and the defaults."""
+    with tx() as c:
+        raw = _settings(c).get("liftoff_chances")
+    try:
+        ch = _check_liftoff_chances(raw) if raw else dict(DEFAULT_LIFTOFF_CHANCES)
+    except DashboardError:
+        ch = dict(DEFAULT_LIFTOFF_CHANCES)
+    return {"chances": ch, "normal": 100 - sum(ch.values()), "defaults": dict(DEFAULT_LIFTOFF_CHANCES)}
+
+
 def pdf_branding():
     """True when a Notebook page's PDF carries the Command Center header (the default)."""
     with tx() as c:
@@ -2106,6 +2144,11 @@ def set_setting(key, value):
         value = _check(value, WEEKLY_DAYS, "weekly_day")
     elif key == "pdf_branding":
         value = _check(value, PDF_BRANDING, "pdf_branding")
+    elif key == "liftoff_chances":
+        if value in (None, ""):
+            value = None                    # back to the defaults
+        else:
+            value = json.dumps(_check_liftoff_chances(value), sort_keys=True)
     elif key == "klaviyo_metric_id":        # Klaviyo's id for the revenue metric (Placed Order), found once by app/klaviyo.py
         if value not in (None, "") and not re.fullmatch(r"[A-Za-z0-9]{3,40}", str(value)):
             raise DashboardError(f"klaviyo_metric_id must be letters and digits, got '{value}'")

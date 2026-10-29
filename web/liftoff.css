@@ -48,7 +48,7 @@
 .lo-r { position: relative; isolation: isolate; height: 56px; border-top: 1px solid rgba(250, 246, 236, .07); transform-origin: 50% 0;
   font: 500 16px/1.4 var(--lo-mono); color: #f3f1ea; }
 .lo-r::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, .55); }
-.lo-dep { border-top: 0; }
+.lo-dep { border-top: 0; grid-template-columns: 1fr auto; }
 .lo-flip { animation: loflip .55s cubic-bezier(.3, .7, .3, 1) both; }
 @keyframes loflip { 0% { transform: rotateX(-90deg); opacity: 0; } 55% { transform: rotateX(14deg); opacity: 1; } 100% { transform: none; opacity: 1; } }
 .lo-g { width: 44px; height: 34px; border-radius: 5px; background: #2a2926; display: grid; place-items: center; font-weight: 700; }
@@ -59,3 +59,104 @@
   .lo-sky *, .lo-sky { animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
   .lo-fw { display: none; }
 }
+
+/* ---- the rare endings (made by port_fates.py from the design board; edit the board, not this) ---- */
+/* missile */
+.lo-fx{position:absolute;left:0;top:0;width:1440px;height:828px;pointer-events:none;overflow:hidden}
+@keyframes fxshake{0%,100%{transform:translate(0,0)}20%{transform:translate(-6px,3px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-4px,2px)}80%{transform:translate(3px,-1px)}}
+@keyframes mzpuff{0%{opacity:.9;transform:scale(.2)}100%{opacity:0;transform:translateY(-70px) scale(2.2)}}
+.lo-sky.lo-f-missile.go .lo-plane{animation:mzfly 2.6s cubic-bezier(.5,0,.85,.5) forwards}
+@keyframes mzfly{0%{offset-distance:0%}99.9%{offset-distance:78%;opacity:1}100%{offset-distance:78%;opacity:0}}
+.lo-sky.lo-f-missile.go .lo-trail{animation:mzdraw 2.6s cubic-bezier(.5,0,.85,.5) forwards,logone 1.2s 2.7s ease-out forwards}
+@keyframes mzdraw{to{stroke-dashoffset:22}}
+.lo-sky.lo-f-missile.go .lo-run{animation:fxshake .5s 2.6s linear 1}
+.lo-mz-mis{position:absolute;left:0;top:0;width:46px;height:14px;opacity:0;offset-path:path("M1702 565 C1582 525 1442 430 1322 375");offset-rotate:auto;offset-anchor:50% 50%}
+.lo-sky.lo-f-missile.go .lo-mz-mis{animation:mzmis 1.05s 1.55s cubic-bezier(.35,0,.9,.7) forwards}
+@keyframes mzmis{0%{offset-distance:0%;opacity:1}99%{offset-distance:100%;opacity:1}100%{offset-distance:100%;opacity:0}}
+.lo-mz-mtrail{fill:none;stroke:#f3f1ea;stroke-width:4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;opacity:.7}
+.lo-sky.lo-f-missile.go .lo-mz-mtrail{animation:mzmdraw 1.05s 1.55s cubic-bezier(.35,0,.9,.7) forwards,logone 1.4s 3.2s ease-out forwards}
+@keyframes mzmdraw{to{stroke-dashoffset:0}}
+.lo-mz-boom{position:absolute;left:1322px;top:375px;width:0;height:0}
+.lo-mz-flash{position:absolute;left:-95px;top:-95px;width:190px;height:190px;border-radius:50%;opacity:0;background:radial-gradient(circle,#fff 0,#fff3c8 32%,rgba(240,199,125,.5) 58%,transparent 72%)}
+.lo-sky.lo-f-missile.go .lo-mz-flash{animation:mzflash .7s 2.6s ease-out forwards}
+@keyframes mzflash{0%{opacity:1;transform:scale(.2)}40%{opacity:1;transform:scale(1.3)}100%{opacity:0;transform:scale(2)}}
+.lo-mz-ringb{position:absolute;left:-70px;top:-70px;width:140px;height:140px;border-radius:50%;border:4px solid #f3f1ea;opacity:0}
+.lo-sky.lo-f-missile.go .lo-mz-ringb{animation:mzring .8s 2.62s ease-out forwards}
+@keyframes mzring{0%{opacity:.9;transform:scale(.2)}100%{opacity:0;transform:scale(2.6)}}
+.lo-mz-shard{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;opacity:0;box-shadow:120px 0px 0 #f3f1ea,111px 46px 0 #f3f1ea,85px 85px 0 #f3f1ea,46px 111px 0 #f3f1ea,0px 120px 0 #f3f1ea,-46px 111px 0 #f3f1ea,-85px 85px 0 #f3f1ea,-111px 46px 0 #f3f1ea,-120px 0px 0 #f3f1ea,-111px -46px 0 #f3f1ea,-85px -85px 0 #f3f1ea,-46px -111px 0 #f3f1ea,0px -120px 0 #f3f1ea,46px -111px 0 #f3f1ea,85px -85px 0 #f3f1ea,111px -46px 0 #f3f1ea,70px 0px 0 #f0c77d,57px 41px 0 #f0c77d,22px 67px 0 #f0c77d,-22px 67px 0 #f0c77d,-57px 41px 0 #f0c77d,-70px 0px 0 #f0c77d,-57px -41px 0 #f0c77d,-22px -67px 0 #f0c77d,22px -67px 0 #f0c77d,57px -41px 0 #f0c77d}
+.lo-sky.lo-f-missile.go .lo-mz-shard{animation:mzshard 1s 2.6s ease-out forwards}
+@keyframes mzshard{0%{transform:scale(.1);opacity:1}100%{transform:scale(1);opacity:0}}
+.lo-mz-puff{position:absolute;border-radius:50%;opacity:0;background:radial-gradient(circle,rgba(190,185,172,.6),transparent 70%)}
+.lo-sky.lo-f-missile.go .lo-mz-puff{animation:mzpuff 3.4s 2.7s ease-out forwards}
+.lo-mz-piece{position:absolute;opacity:0}
+.lo-sky.lo-f-missile.go .lo-mz-piece.lo-w{animation:mzwing 2.1s 2.6s cubic-bezier(.4,0,.9,1) forwards}
+.lo-sky.lo-f-missile.go .lo-mz-piece.lo-t{animation:mztail 1.9s 2.6s cubic-bezier(.4,0,.9,1) forwards}
+@keyframes mzwing{0%{opacity:1;transform:translate(0,0) rotate(0)}88%{opacity:1;transform:translate(-120px,317px) rotate(700deg)}100%{opacity:0;transform:translate(-124px,317px) rotate(720deg)}}
+@keyframes mztail{0%{opacity:1;transform:translate(0,0) rotate(0)}88%{opacity:1;transform:translate(110px,317px) rotate(-600deg)}100%{opacity:0;transform:translate(114px,317px) rotate(-620deg)}}
+.lo-mz-chute{position:absolute;left:1302px;top:345px;width:40px;height:60px;opacity:0}
+.lo-sky.lo-f-missile.go .lo-mz-chute{animation:mzchute 4.6s 2.8s ease-out forwards}
+@keyframes mzchute{0%{opacity:0;transform:translate(0,0) scale(.3)}8%{opacity:1;transform:translate(4px,-14px) scale(1)}100%{opacity:1;transform:translate(70px,317px) scale(1)}}
+.lo-mz-chute svg{display:block;transform-origin:50% 0;animation:mzsway 1.3s ease-in-out infinite alternate}
+@keyframes mzsway{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}
+/* kaiju */
+@keyframes fxpuff{0%{opacity:.9;transform:scale(.2)}100%{opacity:0;transform:translateY(-70px) scale(2.2)}}
+.lo-sky.lo-f-kaiju.go .lo-plane{animation:khfly 2.4s cubic-bezier(.5,0,.85,.5) forwards}
+@keyframes khfly{0%{offset-distance:0%}99.9%{offset-distance:78%;opacity:1}100%{offset-distance:78%;opacity:0}}
+.lo-sky.lo-f-kaiju.go .lo-trail{animation:khdraw 2.4s cubic-bezier(.5,0,.85,.5) forwards,logone 1.2s 2.6s ease-out forwards}
+@keyframes khdraw{to{stroke-dashoffset:22}}
+.lo-sky.lo-f-kaiju.go .lo-run{animation:fxshake .6s 2.9s linear 1,fxshake .4s 4.4s linear 1}
+/* the monster leans in from the left once the hand has the plane; it is drawn facing left and mirrored */
+.lo-kz{position:absolute;left:-262px;top:2px;width:520px;height:560px;transform:translateX(-900px)}
+.lo-kz .lo-in{position:absolute;left:0;top:0;width:520px;height:560px;transform:scale(1.6);transform-origin:0 0}
+.lo-kz .lo-mir{position:absolute;left:0;top:0;width:520px;height:560px;transform:scaleX(-1)}
+.lo-sky.lo-f-kaiju.go .lo-kz{animation:khslide .9s 2.7s cubic-bezier(.2,1.1,.4,1) forwards,khbob 2.6s 3.7s ease-in-out infinite}
+@keyframes khslide{to{transform:translateX(0)}}
+@keyframes khbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.lo-kz svg{position:absolute;left:0;top:0;overflow:visible}
+.lo-kz .lo-jaw{transform-origin:336px 200px}
+.lo-sky.lo-f-kaiju.go .lo-kz .lo-jaw{animation:khjaw 1.9s 3.2s ease-out forwards}
+@keyframes khjaw{0%{transform:rotate(0)}18%{transform:rotate(-30deg)}58%{transform:rotate(-30deg)}64%{transform:rotate(2deg)}72%{transform:rotate(-6deg)}100%{transform:rotate(0)}}
+.lo-kz .lo-eye{animation:kzeye 1.2s ease-in-out infinite alternate}
+@keyframes kzeye{from{opacity:.7}to{opacity:1}}
+/* the hand: an arm from off screen left, open until it closes on the plane, then it carries it to the mouth */
+.lo-kh{position:absolute;left:-268px;top:245px;width:1700px;height:260px;transform:translate(-1650px,0)}
+.lo-sky.lo-f-kaiju.go .lo-kh{animation:khmove 3.5s 1.4s cubic-bezier(.45,0,.25,1) forwards}
+@keyframes khmove{0%{transform:translate(-1650px,0)}28.6%{transform:translate(0,0)}32%{transform:translate(8px,-5px)}36%{transform:translate(-7px,4px)}40%{transform:translate(6px,-3px)}44%{transform:translate(0,0)}45.7%{transform:translate(0,0)}74.3%{transform:translate(-852px,-55px)}80%{transform:translate(-912px,-49px)}83%{transform:translate(-912px,-49px)}100%{transform:translate(-1752px,-55px)}}
+.lo-kh .lo-op{animation:none}
+.lo-sky.lo-f-kaiju.go .lo-kh .lo-op{animation:khop 3.5s 1.4s linear forwards}
+.lo-kh .lo-fi{opacity:0}
+.lo-sky.lo-f-kaiju.go .lo-kh .lo-fi{animation:khfi 3.5s 1.4s linear forwards}
+@keyframes khop{0%,28.5%{opacity:1}29.5%,100%{opacity:0}}
+@keyframes khfi{0%,28.5%{opacity:0}29.5%,100%{opacity:1}}
+.lo-kh-plane{position:absolute;left:1247px;top:347px;width:150px;height:56px;opacity:0}
+.lo-sky.lo-f-kaiju.go .lo-kh-plane{animation:khplane 3.5s 1.4s cubic-bezier(.45,0,.25,1) forwards}
+@keyframes khplane{0%,28.5%{opacity:0;transform:translate(-1650px,0) rotate(-38deg) scale(1.7)}28.6%{opacity:1;transform:translate(0,0) rotate(-38deg) scale(1.7)}32%{transform:translate(8px,-5px) rotate(-30deg) scale(1.7)}36%{transform:translate(-7px,4px) rotate(-46deg) scale(1.7)}40%{transform:translate(6px,-3px) rotate(-32deg) scale(1.7)}44%,45.7%{transform:translate(0,0) rotate(-38deg) scale(1.7)}74.3%{opacity:1;transform:translate(-852px,-55px) rotate(-38deg) scale(1.7)}80%{opacity:1;transform:translate(-982px,-45px) rotate(-12deg) scale(.5)}83%{opacity:0;transform:translate(-1042px,-41px) rotate(0deg) scale(.1)}100%{opacity:0;transform:translate(-1042px,-41px) rotate(0deg) scale(.1)}}
+.lo-kz-burp{position:absolute;left:400px;top:260px;width:110px;height:110px;border-radius:50%;opacity:0;background:radial-gradient(circle,rgba(190,185,172,.6),transparent 70%)}
+.lo-sky.lo-f-kaiju.go .lo-kz-burp{animation:fxpuff 2.4s 4.5s ease-out forwards}
+/* ufo */
+.lo-sky.lo-f-ufo.go .lo-plane{animation:ufly 2.2s cubic-bezier(.5,0,.85,.5) forwards}
+@keyframes ufly{0%{offset-distance:0%}99.9%{offset-distance:82%;opacity:1}100%{offset-distance:82%;opacity:0}}
+.lo-sky.lo-f-ufo.go .lo-trail{animation:udraw 2.2s cubic-bezier(.5,0,.85,.5) forwards,logone 1.2s 2.4s ease-out forwards}
+@keyframes udraw{to{stroke-dashoffset:18}}
+.lo-uf-saucer{position:absolute;left:1170px;top:73px;width:260px;height:110px;transform:translate(560px,-420px)}
+.lo-sky.lo-f-ufo.go .lo-uf-saucer{animation:ufsaucer 3.9s 1.1s cubic-bezier(.3,.7,.2,1) forwards}
+@keyframes ufsaucer{0%{transform:translate(560px,-420px) rotate(14deg)}26%{transform:translate(0,0) rotate(0)}32%{transform:translate(0,-6px) rotate(-3deg)}40%{transform:translate(0,4px) rotate(3deg)}48%{transform:translate(0,-5px) rotate(-3deg)}56%{transform:translate(0,3px) rotate(2deg)}64%,70%{transform:translate(0,0) rotate(0)}100%{transform:translate(-2000px,-260px) rotate(-8deg)}}
+.lo-uf-saucer svg{display:block;overflow:visible}
+.lo-uf-light{animation:uflight .5s steps(2) infinite}
+.lo-uf-light:nth-child(2n){animation-delay:.25s}
+@keyframes uflight{50%{opacity:.25}}
+.lo-uf-beam{position:absolute;left:1140px;top:168px;width:320px;height:220px;opacity:0;transform-origin:50% 0;clip-path:polygon(38% 0,62% 0,100% 100%,0 100%);background:linear-gradient(rgba(240,199,125,.7),rgba(240,199,125,.28) 60%,rgba(243,241,234,.12))}
+.lo-sky.lo-f-ufo.go .lo-uf-beam{animation:ufbeam 1.9s 2.3s ease-out forwards}
+@keyframes ufbeam{0%{opacity:0;transform:scaleY(.15)}12%{opacity:.95;transform:scaleY(1)}30%{opacity:.7}50%{opacity:.95}70%{opacity:.75}88%{opacity:.9}100%{opacity:0;transform:scaleY(1)}}
+.lo-uf-spark{position:absolute;width:6px;height:6px;border-radius:50%;background:#f3f1ea;opacity:0}
+.lo-sky.lo-f-ufo.go .lo-uf-spark{animation:ufspark .9s ease-in 3;animation-delay:2.4s}
+@keyframes ufspark{0%{opacity:0;transform:translateY(0)}20%{opacity:.9}100%{opacity:0;transform:translateY(-150px)}}
+.lo-uf-plane{position:absolute;left:1295px;top:300px;width:150px;height:56px;opacity:0}
+.lo-sky.lo-f-ufo.go .lo-uf-plane{animation:ufabduct 1.8s 2.2s ease-in-out forwards}
+@keyframes ufabduct{0%{opacity:1;transform:translate(0,0) rotate(-38deg) scale(1)}22%{opacity:1;transform:translate(-8px,-30px) rotate(-14deg) scale(1)}48%{opacity:1;transform:translate(-30px,-84px) rotate(10deg) scale(.9)}72%{opacity:1;transform:translate(-52px,-140px) rotate(-8deg) scale(.6)}96%{opacity:1;transform:translate(-70px,-150px) rotate(0deg) scale(.2)}100%{opacity:0;transform:translate(-70px,-150px) rotate(0deg) scale(.15)}}
+.lo-uf-glow{position:absolute;left:1180px;top:138px;width:240px;height:90px;border-radius:50%;opacity:0;background:radial-gradient(ellipse,rgba(255,243,200,.9),rgba(240,199,125,.4) 45%,transparent 70%)}
+.lo-sky.lo-f-ufo.go .lo-uf-glow{animation:ufglow .6s 3.85s ease-out forwards}
+@keyframes ufglow{0%{opacity:0;transform:scale(.4)}40%{opacity:1;transform:scale(1.2)}100%{opacity:0;transform:scale(1.8)}}
+.lo-sky.lo-f-ufo.go .lo-stars{animation:uftw 1s ease-in-out infinite alternate}
+@keyframes uftw{from{opacity:.4}to{opacity:.9}}
+.lo-f-kaiju .lo-board { margin-left: -290px; }

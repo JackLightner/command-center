@@ -1,12 +1,12 @@
 /* Admin menu (bottom of the sidebar) and its pages: Usage (#admin/usage, drawn by usage.js) and the Changelog
-   (#admin/changelog). Injected by build_web.py after campaigns.js. Reads /api/changelog, which comes from CHANGELOG.md.
+   (#admin/changelog), plus Settings (#admin/settings, settings.js). Injected by build_web.py after campaigns.js. Reads /api/changelog, which comes from CHANGELOG.md.
    Each page is a `.adm-page[data-page]` inside #v-admin; onRoute shows the one the address names and fires
    `admin:page` (detail = its name). Another script adds a page by appending its own `.adm-page` and calling
    window.__admin.route(). Classes all start `adm-`. Later this menu grows into the user section (#me/...). */
 (function () {
   'use strict';
   var ADM = { data: null, loading: null, q: '', type: 'all', pick: null, open: {}, shut: {}, all: false };
-  var MENU = [['Usage', '#admin/usage'], ['Changelog', '#admin/changelog']];
+  var MENU = [['Usage', '#admin/usage'], ['Settings', '#admin/settings'], ['Changelog', '#admin/changelog']];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -228,7 +228,7 @@
     var base = window.searchIndex;
     window.searchIndex = function () {
       var idx = base.apply(this, arguments);
-      idx.push(['Usage', '#admin/usage', 'Page'], ['Changelog', '#admin/changelog', 'Page']);
+      idx.push(['Usage', '#admin/usage', 'Page'], ['Settings', '#admin/settings', 'Page'], ['Changelog', '#admin/changelog', 'Page']);
       return idx;
     };
     window.searchIndex.admHooked = true;

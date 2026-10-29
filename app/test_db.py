@@ -486,6 +486,20 @@ with db.tx() as c:
     assert c.execute("SELECT COUNT(*) FROM task_owners WHERE entity_type IN ('task','subtask') AND entity_id=?",
                      (mt["id"],)).fetchone()[0] == 0, "deleting a task removes its owner links"
 
+# ---- liftoff chances: three rare endings, 3% each by default, the rest is the normal liftoff
+lc = db.liftoff_chances()
+assert lc["chances"] == {"missile": 3, "kaiju": 3, "ufo": 3} and lc["normal"] == 91 and lc["defaults"] == lc["chances"]
+assert db.set_setting("liftoff_chances", {"kaiju": 10})["liftoff_chances"]
+lc = db.liftoff_chances()
+assert lc["chances"] == {"missile": 3, "kaiju": 10, "ufo": 3} and lc["normal"] == 84, "a missing ending keeps its default"
+db.set_setting("liftoff_chances", '{"missile": 0, "kaiju": 0, "ufo": 0}')
+assert db.liftoff_chances()["normal"] == 100, "all zero: the normal liftoff every time"
+for bad in ({"missile": -1}, {"missile": 101}, {"missile": 2.5}, {"missile": True}, {"missile": "3"}, {"godzilla": 5}, {"missile": 50, "kaiju": 40, "ufo": 20}, [1, 2, 3], "not json"):
+    assert raises(db.set_setting, "liftoff_chances", bad), bad
+assert db.liftoff_chances()["normal"] == 100, "a refused change leaves the saved chances alone"
+db.set_setting("liftoff_chances", None)
+assert "liftoff_chances" not in db.get_settings() and db.liftoff_chances()["normal"] == 91, "clearing goes back to the defaults"
+
 # ---- export / backup
 assert set(db.export_all()) >= {"tasks", "tests", "kpi_defs", "calendar_items", "breakdown_rows", "settings"}
 assert os.path.exists(db.backup())

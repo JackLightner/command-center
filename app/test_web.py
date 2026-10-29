@@ -22,7 +22,7 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 10 and "</body>" in html
+assert html.count("<script src=") == 11 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
@@ -182,6 +182,20 @@ for marker in ("Pre-Flight Checks", "Taxi For Liftoff", "__liftoff.play", "next_
 for marker in ("Congratulations, you", "Arrivals", "DEPARTED", "prefers-reduced-motion", "onLift", "Escape"):
     assert marker in ljs or marker in open(os.path.join(ROOT, "web", "liftoff.css"), encoding="utf-8").read(), "liftoff lost " + marker
 assert "'#v-wrapup [data-act]'" in open(os.path.join(ROOT, "web", "track.js"), encoding="utf-8").read(), "track.js counts the wrap-up buttons"
+# the rare liftoff endings and the Settings page that sets their chances
+for ending in ("missile", "kaiju", "ufo"):
+    assert '"%s"' % ending in ljs or "%s:" % ending in ljs, ending
+    assert "lo-f-" + ending in open(os.path.join(ROOT, "web", "liftoff.css"), encoding="utf-8").read(), ending
+assert "__liftoff.pick(" in wjs0 and "/liftoff/chances" in wjs0 and "pick: pick" in ljs, "wrapup.js rolls the ending with liftoff.js"
+assert html.index('src="settings.js"') > html.index('src="admin.js"') and 'href="settings.css"' in html, "settings.js adds a page to Admin"
+sjs = open(os.path.join(ROOT, "web", "settings.js"), encoding="utf-8").read()
+for marker in ("liftoff_chances", "/liftoff/chances", "adm-page", "__liftoff.play", "data-page"):
+    assert marker in sjs or marker in open(os.path.join(ROOT, "web", "settings.js"), encoding="utf-8").read(), "settings.js lost " + marker
+admjs = open(os.path.join(ROOT, "web", "admin.js"), encoding="utf-8").read()
+assert "#admin/settings" in admjs, "the Admin menu lists Settings"
+ours = set(re.findall(r"\.(st-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "settings.css"), encoding="utf-8").read()))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
+assert not clash, "settings.css reuses class names the mockup already styles: " + ", ".join(clash)
 
 ours = set(re.findall(r"\.(rd-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "reorder.css"), encoding="utf-8").read()))
 clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))

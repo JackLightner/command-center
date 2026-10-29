@@ -155,6 +155,16 @@ assert call("put", "/api/settings/wrapup_time", json={"value": "16:45"}).json["w
 assert call("get", "/api/today").json["wrapup"]["time"] == "16:45"
 assert call("get", "/api/bootstrap").json["wrapup"]["next_plan"]
 
+# the liftoff's rare endings and their chances (Admin > Settings)
+lo = call("get", "/api/liftoff/chances").json
+assert lo["chances"] == {"missile": 3, "kaiju": 3, "ufo": 3} and lo["normal"] == 91
+assert call("put", "/api/settings/liftoff_chances", json={"value": {"missile": 5, "kaiju": 5, "ufo": 5}}).status_code == 200
+assert call("get", "/api/liftoff/chances").json["normal"] == 85
+assert call("put", "/api/settings/liftoff_chances", json={"value": {"missile": 90, "kaiju": 10, "ufo": 5}}).status_code == 400
+assert call("put", "/api/settings/liftoff_chances", json={"value": {"nope": 1}}).status_code == 400
+call("put", "/api/settings/liftoff_chances", json={"value": None})
+assert call("get", "/api/liftoff/chances").json["normal"] == 91
+
 # comments on tasks and tests
 cm = call("post", f"/api/tests/{t['id']}/comments", json={"author": "Sam", "body": "Export ready"})
 assert cm.status_code == 201 and cm.json["author"] == "Sam"

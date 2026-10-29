@@ -402,7 +402,8 @@
   function finish() {
     if (W.busy) return;
     W.busy = true;
-    var first = !isFinished(), btn = view.querySelector('#wuFinish'), t0 = Date.now();
+    var first = !isFinished(), btn = view.querySelector('#wuFinish'), t0 = Date.now(), fate = 'normal';
+    var chancesP = first && window.__liftoff ? api('GET', '/liftoff/chances').catch(function () { return null; }) : null;   // Admin > Settings
     W.note = (view.querySelector('#wuNote') || { value: W.note }).value;
     btn.disabled = true; btn.textContent = 'Saving…'; setErr('');
     clearTimeout(W.saveT); clearTimeout(W.planT);
@@ -415,14 +416,16 @@
     api('PUT', '/wrapup', { day: W.facts.day, note: W.note, next_top3: W.picks,
       complete_task_ids: Object.keys(W.ticks).map(Number), finish: true })
       .then(function () { W.ticks = {}; L.pull(true).catch(function () { }); return loadFacts(); })   // Today refreshes behind the scene, so liftoff never waits on it
+      .then(function () { return chancesP; })
+      .then(function (ch) { if (chancesP) fate = window.__liftoff.pick(ch); })                 // one roll, the first time you finish a day
       .then(function () { return W.sealing ? wait(Math.max(0, 1000 - (Date.now() - t0))) : null; })
       .then(function () {
         W.sealing = false; W.busy = false; W.lifting = first;
         render('finish');
-        if (window.track) window.track('action', { area: 'wrapup', action: first ? 'liftoff' : 'saved' });
+        if (window.track) window.track('action', { area: 'wrapup', action: first ? 'liftoff-' + fate : 'saved' });
         if (first && window.__liftoff) {
           window.__liftoff.play({
-            bar: view.querySelector('#wuBar'), label: W.facts.next_day_label, time: fmtTime(W.facts.wrapup.finished_at),
+            fate: fate, bar: view.querySelector('#wuBar'), label: W.facts.next_day_label, time: fmtTime(W.facts.wrapup.finished_at),
             rows: (W.facts.next_plan || []).map(function (p) { return { title: p.title, status: p.status || '' }; }),
             onLift: function () { W.lifting = false; refreshBar(); },
             onClose: function () { W.lifting = false; refreshBar(); var fb = view.querySelector('#wuFinish'); if (fb) fb.focus(); }
