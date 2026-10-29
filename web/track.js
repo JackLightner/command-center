@@ -168,6 +168,8 @@
       act('format', fmtName(b));
     } else if ((b = t.closest('#v-notebook [data-act]'))) act('notebook', b.dataset.act);
     else if ((b = t.closest('#v-weekly [data-gu]'))) act('growth', b.dataset.gu);
+    else if ((b = t.closest('#v-wrapup [data-act]'))) act('wrapup', b.dataset.act);
+    else if ((b = t.closest('.lo-sky [data-lo]'))) act('wrapup', 'liftoff-' + b.dataset.lo);
     else if ((b = t.closest('[data-cardact]'))) act('card', b.dataset.cardact);
     else if ((b = t.closest('#v-admin [data-adm]'))) act('admin', b.dataset.adm);
   }, true);

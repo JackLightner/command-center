@@ -1,0 +1,61 @@
+/* The lift-off after "Finish the day" (liftoff.js). Classes start lo-. Drawn on a 1440 x 828 stage that liftoff.js scales to fit. */
+.lo-sky { --lo-mono: "Cascadia Mono", Consolas, "Courier New", monospace; position: fixed; right: 0; bottom: 0; z-index: 40; overflow: hidden;
+  background: linear-gradient(#171615, #24201d 55%, #3b2f26); animation: lofade .6s ease-out both; }
+@keyframes lofade { from { opacity: 0; } to { opacity: 1; } }
+.lo-sky::before { content: ""; position: absolute; left: -10%; right: -10%; bottom: -120px; height: 420px; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 100%, rgba(240, 199, 125, .22), transparent 65%); }
+.lo-back { position: absolute; left: 24px; top: 18px; z-index: 3; }
+.lo-stage { position: absolute; left: 50%; bottom: 0; width: 1440px; height: 828px; transform-origin: 50% 100%; }
+.lo-stars { position: absolute; left: 0; top: 0; width: 2px; height: 2px; border-radius: 50%; background: #f3f1ea; opacity: .7;
+  box-shadow: 120px 60px #f3f1ea, 260px 140px #bcb9ae, 420px 40px #f3f1ea, 560px 110px #bcb9ae, 700px 70px #f3f1ea, 880px 30px #bcb9ae, 1010px 120px #f3f1ea,
+    1150px 56px #bcb9ae, 1280px 150px #f3f1ea, 1360px 40px #bcb9ae, 60px 190px #bcb9ae, 340px 230px #f3f1ea, 990px 230px #bcb9ae; }
+.lo-cloud { position: absolute; width: 300px; height: 60px; border-radius: 50%; animation: lodrift 46s linear infinite;
+  background: radial-gradient(ellipse at 50% 60%, rgba(243, 241, 234, .11), transparent 70%); }
+.lo-cloud.c1 { top: 200px; left: 900px; }
+.lo-cloud.c2 { top: 330px; left: 200px; animation-duration: 62s; opacity: .7; }
+.lo-cloud.c3 { top: 130px; left: 420px; animation-duration: 54s; opacity: .5; }
+@keyframes lodrift { from { transform: translateX(0); } to { transform: translateX(-1700px); } }
+.lo-svg { position: absolute; left: 0; top: 0; width: 1440px; height: 828px; pointer-events: none; }
+.lo-trail { fill: none; stroke: #f3f1ea; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.go .lo-trail { animation: lodraw 3.7s cubic-bezier(.5, 0, .85, .5) forwards, logone 1.6s 4.4s ease-out forwards; }
+@keyframes lodraw { to { stroke-dashoffset: 0; } }
+@keyframes logone { to { opacity: 0; } }
+.lo-run { position: absolute; left: -3000px; right: -3000px; bottom: 0; height: 106px; border-top: 1px solid rgba(250, 246, 236, .1); background: linear-gradient(#1b1a18, #121110); }
+.lo-lights { position: absolute; left: 0; right: 0; top: 10px; height: 8px; animation: lochase .7s linear infinite;
+  background: radial-gradient(circle, #f0c77d 3px, transparent 4px) 0 0 / 44px 8px repeat-x; }
+.lo-lights.b { top: auto; bottom: 10px; }
+@keyframes lochase { to { background-position: 44px 0; } }
+.lo-center { position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1px;
+  background: repeating-linear-gradient(90deg, rgba(243, 241, 234, .55) 0 46px, transparent 46px 92px); }
+.lo-plane { position: absolute; left: 0; top: 0; width: 150px; height: 56px; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .45));
+  offset-path: path("M120 716 L700 716 C880 716 980 690 1100 590 C1240 474 1340 330 1600 130"); offset-rotate: auto; offset-anchor: 50% 88%; offset-distance: 0%; }
+.go .lo-plane { animation: lofly 3.7s cubic-bezier(.5, 0, .85, .5) forwards; }
+@keyframes lofly { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+
+.lo-after { display: none; }
+.landed .lo-after { display: block; }
+.lo-cong { position: absolute; left: 0; right: 0; top: 70px; margin: 0; text-align: center; font: 400 38px var(--serif, Georgia, serif); letter-spacing: -.01em;
+  color: var(--text, #f3f1ea); animation: lofade .7s .1s ease-out both; }
+.lo-fw { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: transparent; opacity: 0; pointer-events: none;
+  animation: lobang 2.8s ease-out 4 both; }
+@keyframes lobang { 0% { transform: translateY(160px) scale(.08); opacity: 0; } 8% { opacity: 1; } 18% { transform: translateY(0) scale(.08); opacity: 1; }
+  70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1); opacity: 0; } }
+/* Monday Arrivals: the departed row, the header, then each task with its own status */
+.lo-board { position: absolute; left: 50%; top: 150px; width: 700px; margin-left: -350px; border-radius: 12px; overflow: hidden; perspective: 900px;
+  background: #121110; border: 1px solid rgba(250, 246, 236, .1); }
+.lo-h, .lo-r { display: grid; grid-template-columns: 64px minmax(0, 1fr) 190px; gap: 16px; align-items: center; padding: 0 18px; }
+.lo-h { height: 38px; background: #1a1917; color: #a3a097; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+.lo-r { position: relative; isolation: isolate; height: 56px; border-top: 1px solid rgba(250, 246, 236, .07); transform-origin: 50% 0;
+  font: 500 16px/1.4 var(--lo-mono); color: #f3f1ea; }
+.lo-r::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, .55); }
+.lo-dep { border-top: 0; }
+.lo-flip { animation: loflip .55s cubic-bezier(.3, .7, .3, 1) both; }
+@keyframes loflip { 0% { transform: rotateX(-90deg); opacity: 0; } 55% { transform: rotateX(14deg); opacity: 1; } 100% { transform: none; opacity: 1; } }
+.lo-g { width: 44px; height: 34px; border-radius: 5px; background: #2a2926; display: grid; place-items: center; font-weight: 700; }
+.lo-c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lo-d { color: #a3a097; text-transform: uppercase; white-space: nowrap; text-align: right; }
+@media (prefers-reduced-motion: reduce) {
+  .lo-plane, .lo-trail { display: none; }
+  .lo-sky *, .lo-sky { animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+  .lo-fw { display: none; }
+}

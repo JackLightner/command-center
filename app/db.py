@@ -4593,8 +4593,11 @@ def wrapup_candidates(for_day=None, limit=8):
 
 
 def _plan_rows(c, plan_date):
-    return _rows(c.execute("SELECT task_id, title, position FROM daily_plans "
-                           "WHERE kind='plan' AND plan_date=? ORDER BY position", (plan_date,)))
+    """The picks for a day, each with the task's own status / project / due date / priority as it is now."""
+    return _rows(c.execute(
+        "SELECT p.task_id, p.title, p.position, t.status, t.project, t.due_date, t.priority "
+        "FROM daily_plans p LEFT JOIN tasks t ON t.id=p.task_id "
+        "WHERE p.kind='plan' AND p.plan_date=? ORDER BY p.position", (plan_date,)))
 
 
 def _session_summary(c, day):
@@ -4621,11 +4624,16 @@ def wrapup_facts(day=None):
     rollover()
     day = _check_date(day) or _today()
     nd = next_working_day(_d(day)).isoformat()
-    cands = wrapup_candidates(nd)
+    cands = wrapup_candidates(nd, 15)
     with tx() as c:
         completed_tasks = _rows(c.execute(
             TASK_SELECT + " WHERE tasks.status='Completed' AND date(tasks.completed_at)=? ORDER BY tasks.completed_at",
             (day,)), _task_out)
+        focus = {r[0]: r[1] for r in c.execute(
+            "SELECT task_id, COALESCE(SUM(focused_seconds),0) FROM focus_sessions "
+            "WHERE day=? AND task_id IS NOT NULL GROUP BY task_id", (day,))}
+        for t in completed_tasks:
+            t["focus_seconds"] = int(focus.get(t["id"], 0))
         subs_done = _rows(c.execute(
             "SELECT s.*, t.title AS parent_title FROM subtasks s JOIN tasks t ON t.id=s.task_id "
             "WHERE s.status='Completed' AND date(s.completed_at)=? ORDER BY s.completed_at", (day,)))

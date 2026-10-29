@@ -22,7 +22,7 @@ PRINT_NOTE_OUT = os.path.join(ROOT, "web", "print-note.html")
 
 HEAD_ADD = ('<link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#1f1e1c">\n'   # installable app
-            '<link rel="stylesheet" href="live.css">\n<link rel="stylesheet" href="wrapup.css">\n'
+            '<link rel="stylesheet" href="live.css">\n<link rel="stylesheet" href="wrapup.css">\n<link rel="stylesheet" href="liftoff.css">\n'
             '<link rel="stylesheet" href="reorder.css">\n<link rel="stylesheet" href="campaigns.css">\n'
             '<link rel="stylesheet" href="notebook.css">\n<link rel="stylesheet" href="boards.css">\n'
             '<link rel="stylesheet" href="admin.css">\n<link rel="stylesheet" href="usage.css">\n<link rel="stylesheet" href="collapse.css">\n'
@@ -33,7 +33,7 @@ BODY_ADD = ('<div id="live-splash" role="status">Loading your dashboard…</div>
             '<button id="live-retry">Try again</button></div>\n'
             '<div id="live-offline" role="status">Can’t reach the server. Your latest changes are '
             'not saved yet. Retrying…</div>\n')
-SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script>\n'
+SCRIPT_ADD = ('<script src="live.js"></script>\n<script src="wrapup.js"></script>\n<script src="liftoff.js"></script>\n'
               '<script src="reorder.js"></script>\n<script src="campaigns.js"></script>\n'
               '<script src="admin.js"></script>\n<script src="usage.js"></script>\n<script src="collapse.js"></script>\n'
               '<script src="focus.js"></script>\n<script src="track.js"></script>\n'   # page events, after every wrapper it reads

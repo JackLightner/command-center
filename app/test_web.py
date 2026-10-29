@@ -22,13 +22,14 @@ assert page.status_code == 200
 assert '<script src="live.js"></script>' in html and html.index("live.js") > html.rindex("<script>"), \
     "live.js must load after the mockup's own script"
 assert 'href="live.css"' in html and 'class="live-loading"' in html and 'id="live-fatal"' in html
-assert html.count("<script src=") == 9 and "</body>" in html
+assert html.count("<script src=") == 10 and "</body>" in html
 assert html.index('src="campaigns.js"') > html.index('src="live.js"'), "campaigns.js builds on live.js"
 assert 'href="campaigns.css"' in html
 assert html.index('src="reorder.js"') > html.index('src="live.js"'), "reorder.js builds on live.js"
 assert html.index('src="wrapup.js"') > html.index('src="live.js"'), "wrapup.js builds on live.js"
+assert html.index('src="liftoff.js"') > html.index('src="wrapup.js"') and 'href="liftoff.css"' in html, "liftoff.js plays after wrapup.js"
 for name, marker in (("live.js", "syncAll"), ("live.css", "live-loading"), ("wrapup.js", "makePicker"),
-                     ("wrapup.css", "wr-slot"), ("reorder.js", "rd-grip"), ("reorder.css", "rd-ghost"),
+                     ("wrapup.css", "wr-slot"), ("liftoff.js", "__liftoff"), ("liftoff.css", "lo-plane"), ("reorder.js", "rd-grip"), ("reorder.css", "rd-ghost"),
                      ("campaigns.js", "v-campaigns"), ("campaigns.css", "cmp-row")):
     r = c.get("/" + name, headers=H)
     assert r.status_code == 200 and marker in r.get_data(as_text=True), name
@@ -169,6 +170,18 @@ clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
 assert not clash, "wrapup.css reuses class names the mockup already styles: " + ", ".join(clash)
 assert "wu-" not in open(os.path.join(ROOT, "web", "wrapup.css"), encoding="utf-8").read().replace("#wu", ""), \
     "wrapup.css must not use the mockup's wu- prefix"
+
+ours = set(re.findall(r"\.(lo-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "liftoff.css"), encoding="utf-8").read()))
+clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
+assert not clash, "liftoff.css reuses class names the mockup already styles: " + ", ".join(clash)
+# the Wrap up screen: two steps then liftoff; the pieces wrapup.js, liftoff.js and track.js hook each other by name
+wjs0 = open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read()
+ljs = open(os.path.join(ROOT, "web", "liftoff.js"), encoding="utf-8").read()
+for marker in ("Pre-Flight Checks", "Taxi For Liftoff", "__liftoff.play", "next_plan", "focus_seconds", "pg-next", "wuBar"):
+    assert marker in wjs0, "wrapup.js lost " + marker
+for marker in ("Congratulations, you", "Arrivals", "DEPARTED", "prefers-reduced-motion", "onLift", "Escape"):
+    assert marker in ljs or marker in open(os.path.join(ROOT, "web", "liftoff.css"), encoding="utf-8").read(), "liftoff lost " + marker
+assert "'#v-wrapup [data-act]'" in open(os.path.join(ROOT, "web", "track.js"), encoding="utf-8").read(), "track.js counts the wrap-up buttons"
 
 ours = set(re.findall(r"\.(rd-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "reorder.css"), encoding="utf-8").read()))
 clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))

@@ -13,6 +13,18 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.56.0 — 2026-10-28 — Wrap up in two steps, then liftoff
+Wrap up is now Pre-Flight Checks (pick tomorrow's top 3) and Taxi For Liftoff (what got done, a note), and finishing the day sends a plane off.
+### Added
+- A step bar at the top of Wrap up: Pre-Flight Checks, Taxi For Liftoff, Liftoff. Its lines fill as you pick your three and as the day's tasks come in, and each step gets a check.
+- Finishing the day plays a short liftoff the first time: your note is printed, a plane takes off, fireworks go up, and a Monday Arrivals board lists your top 3 with each task's own status (Planned, In progress, Review, Engineering review).
+- The day's finished tasks now show on a departures board with the time, project and how long you focused (hh:mm:ss), under "N tasks departing".
+- The task list under the search box now has page arrows, five tasks at a time, with Campaigns always first. It also works on Today's "Choose your top 3".
+### Changed
+- Your top 3 for the next day is a three-slot board; the search box lists suggestions without filling anything for you. The "Use the suggestions" button on Wrap up is gone.
+- Next only needs a pick when there are tasks to pick from, so you can always end your day.
+- Opening Wrap up after the day is finished goes straight to Taxi For Liftoff with Save changes, and the liftoff does not play again.
+
 ## 0.55.2 — 2026-10-28 — Two years of Klaviyo history
 ### Changed
 - A first Klaviyo pull now goes back two years, so changes against the same weekdays last year work for every period. To extend an existing pull, run `python app/klaviyo.py pull --backfill`.

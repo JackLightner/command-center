@@ -71,7 +71,10 @@ clock.at(2026, 10, 12, 16, 59)
 assert db.get_today()["wrapup"]["due"] is False
 clock.at(2026, 10, 12, 17, 5)
 assert db.get_today()["wrapup"]["due"] is True
+db.log_time(A, 25, "2026-10-12 11:00")
 f = db.wrapup_facts()
+by_title = {t["title"]: t for t in f["completed"]["tasks"]}
+assert by_title["Task A"]["focus_seconds"] == 1500 and by_title["Task B"]["focus_seconds"] == 0, "focus time per finished task"
 assert f["next_day"] == "2026-10-13" and f["next_day_label"] == "Tuesday"
 assert [t["title"] for t in f["completed"]["tasks"]] == ["Task A", "Task B"]
 assert [s["title"] for s in f["completed"]["subtasks"]] == ["A step"] and f["completed"]["subtasks"][0]["parent_title"] == "Parent"
@@ -163,6 +166,10 @@ f = db.wrapup_facts()
 assert f["next_day"] == "2026-10-19" and f["next_day_label"] == "Monday"
 db.save_wrapup(note="Friday note.", next_top3=[G, H], finish=True)
 assert [p["title"] for p in db.wrapup_facts()["next_plan"]] == ["Task G", "Task H"]
+plan = db.wrapup_facts()["next_plan"]
+assert [p["status"] for p in plan] == ["Planned", "Planned"] and "project" in plan[0] and "due_date" in plan[0] and "priority" in plan[0]
+db.update_task(G, status="Engineering review")
+assert db.wrapup_facts()["next_plan"][0]["status"] == "Engineering review", "an arrival shows the task's own status, not a copy"
 
 # ------------------------------------------------ the week's totals and the Friday update's raw material
 clock.at(2026, 10, 16, 18, 0)
