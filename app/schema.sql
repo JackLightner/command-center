@@ -127,7 +127,8 @@ CREATE TABLE IF NOT EXISTS calendar_items (
     loop        TEXT,
     notes       TEXT,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    campaign_id INTEGER                -- campaigns.id (schema v8): a milestone of that campaign
+    campaign_id INTEGER,               -- campaigns.id (schema v8): a milestone of that campaign
+    color       TEXT                   -- schema v20: a name from db.CAL_COLORS; NULL = the default (white)
 );
 
 -- Timed meetings for a single day (the Today timeline; synced from Outlook).

@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -70,6 +70,7 @@ PERIODS = ("yesterday", "7d", "28d", "30d", "90d", "mtd", "ytd", "sem")
 DEFAULT_PERIOD = "30d"
 COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
+CAL_COLORS = ("blue", "teal", "green", "violet", "rose", "yellow", "grey")   # drawn by the front end; no orange (that is for actions)
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
 SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover",
                 "weekly_day", "weekly_time", "weekly_since", "pdf_branding", "klaviyo_pull_time", "klaviyo_metric_id", "liftoff_chances")
@@ -161,6 +162,7 @@ def init_db():
         _migrate_v15_to_v16(conn)
         _migrate_v16_to_v17(conn)
         _migrate_v17_to_v18(conn)
+        _migrate_v19_to_v20(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -391,6 +393,13 @@ def _migrate_v17_to_v18(conn):
                       d.get("picked") or "spin", r[4] or "ui", *(tuple(t) if t else (None, "[]", None, None, None, None, 0))))
 
 
+def _migrate_v19_to_v20(conn):
+    """v20: a calendar item can have a colour (a name from CAL_COLORS; none = the default white). Additive."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(calendar_items)")}
+    if have and "color" not in have:
+        conn.execute("ALTER TABLE calendar_items ADD COLUMN color TEXT")
+
+
 def _split_person(raw):
     m = re.match(r"^\s*(.*?)\s*\((.*)\)\s*$", str(raw))
     if m and m.group(1):
@@ -528,7 +537,7 @@ TASK_EDIT = ("title", "loop", "channels", "project", "workstream", "priority", "
 SUB_EDIT = ("title", "priority", "due_date")
 TEST_EDIT = tuple(f for f in TEST_FIELDS if f != "status")
 CAMPAIGN_EDIT = tuple(f for f in CAMPAIGN_FIELDS if f != "project")      # a new project is logged as campaign_project
-CAL_EDIT = ("title", "kind", "start_date", "end_date", "loop", "notes", "campaign_id")
+CAL_EDIT = ("title", "kind", "start_date", "end_date", "loop", "notes", "campaign_id", "color")
 
 
 def _logval(field, v):
@@ -3149,6 +3158,15 @@ def _cal_item_check(kind, title, start, end):
     return start, end
 
 
+def _check_color(color):
+    if color is None or str(color).strip() == "":
+        return None
+    v = str(color).strip().lower()
+    if v not in CAL_COLORS:
+        raise DashboardError(f"color must be one of {', '.join(CAL_COLORS)} (or empty for the default), got {color!r}")
+    return v
+
+
 def _check_campaign(c, campaign_id):
     if campaign_id in (None, "", 0):
         return None
@@ -3162,23 +3180,24 @@ def _check_campaign(c, campaign_id):
 
 
 def add_calendar_item(title, start_date, end_date=None, kind="event", loop=None, notes=None,
-                      campaign_id=None):
-    """A manual calendar item. With campaign_id it is a milestone of that campaign."""
+                      campaign_id=None, color=None):
+    """A manual calendar item. With campaign_id it is a milestone of that campaign. color: one of CAL_COLORS."""
     start, end = _cal_item_check(kind, title, start_date, end_date)
     _check(loop, LOOPS, "loop")
+    color = _check_color(color)
     with tx() as c:
         cid = _check_campaign(c, campaign_id)
         cur = c.execute(
-            "INSERT INTO calendar_items (kind,title,start_date,end_date,loop,notes,campaign_id) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (kind, str(title).strip(), start, end, loop, _text(notes), cid))
+            "INSERT INTO calendar_items (kind,title,start_date,end_date,loop,notes,campaign_id,color) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (kind, str(title).strip(), start, end, loop, _text(notes), cid, color))
         _log(c, "calendar_item_added", "calendar_item", cur.lastrowid, str(title).strip(), type=kind,
              start_date=start, campaign_id=cid)
         return _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (cur.lastrowid,)))
 
 
 def update_calendar_item(item_id, **fields):
-    allowed = ("title", "start_date", "end_date", "kind", "loop", "notes", "campaign_id")
+    allowed = ("title", "start_date", "end_date", "kind", "loop", "notes", "campaign_id", "color")
     for k in fields:
         if k not in allowed:
             raise DashboardError(f"unknown calendar field '{k}'")
@@ -3190,9 +3209,10 @@ def update_calendar_item(item_id, **fields):
         start, end = _cal_item_check(merged["kind"], merged["title"], merged["start_date"], merged["end_date"])
         _check(merged["loop"], LOOPS, "loop")
         cid = _check_campaign(c, merged["campaign_id"])
-        c.execute("""UPDATE calendar_items SET kind=?,title=?,start_date=?,end_date=?,loop=?,notes=?,campaign_id=?
+        color = _check_color(merged.get("color"))
+        c.execute("""UPDATE calendar_items SET kind=?,title=?,start_date=?,end_date=?,loop=?,notes=?,campaign_id=?,color=?
                      WHERE id=?""", (merged["kind"], str(merged["title"]).strip(), start, end,
-                                     merged["loop"], _text(merged["notes"]), cid, item_id))
+                                     merged["loop"], _text(merged["notes"]), cid, color, item_id))
         new_row = _one(c.execute("SELECT * FROM calendar_items WHERE id=?", (item_id,)))
         _log_changes(c, "calendar_item_edited", "calendar_item", item_id, new_row["title"],
                      _changes(row, new_row, [k for k in CAL_EDIT if k in fields]), campaign_id=new_row["campaign_id"])
@@ -3231,7 +3251,7 @@ def get_calendar(start, end, include_closed=False, campaign_id=None):
             for r in c.execute("SELECT * FROM calendar_items WHERE campaign_id=?", (cid,)):
                 items.append({"source": "manual", "id": r["id"], "campaign_id": cid, "kind": r["kind"],
                               "title": r["title"], "start": r["start_date"], "end": r["end_date"],
-                              "loop": r["loop"], "notes": r["notes"]})
+                              "loop": r["loop"], "notes": r["notes"], "color": r["color"]})
             for t in _rows(c.execute(
                     TASK_STAR + " WHERE campaign_id=? AND (start_date IS NOT NULL OR due_date IS NOT NULL)",
                     (cid,)), _task_out):
@@ -3244,7 +3264,7 @@ def get_calendar(start, end, include_closed=False, campaign_id=None):
             for r in c.execute("SELECT * FROM calendar_items"):
                 items.append({"source": "manual", "id": r["id"], "kind": r["kind"], "title": r["title"],
                               "start": r["start_date"], "end": r["end_date"], "loop": r["loop"],
-                              "notes": r["notes"], "campaign_id": r["campaign_id"]})
+                              "notes": r["notes"], "campaign_id": r["campaign_id"], "color": r["color"]})
             banded = set()                                # a campaign's own project would just repeat its band
             for cp in _rows(c.execute("SELECT * FROM campaigns WHERE start_date IS NOT NULL "
                                       "OR end_date IS NOT NULL"), _campaign_out):

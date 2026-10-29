@@ -13,6 +13,13 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.61.0 — 2026-10-29 — Colors for key dates
+Key dates (like Phase 1 / Phase 2) can have a color so they stand out on the calendar.
+### Added
+- Pick a color when you add or edit a key date: blue, teal, green, violet, rose, yellow or grey (or the default white). The bar or chip and its text use it, the Key dates list shows a matching edge, and the main Calendar page shows the same color.
+### Changed
+- The hover card over a calendar task lists the owner, then the status, then the workstream, with no stray dots, and a finished task shows just a check and its date.
+
 ## 0.60.1 — 2026-10-29 — Easier to read calendar hovers and day panel
 ### Changed
 - The hover card over a calendar task shows the owner's initials instead of their name, and the status with the same icon as the task pills.

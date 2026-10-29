@@ -153,7 +153,9 @@ async def main():
             assert len(items(await s.call_tool("list_tasks", {"campaign_id": camp["id"]}))) == 1
             ms = data(await s.call_tool("add_calendar_item", {"title": "Preview week", "start_date": "2026-11-16",
                                                               "campaign_id": camp["id"]}))
-            assert ms["campaign_id"] == camp["id"]
+            assert ms["campaign_id"] == camp["id"] and ms["color"] is None
+            assert data(await s.call_tool("update_calendar_item", {"item_id": ms["id"], "color": "teal"}))["color"] == "teal"
+            assert data(await s.call_tool("update_calendar_item", {"item_id": ms["id"], "color": ""}))["color"] is None
             got = data(await s.call_tool("get_campaign", {"campaign_id": camp["id"]}))
             assert got["health"]["total"] == 1 and got["tasks"][0]["id"] == ct["id"] and \
                 got["health"]["milestones"][0]["title"] == "Preview week"

@@ -827,7 +827,7 @@ def calendar_add():
     b = body()
     return jsonify(db.add_calendar_item(b.get("title"), b.get("start_date"), b.get("end_date"),
                                         b.get("kind", "event"), b.get("loop"), b.get("notes"),
-                                        b.get("campaign_id"))), 201
+                                        b.get("campaign_id"), b.get("color"))), 201
 
 
 @app.patch("/api/calendar/items/<int:iid>")

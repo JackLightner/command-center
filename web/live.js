@@ -235,7 +235,7 @@
   function parentSid(s) { var p = taskById(s._pid); return p && p._sid; }
 
   function mkEvent(a) {
-    var e = { id: 'E' + a.id, t: a.title, s: a.start, e: a.end };
+    var e = { id: 'E' + a.id, t: a.title, s: a.start, e: a.end, col: a.color || '' };   // col: a colour name, set from a campaign's key dates (read-only here, not in FE)
     hid(e, '_sid', a.id); hid(e, '_o', snapshot(e, FE));
     return e;
   }

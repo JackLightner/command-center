@@ -199,7 +199,17 @@
   function tip(title, sub, html) { return '<span class="cmp-tip" role="tooltip"><b>' + esc(title) + '</b>' + (html ? '<span class="cmp-tm">' + sub + '</span>' : sub ? esc(sub) : '') + '</span>'; }
   function stIc(col) { return '<span class="cmp-sb s' + col + '" title="' + esc(STATUS_OF[col]) + '">' + statusIcon(col) + '</span>'; }   // the same status icon as the task pills
   function whoIcons(x) { return ownsOf(x).slice(0, 3).map(avatar).join(''); }                                                        // owners as initials, not names
-  function tipLine(parts) { return parts.filter(Boolean).join('<i class="cmp-sep">·</i>'); }
+  function tipLine(parts) { return parts.filter(Boolean).join(''); }   // the flex gap spaces them
+
+  var COLORS = ['blue', 'teal', 'green', 'violet', 'rose', 'yellow', 'grey'];                  // same names as db.CAL_COLORS
+  function cc(color) { return COLORS.indexOf(color) >= 0 ? ' cmp-c cmp-c-' + color : ''; }     // an unknown name (an older or newer build) stays white
+  function swatchesHTML(sel) {
+    sel = COLORS.indexOf(sel) >= 0 ? sel : '';
+    return '<span class="cmp-sw" role="radiogroup" aria-label="Color" data-color="' + sel + '">' + [''].concat(COLORS).map(function (n) {
+      var label = n ? n.charAt(0).toUpperCase() + n.slice(1) : 'Default';
+      return '<button type="button" class="cmp-swb' + (n ? ' cmp-c-' + n : ' none') + '" role="radio" data-sw="' + n + '" aria-checked="' + (sel === n) + '" aria-label="' + label + '" title="' + label + '"></button>';
+    }).join('') + '</span>';
+  }
 
   function ownChip(x) {                                              // the owner's initials at the end of a calendar chip (+n when there are more)
     var o = ownsOf(x); if (!o.length) return '';
@@ -221,7 +231,7 @@
     var out = '<div class="cmp-pop' + (right ? ' r' : '') + '" role="dialog" aria-label="' + esc(md(day)) + '" tabindex="-1"><div class="cmp-ph"><b>' + esc(md(day)) + '</b><span>' + plural(ts.length, 'task') + '</span>' +
       '<button class="btn ghost sm" data-act="day-close" aria-label="Close">' + icon('x') + '</button></div><div class="cmp-pb">';
     if (ks.length) out += '<div class="cmp-pk">' + ks.map(function (m) {
-      return '<span class="cmp-ev ms">' + esc(m.title) + '</span>';
+      return '<span class="cmp-ev ms' + cc(m.color) + '">' + esc(m.title) + '</span>';
     }).join('') + '</div>';
     who.forEach(function (k) {
       var list = by[k].slice().sort(function (a, b) { return wsAt(a) - wsAt(b) || (a.col === 4) - (b.col === 4); }), last = null;
@@ -239,7 +249,7 @@
 
   /* Key dates: Ready by (set in Details) and the campaign's own calendar items, in date order. */
   function keyDates(c) {
-    var ks = milestones(c).map(function (m) { return { id: m.id, title: m.title, start: m.start_date, end: m.end_date }; });
+    var ks = milestones(c).map(function (m) { return { id: m.id, title: m.title, start: m.start_date, end: m.end_date, color: m.color || '' }; });
     if (c.ready_by) ks.push({ id: 0, title: 'Ready by', start: c.ready_by, end: c.ready_by });
     return ks.sort(function (a, b) { return a.start.localeCompare(b.start) || a.id - b.id; });
   }
@@ -294,13 +304,13 @@
     if (c.opened_at) put(c.opened_at.slice(0, 10), { cls: 'mute', t: 'Opened', tt: 'Campaign opened', ts: md(c.opened_at) });
     keyDates(c).forEach(function (m) {
       if (m.end > m.start) { ranges.push(m); return; }                 // a range is drawn as a bar across its days, not a chip
-      put(m.start, { cls: 'ms', km: m.id, t: m.title, tt: m.title, ts: md(m.start) + ' · ' + untilText(m.start) });
+      put(m.start, { cls: 'ms' + cc(m.color), km: m.id, t: m.title, tt: m.title, ts: md(m.start) + ' · ' + untilText(m.start) });
     });
     tasksOf(c.id).forEach(function (x) {
       var done = isoOfDone(x), due = isoOfDue(x), where = x.ws ? ' · ' + x.ws : '';
-      if (done) (dots[done] = dots[done] || []).push({ id: x.id, tt: x.t, tsh: tipLine([stIc(4) + 'Finished ' + esc(md(done)), whoIcons(x), where && esc(x.ws)]) });
+      if (done) (dots[done] = dots[done] || []).push({ id: x.id, tt: x.t, tsh: tipLine([whoIcons(x) && '<span class="cmp-ow">' + whoIcons(x) + '</span>', stIc(4) + esc(md(done)), where && '<span>' + esc(x.ws) + '</span>']) });
       else if (due) put(due, { cls: 'tk' + (soon(x) ? ' att' : ''), id: x.id, dot: x.col ? 'ip' : 'pl', own: ownChip(x), t: x.t, tt: x.t,
-        tsh: tipLine([stIc(x.col) + esc(STATUS_OF[x.col]), whoIcons(x), where && esc(x.ws), 'Due ' + esc(whenText(daysTo(due)))]) });
+        tsh: tipLine([whoIcons(x) && '<span class="cmp-ow">' + whoIcons(x) + '</span>', stIc(x.col) + esc(STATUS_OF[x.col]), where && '<span>' + esc(x.ws) + '</span>', '<span>Due ' + esc(whenText(daysTo(due))) + '</span>']) });
     });
     function chip(e) {
       var go = e.id ? ' data-task="' + esc(e.id) + '" role="link" tabindex="0"' : e.km ? ' data-km="' + e.km + '" role="button" tabindex="0"' : '';
@@ -327,7 +337,7 @@
     function bar(s) {
       var n = s.b - s.a + 1, l = s.pv ? 9 : 0, rr = s.nx ? 9 : 0, m = s.m;
       return '<span class="cmp-tp cmp-rg cmp-go' + (s.pv ? ' pv' : '') + (s.nx ? ' nx' : '') + '" data-km="' + m.id + '" role="button" tabindex="0" style="top:' + s.lane * 26 + 'px;left:' + -l + 'px;width:calc(' + n + ' * 100% + ' + ((n - 1) * 19 + l + rr) + 'px)">' +
-        '<span class="cmp-ev ms"><span class="cmp-et">' + esc(m.title) + '</span></span>' +
+        '<span class="cmp-ev ms' + cc(m.color) + '"><span class="cmp-et">' + esc(m.title) + '</span></span>' +
         tip(m.title, md(m.start) + ' – ' + md(m.end) + ' · ' + (m.start <= t0 && m.end >= t0 ? 'Now' : untilText(m.start))) + '</span>';
     }
     var end = addDays(r.s, r.weeks * 7 - 1);
@@ -357,16 +367,16 @@
     var out = '<section class="live cmp-card" aria-label="Key dates"><div class="live-h"><h2>Key dates</h2>' + (ks.length ? '<span class="live-n">' + ks.length + '</span>' : '') +
       '<button class="btn ghost sm cmp-add" data-act="kd-add" aria-expanded="' + !!C.addKD + '">' + icon('plus') + 'Add</button></div>';
     if (C.addKD) out += '<form class="cmp-kdf" data-form="milestone"><input name="title" placeholder="Key date" aria-label="Key date name" autocomplete="off" data-focus>' +
-      '<input type="date" name="start_date" aria-label="Date"><label class="cmp-kdr"><span>to</span><input type="date" name="end_date" aria-label="Last day, if it runs over several days"></label><span class="cmp-kdb"><button class="btn sm" type="button" data-act="kd-cancel">Cancel</button>' +
+      '<input type="date" name="start_date" aria-label="Date"><label class="cmp-kdr"><span>to</span><input type="date" name="end_date" aria-label="Last day, if it runs over several days"></label>' + swatchesHTML('') + '<span class="cmp-kdb"><button class="btn sm" type="button" data-act="kd-cancel">Cancel</button>' +
       '<button class="btn sm cmp-wh" type="submit">Add</button></span></form>';
     out += ks.map(function (m) {
       if (m.id && C.editM === m.id) {
         return '<div class="cmp-kdf" data-mid="' + m.id + '"><input data-m="title" value="' + esc(m.title) + '" aria-label="Key date name" autocomplete="off">' +
-          '<input type="date" data-m="start" value="' + esc(m.start) + '" aria-label="Date"><label class="cmp-kdr"><span>to</span><input type="date" data-m="end" value="' + (m.end > m.start ? esc(m.end) : '') + '" aria-label="Last day, if it runs over several days"></label><span class="cmp-kdb"><button class="btn sm" data-act="m-cancel">Cancel</button>' +
+          '<input type="date" data-m="start" value="' + esc(m.start) + '" aria-label="Date"><label class="cmp-kdr"><span>to</span><input type="date" data-m="end" value="' + (m.end > m.start ? esc(m.end) : '') + '" aria-label="Last day, if it runs over several days"></label>' + swatchesHTML(m.color) + '<span class="cmp-kdb"><button class="btn sm" data-act="m-cancel">Cancel</button>' +
           '<button class="btn sm cmp-wh" data-act="m-save">Save</button></span></div>';
       }
       var p = md(m.start).split(' ');
-      return '<div class="cmp-kd' + (m.end < today() ? ' past' : '') + '"' + (m.id ? ' data-mid="' + m.id + '"' : '') + '>' +
+      return '<div class="cmp-kd' + (m.end < today() ? ' past' : '') + cc(m.color) + '"' + (m.id ? ' data-mid="' + m.id + '"' : '') + '>' +
         '<span class="cmp-kdd"><small>' + esc(p[0].toUpperCase()) + '</small><b>' + esc(p[1]) + '</b></span><span class="cmp-kdt">' + esc(m.title) + (m.end > m.start ? '<small>' + esc(md(m.start) + ' – ' + md(m.end)) + '</small>' : '') + '</span><em>' + (m.end > m.start && m.start <= today() && m.end >= today() ? 'Now' : untilText(m.start)) + '</em>' +
         '<span class="cmp-wa">' + (m.id ? '<button class="btn ghost sm" data-act="m-edit" aria-label="Edit ' + esc(m.title) + '">' + icon('pen') + '</button>' +
           '<button class="btn ghost sm" data-act="m-del" aria-label="Remove ' + esc(m.title) + '">' + icon('x') + '</button>' : '') + '</span></div>';
@@ -515,6 +525,15 @@
     patch(c.id, o).then(function () { chromeBits(); if (/_date$|ready_by/.test(f)) draw(); }, fail);
   }
 
+  /* ---- the main Calendar page shows an event's colour too ---- */
+  function paintEvents() {
+    document.querySelectorAll('#v-calendar [data-ev]').forEach(function (n) {
+      var e = EVENTS.filter(function (z) { return z.id === n.dataset.ev; })[0], k = e && e.col;
+      if (COLORS.indexOf(k) >= 0) n.classList.add('cmp-c', 'cmp-c-' + k);
+    });
+  }
+  window.renderCalendar = (function (orig) { return function () { var r = orig.apply(this, arguments); paintEvents(); return r; }; })(window.renderCalendar);
+
   /* ---- from the calendar to the board ---- */
   function findRow(id) {
     var n = view.querySelectorAll('#ptable .mrow[data-id="' + id + '"], #pboard .card[data-id="' + id + '"]'), i;
@@ -555,6 +574,8 @@
     if (C.dayOpen && !t.closest('.cmp-pop') && !t.closest('[data-act=day-open]')) {      // a click anywhere else puts the day panel away
       C.dayOpen = null; var pp = view.querySelector('.cmp-pop'); if (pp) pp.remove();
     }
+    var sw = t.closest('[data-sw]');
+    if (sw) { var grp = sw.parentNode; grp.dataset.color = sw.dataset.sw; grp.querySelectorAll('[data-sw]').forEach(function (b) { b.setAttribute('aria-checked', String(b === sw)); }); return; }
     var tk = t.closest('[data-task]'); if (tk) { jumpTo(tk.dataset.task); return; }
     var km = t.closest('[data-km]');
     if (km) {
@@ -618,9 +639,9 @@
     if (act === 'm-save') {
       var li = b.closest('[data-mid]'), title = li.querySelector('[data-m=title]').value.trim(), start = li.querySelector('[data-m=start]').value;
       if (!title || !start) { toast('A key date needs a name and a date.'); return; }
-      var endv = li.querySelector('[data-m=end]').value || start;
+      var endv = li.querySelector('[data-m=end]').value || start, colv = li.querySelector('.cmp-sw').dataset.color || '';
       if (endv < start) { toast('The last day is before the first day.'); return; }
-      api('PATCH', '/calendar/items/' + li.dataset.mid, { title: title, start_date: start, end_date: endv })
+      api('PATCH', '/calendar/items/' + li.dataset.mid, { title: title, start_date: start, end_date: endv, color: colv })
         .then(function () { C.editM = null; return refresh(); }, fail);
       return;
     }
@@ -700,7 +721,7 @@
     } else if (kind === 'milestone') {
       if (!fd.title || !fd.start_date) { toast('A key date needs a name and a date.'); return; }
       if (fd.end_date && fd.end_date < fd.start_date) { toast('The last day is before the first day.'); return; }
-      api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.end_date || fd.start_date, kind: 'event', campaign_id: c.id })
+      api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.end_date || fd.start_date, kind: 'event', campaign_id: c.id, color: f.querySelector('.cmp-sw').dataset.color || '' })
         .then(function () { C.addKD = false; return refresh(); }, fail);
     } else if (kind === 'comment') {
       if (!fd.body) return;

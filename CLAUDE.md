@@ -223,6 +223,11 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `draw` calls `revealTask` once the board is mounted, which opens the task's group (`gSet`), turns off Hide completed,
   clears filters and the Timeline view only if the row isn't showing, then scrolls and flashes `.cmp-hl`. `data-km` edits a
   key date; the Key dates form has an optional last day (`end_date`; no server change, calendar items always had one).
+  Colour (schema v20, 0.61): `calendar_items.color` is a name from `db.CAL_COLORS` (blue teal green violet rose yellow grey; NULL = white,
+  no orange: that is for actions), checked by `_check_color` (empty clears it), carried by `add_/update_calendar_item`, `get_calendar`,
+  health.milestones, API `color` and MCP `color`. campaigns.js `COLORS` / `cc()` / `swatchesHTML` draw the picker (`.cmp-sw`, in the
+  key date form and edit row) and the classes `cmp-c cmp-c-<name>` set `--kc` / `--kt` (fill, text); `paintEvents` wraps
+  `renderCalendar` to colour the main Calendar page's event pills from `EVENTS[].col` (live.js `mkEvent`, read-only, not in `FE`).
   Plus a campaign tag on task rows / Today's Top 3 / a Today strip.
   Tasks live in the board's TASKS global with `cid` / `ws` (tracked in live.js `FT`, so edits save like any
   task field); campaign details, key dates and notes go straight to the API, then `settle()` + `pull(true)`.

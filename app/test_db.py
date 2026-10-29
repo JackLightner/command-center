@@ -244,6 +244,12 @@ db.add_calendar_item("Semester kickoff", "2026-10-12", "2026-10-13", loop="GL1",
 assert raises(db.add_calendar_item, "x", "2026-10-12", "2026-10-11")
 assert raises(db.add_calendar_item, "x", "2026-10-12", kind="bogus")
 ev = db.add_calendar_item("Conference", "2026-10-20")
+assert ev["color"] is None, "no colour = the default"
+assert db.update_calendar_item(ev["id"], color="Blue")["color"] == "blue", "colour names are lower-cased"
+assert [i["color"] for i in db.get_calendar("2026-10-20", "2026-10-20") if i.get("title") == "Conference"] == ["blue"]
+assert raises(db.update_calendar_item, ev["id"], color="orange"), "orange is not in the palette"
+assert db.update_calendar_item(ev["id"], color="")["color"] is None, "an empty colour goes back to the default"
+assert db.add_calendar_item("Tinted", "2026-10-21", color="teal")["color"] == "teal" and raises(db.add_calendar_item, "x", "2026-10-21", color="pink")
 assert ev["end_date"] == "2026-10-20"
 db.update_calendar_item(ev["id"], end_date="2026-10-22")
 assert raises(db.update_calendar_item, ev["id"], end_date="2026-10-01")

@@ -917,22 +917,25 @@ def ingest_search_tables(start: str, end: str, queries: list[dict], pages: list[
 @mcp.tool()
 def add_calendar_item(title: str, start_date: str, end_date: str | None = None,
                       kind: str = "event", loop: str | None = None,
-                      notes: str | None = None, campaign_id: int | None = None) -> dict:
+                      notes: str | None = None, campaign_id: int | None = None,
+                      color: str | None = None) -> dict:
     """Add a date-range calendar item (kind: event|proj|test). Tests and projects already
     appear from their own dates, so use this for one-off events. With campaign_id it is a
-    milestone of that campaign (shown on the campaign's Overview and Calendar)."""
-    return db.add_calendar_item(title, start_date, end_date, kind, loop, notes, campaign_id)
+    milestone of that campaign (shown on the campaign's Overview and Calendar). color: blue,
+    teal, green, violet, rose, yellow or grey (none = the default white)."""
+    return db.add_calendar_item(title, start_date, end_date, kind, loop, notes, campaign_id, color)
 
 
 @mcp.tool()
 def update_calendar_item(item_id: int, title: str | None = None, start_date: str | None = None,
                          end_date: str | None = None, kind: str | None = None,
                          loop: str | None = None, notes: str | None = None,
-                         campaign_id: int | None = None) -> dict:
-    """Update only the fields you pass (campaign_id=0 detaches it from its campaign)."""
+                         campaign_id: int | None = None, color: str | None = None) -> dict:
+    """Update only the fields you pass (campaign_id=0 detaches it from its campaign; color=""
+    goes back to the default white)."""
     given = {k: v for k, v in dict(title=title, start_date=start_date, end_date=end_date,
                                    kind=kind, loop=loop, notes=notes,
-                                   campaign_id=campaign_id).items() if v is not None}
+                                   campaign_id=campaign_id, color=color).items() if v is not None}
     return db.update_calendar_item(item_id, **given)
 
 

@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 19
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -473,5 +473,20 @@ with db.tx() as c:
     assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
 assert db.log_ui_events([{"kind": "view", "view": "today", "seconds": 3}]) == {"saved": 1}
 print("v18 -> latest migration passed")
+
+# ---- a version-19 database: calendar items have no colour column; they keep their rows and get a null colour
+path19 = os.path.join(tempfile.mkdtemp(), "v19.db")
+db.DB_PATH = path19
+db.init_db()
+db.add_calendar_item("Phase 1", "2026-11-02", "2026-11-06")
+conn = sqlite3.connect(path19)
+conn.executescript("ALTER TABLE calendar_items DROP COLUMN color; PRAGMA user_version = 19;")
+conn.close()
+db.init_db()
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert tuple(c.execute("SELECT title, color FROM calendar_items").fetchone()) == ("Phase 1", None)
+assert db.update_calendar_item(1, color="blue")["color"] == "blue"
+print("v19 -> latest migration passed")
 
 print("migration test passed")

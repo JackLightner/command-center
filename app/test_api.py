@@ -230,6 +230,9 @@ it = call("post", "/api/calendar/items", json={"title": "Kickoff", "start_date":
 assert call("patch", f"/api/calendar/items/{it['id']}", json={"end_date": "2026-10-14"}).json["end_date"] == "2026-10-14"
 assert any(i["title"] == "Kickoff" for i in call("get", "/api/calendar?start=2026-10-01&end=2026-10-31").json)
 assert call("get", "/api/calendar?start=2026-10-01").status_code == 400
+assert call("patch", f"/api/calendar/items/{it['id']}", json={"color": "violet"}).json["color"] == "violet"
+assert call("patch", f"/api/calendar/items/{it['id']}", json={"color": "orange"}).status_code == 400
+assert [i["color"] for i in call("get", "/api/calendar?start=2026-10-01&end=2026-10-31").json if i["title"] == "Kickoff"] == ["violet"]
 assert call("delete", f"/api/calendar/items/{it['id']}").json["deleted"] == it["id"]
 
 # today, loops, weekly, meta
