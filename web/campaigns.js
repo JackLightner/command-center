@@ -15,7 +15,7 @@
   var S = L.state, api = L.api;
 
   var C = { sel: null, tab: 'overview', pstates: {}, closing: false, creating: false,
-    adding: false, addQ: '', editM: null, addKD: false, calOff: 0, detOpen: false };
+    adding: false, addQ: '', editM: null, addKD: false, calOff: 0, detOpen: false, dayOpen: null, popFocus: false, focusTask: null };
   var TABS = [['overview', 'Overview'], ['tasks', 'Tasks'], ['notes', 'Notes']];
   var view, body;
 
@@ -101,10 +101,11 @@
 
   /* ============================================================ routing */
   function parseHash() {
-    var m = /^#campaigns(?:\/(\d+))?(?:\/([a-z]+))?/.exec(location.hash || '');
+    var m = /^#campaigns(?:\/(\d+))?(?:\/([a-z]+))?(?:\/([A-Za-z0-9._-]+))?/.exec(location.hash || '');
     if (!m) return false;
     if (m[1]) C.sel = +m[1];
     if (m[1]) C.tab = (m[2] && TABS.some(function (t) { return t[0] === m[2]; })) ? m[2] : 'overview';   // #campaigns/3 is Overview; the old /calendar link lands there too
+    if (m[1] && C.tab === 'tasks' && m[3]) C.focusTask = m[3];       // #campaigns/3/tasks/K12 opens the board on that task
     return true;
   }
   function go(id, tab) { location.hash = '#campaigns/' + id + (tab && tab !== 'overview' ? '/' + tab : ''); }
@@ -134,6 +135,8 @@
     body = view.querySelector('.cmp-body');
     if (c && C.tab === 'tasks') projEnter(c); else projLeave();
     var n = view.querySelector('[data-focus]'); if (n) { n.focus(); n.removeAttribute('data-focus'); }
+    if (C.popFocus) { var pp = view.querySelector('.cmp-pop'); if (pp) pp.focus({ preventScroll: true }); C.popFocus = false; }
+    if (C.focusTask && c && C.tab === 'tasks') { var ft = C.focusTask; C.focusTask = null; revealTask(ft); }
   }
 
   function chromeBits() {
@@ -195,6 +198,42 @@
   function soon(x) { var d = isoOfDue(x); return x.col !== 4 && !!d && daysTo(d) <= 1; }
   function tip(title, sub) { return '<span class="cmp-tip" role="tooltip"><b>' + esc(title) + '</b>' + (sub ? esc(sub) : '') + '</span>'; }
 
+  function ownChip(x) {                                              // the owner's initials at the end of a calendar chip (+n when there are more)
+    var o = ownsOf(x); if (!o.length) return '';
+    return '<span class="cmp-own" aria-hidden="true">' + esc(o[0]) + (o.length > 1 ? '<small>+' + (o.length - 1) + '</small>' : '') + '</span>';
+  }
+
+  /* Everything on one day, by owner and then workstream. A task with two owners is listed under each (like Group by Owner on
+     the board); no owner goes last, so does "No workstream". Rows jump to the task on the board. */
+  function dayPanel(c, day, right) {
+    var ts = tasksOf(c.id).filter(function (x) { return isoOfDone(x) === day || (x.col !== 4 && isoOfDue(x) === day); });
+    var ks = keyDates(c).filter(function (m) { return m.start <= day && m.end >= day; });
+    var wsn = c.workstreams || [], by = {}, who = [];
+    ts.forEach(function (x) {
+      var o = ownsOf(x); if (!o.length) o = [''];
+      o.forEach(function (k) { if (!by[k]) { by[k] = []; who.push(k); } by[k].push(x); });
+    });
+    who.sort(function (a, b) { return !a ? 1 : !b ? -1 : personName(a).localeCompare(personName(b)); });
+    function wsAt(x) { var i = wsn.indexOf(x.ws); return i < 0 ? 999 : i; }
+    var out = '<div class="cmp-pop' + (right ? ' r' : '') + '" role="dialog" aria-label="' + esc(md(day)) + '" tabindex="-1"><div class="cmp-ph"><b>' + esc(md(day)) + '</b><span>' + plural(ts.length, 'task') + '</span>' +
+      '<button class="btn ghost sm" data-act="day-close" aria-label="Close">' + icon('x') + '</button></div><div class="cmp-pb">';
+    if (ks.length) out += '<div class="cmp-pk">' + ks.map(function (m) {
+      return '<span class="cmp-ev ms">' + esc(m.title) + '</span>';
+    }).join('') + '</div>';
+    who.forEach(function (k) {
+      var list = by[k].slice().sort(function (a, b) { return wsAt(a) - wsAt(b) || (a.col === 4) - (b.col === 4); }), last = null;
+      out += '<section class="cmp-pg"><h3>' + (k ? avatar(k) + esc(firstName(k)) : '<span class="av none">·</span>Unassigned') + '<span>' + list.length + '</span></h3>';
+      list.forEach(function (x) {
+        var name = wsAt(x) === 999 ? 'No workstream' : x.ws;
+        if (name !== last) { out += (last === null ? '' : '</ul>') + '<p class="cmp-pw">' + esc(name) + '</p><ul>'; last = name; }
+        out += '<li><button class="cmp-pr" data-task="' + esc(x.id) + '"><i class="cmp-d ' + (x.col === 4 ? 'dn' : x.col ? 'ip' : 'pl') + '"></i><span>' + esc(x.t) + '</span><em>' + (x.col === 4 ? 'Done' : esc(STATUS_OF[x.col])) + '</em></button></li>';
+      });
+      out += '</ul></section>';
+    });
+    if (!ts.length && !ks.length) out += '<p class="cmp-pe">Nothing on this day.</p>';
+    return out + '</div></div>';
+  }
+
   /* Key dates: Ready by (set in Details) and the campaign's own calendar items, in date order. */
   function keyDates(c) {
     var ks = milestones(c).map(function (m) { return { id: m.id, title: m.title, start: m.start_date, end: m.end_date }; });
@@ -246,19 +285,47 @@
   }
 
   function calendarHTML(c) {
-    var r = calRange(c), t0 = today(), ev = {}, dots = {}, k;
+    var r = calRange(c), t0 = today(), ev = {}, dots = {}, k, w;
     function put(day, e) { (ev[day] = ev[day] || []).push(e); }
+    var ranges = [];
     if (c.opened_at) put(c.opened_at.slice(0, 10), { cls: 'mute', t: 'Opened', tt: 'Campaign opened', ts: md(c.opened_at) });
     keyDates(c).forEach(function (m) {
-      put(m.start, { cls: 'ms', t: m.title, tt: m.title, ts: md(m.start) + (m.end !== m.start ? ' – ' + md(m.end) : '') + ' · ' + untilText(m.start) });
+      if (m.end > m.start) { ranges.push(m); return; }                 // a range is drawn as a bar across its days, not a chip
+      put(m.start, { cls: 'ms', km: m.id, t: m.title, tt: m.title, ts: md(m.start) + ' · ' + untilText(m.start) });
     });
     tasksOf(c.id).forEach(function (x) {
-      var done = isoOfDone(x), due = isoOfDue(x), where = x.ws ? ' · ' + x.ws : '';
-      if (done) (dots[done] = dots[done] || []).push({ tt: x.t, ts: 'Finished ' + md(done) + where });
-      else if (due) put(due, { cls: 'tk' + (soon(x) ? ' att' : ''), dot: x.col ? 'ip' : 'pl', t: x.t, tt: x.t, ts: STATUS_OF[x.col] + where + ' · Due ' + whenText(daysTo(due)) });
+      var done = isoOfDone(x), due = isoOfDue(x), where = x.ws ? ' · ' + x.ws : '', who = ownsOf(x).map(firstName).join(', ');
+      if (done) (dots[done] = dots[done] || []).push({ id: x.id, tt: x.t, ts: 'Finished ' + md(done) + (who ? ' · ' + who : '') + where });
+      else if (due) put(due, { cls: 'tk' + (soon(x) ? ' att' : ''), id: x.id, dot: x.col ? 'ip' : 'pl', own: ownChip(x), t: x.t, tt: x.t,
+        ts: STATUS_OF[x.col] + (who ? ' · ' + who : '') + where + ' · Due ' + whenText(daysTo(due)) });
     });
     function chip(e) {
-      return '<span class="cmp-tp"><span class="cmp-ev ' + e.cls + '">' + (e.dot ? '<i class="cmp-d ' + e.dot + '"></i>' : '') + esc(e.t) + '</span>' + tip(e.tt, e.ts) + '</span>';
+      var go = e.id ? ' data-task="' + esc(e.id) + '" role="link" tabindex="0"' : e.km ? ' data-km="' + e.km + '" role="button" tabindex="0"' : '';
+      return '<span class="cmp-tp' + (go ? ' cmp-go' : '') + '"' + go + '><span class="cmp-ev ' + e.cls + '">' + (e.dot ? '<i class="cmp-d ' + e.dot + '"></i>' : '') +
+        '<span class="cmp-et">' + esc(e.t) + '</span>' + (e.own || '') + '</span>' + tip(e.tt, e.ts) + '</span>';
+    }
+    /* Ranges: one bar per week row, in lanes so two ranges never overlap. The bar hangs in the first cell it covers and is
+       as wide as the cells it spans (19px = a cell's side padding plus the 1px line); a piece that carries on over the
+       week's edge reaches the cell edge and gets a square end and an arrow. */
+    var lanes = [], segAt = {};
+    for (w = 0; w < r.weeks; w++) {
+      var w0 = addDays(r.s, w * 7), w1 = addDays(w0, 6), segs = [], laneEnd = [];
+      ranges.forEach(function (m) {
+        if (m.end < w0 || m.start > w1) return;
+        segs.push({ m: m, a: Math.max(0, daysBetween(w0, m.start)), b: Math.min(6, daysBetween(w0, m.end)), pv: m.start < w0, nx: m.end > w1 });
+      });
+      segs.sort(function (p, q) { return p.a - q.a || (q.b - q.a) - (p.b - p.a) || p.m.id - q.m.id; });
+      segs.forEach(function (s) {
+        var l = 0; while (laneEnd[l] !== undefined && laneEnd[l] >= s.a) l++;
+        laneEnd[l] = s.b; s.lane = l; (segAt[w * 7 + s.a] = segAt[w * 7 + s.a] || []).push(s);
+      });
+      lanes[w] = laneEnd.length;
+    }
+    function bar(s) {
+      var n = s.b - s.a + 1, l = s.pv ? 9 : 0, rr = s.nx ? 9 : 0, m = s.m;
+      return '<span class="cmp-tp cmp-rg cmp-go' + (s.pv ? ' pv' : '') + (s.nx ? ' nx' : '') + '" data-km="' + m.id + '" role="button" tabindex="0" style="top:' + s.lane * 26 + 'px;left:' + -l + 'px;width:calc(' + n + ' * 100% + ' + ((n - 1) * 19 + l + rr) + 'px)">' +
+        '<span class="cmp-ev ms"><span class="cmp-et">' + esc(m.title) + '</span></span>' +
+        tip(m.title, md(m.start) + ' – ' + md(m.end) + ' · ' + (m.start <= t0 && m.end >= t0 ? 'Now' : untilText(m.start))) + '</span>';
     }
     var end = addDays(r.s, r.weeks * 7 - 1);
     var out = '<section class="cmp-cal-s" aria-label="Calendar"><div class="sec-h"><h2>Calendar</h2><span class="cmp-nv">' +
@@ -267,12 +334,16 @@
       '<button class="btn ghost sm" data-act="cal-next" aria-label="Later weeks">' + icon('chev') + '</button></span></div>';
     out += '<div class="cmp-calbox"><div class="cmp-cal">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(function (w) { return '<span class="cmp-dw">' + w + '</span>'; }).join('');
     for (k = 0; k < r.weeks * 7; k++) {
-      var day = addDays(r.s, k), dn = +day.slice(8), es = ev[day] || [], ds = dots[day] || [];
+      var day = addDays(r.s, k), dn = +day.slice(8), es = ev[day] || [], ds = dots[day] || [], wi = Math.floor(k / 7), sg = segAt[k] || [];
       var shown = es.length > 3 ? es.slice(0, 2) : es, rest = es.slice(shown.length);
-      out += '<div class="cmp-cd' + (day === t0 ? ' td' : '') + (k < 7 ? ' top' : '') + (k === r.weeks * 7 - 7 ? ' bl' : k === r.weeks * 7 - 1 ? ' br' : '') + '"><span class="cmp-num"><b>' + dn + '</b>' +
-        (dn === 1 || k === 0 ? '<em>' + esc(md(day).split(' ')[0]) + '</em>' : '') + '</span>' + shown.map(chip).join('') +
-        (rest.length ? '<span class="cmp-tp"><span class="cmp-ev mute">+' + rest.length + ' more</span>' + tip(rest.map(function (e) { return e.t; }).join(', '), '') + '</span>' : '') +
-        (ds.length ? '<div class="cmp-dots">' + ds.map(function (x) { return '<span class="cmp-tp"><i></i>' + tip(x.tt, x.ts) + '</span>'; }).join('') + '</div>' : '') + '</div>';
+      var busy = es.length || ds.length || ranges.some(function (m) { return m.start <= day && m.end >= day; }), open = C.dayOpen === day;
+      out += '<div class="cmp-cd' + (day === t0 ? ' td' : '') + (k < 7 ? ' top' : '') + (k === r.weeks * 7 - 7 ? ' bl' : k === r.weeks * 7 - 1 ? ' br' : '') + '"><span class="cmp-num">' +
+        (busy ? '<b class="cmp-dn" data-act="day-open" data-day="' + day + '" role="button" tabindex="0" aria-expanded="' + open + '" title="Everything on ' + esc(md(day)) + '">' + dn + '</b>' : '<b>' + dn + '</b>') +
+        (dn === 1 || k === 0 ? '<em>' + esc(md(day).split(' ')[0]) + '</em>' : '') + '</span>' +
+        (lanes[wi] ? '<span class="cmp-lane" style="height:' + lanes[wi] * 26 + 'px">' + sg.map(bar).join('') + '</span>' : '') + shown.map(chip).join('') +
+        (rest.length ? '<button class="cmp-ev mute cmp-more" data-act="day-open" data-day="' + day + '" aria-expanded="' + open + '" aria-haspopup="dialog">+' + rest.length + ' more</button>' : '') +
+        (ds.length ? '<div class="cmp-dots">' + ds.map(function (x) { return '<span class="cmp-tp cmp-go" data-task="' + esc(x.id) + '" role="link" tabindex="0"><i></i>' + tip(x.tt, x.ts) + '</span>'; }).join('') + '</div>' : '') +
+        (open ? dayPanel(c, day, k % 7 >= 4) : '') + '</div>';
     }
     return out + '</div></div></section>';
   }
@@ -283,17 +354,17 @@
     var out = '<section class="live cmp-card" aria-label="Key dates"><div class="live-h"><h2>Key dates</h2>' + (ks.length ? '<span class="live-n">' + ks.length + '</span>' : '') +
       '<button class="btn ghost sm cmp-add" data-act="kd-add" aria-expanded="' + !!C.addKD + '">' + icon('plus') + 'Add</button></div>';
     if (C.addKD) out += '<form class="cmp-kdf" data-form="milestone"><input name="title" placeholder="Key date" aria-label="Key date name" autocomplete="off" data-focus>' +
-      '<input type="date" name="start_date" aria-label="Date"><span class="cmp-kdb"><button class="btn sm" type="button" data-act="kd-cancel">Cancel</button>' +
+      '<input type="date" name="start_date" aria-label="Date"><label class="cmp-kdr"><span>to</span><input type="date" name="end_date" aria-label="Last day, if it runs over several days"></label><span class="cmp-kdb"><button class="btn sm" type="button" data-act="kd-cancel">Cancel</button>' +
       '<button class="btn sm cmp-wh" type="submit">Add</button></span></form>';
     out += ks.map(function (m) {
       if (m.id && C.editM === m.id) {
         return '<div class="cmp-kdf" data-mid="' + m.id + '"><input data-m="title" value="' + esc(m.title) + '" aria-label="Key date name" autocomplete="off">' +
-          '<input type="date" data-m="start" value="' + esc(m.start) + '" aria-label="Date"><span class="cmp-kdb"><button class="btn sm" data-act="m-cancel">Cancel</button>' +
+          '<input type="date" data-m="start" value="' + esc(m.start) + '" aria-label="Date"><label class="cmp-kdr"><span>to</span><input type="date" data-m="end" value="' + (m.end > m.start ? esc(m.end) : '') + '" aria-label="Last day, if it runs over several days"></label><span class="cmp-kdb"><button class="btn sm" data-act="m-cancel">Cancel</button>' +
           '<button class="btn sm cmp-wh" data-act="m-save">Save</button></span></div>';
       }
       var p = md(m.start).split(' ');
       return '<div class="cmp-kd' + (m.end < today() ? ' past' : '') + '"' + (m.id ? ' data-mid="' + m.id + '"' : '') + '>' +
-        '<span class="cmp-kdd"><small>' + esc(p[0].toUpperCase()) + '</small><b>' + esc(p[1]) + '</b></span><span class="cmp-kdt">' + esc(m.title) + '</span><em>' + untilText(m.start) + '</em>' +
+        '<span class="cmp-kdd"><small>' + esc(p[0].toUpperCase()) + '</small><b>' + esc(p[1]) + '</b></span><span class="cmp-kdt">' + esc(m.title) + (m.end > m.start ? '<small>' + esc(md(m.start) + ' – ' + md(m.end)) + '</small>' : '') + '</span><em>' + (m.end > m.start && m.start <= today() && m.end >= today() ? 'Now' : untilText(m.start)) + '</em>' +
         '<span class="cmp-wa">' + (m.id ? '<button class="btn ghost sm" data-act="m-edit" aria-label="Edit ' + esc(m.title) + '">' + icon('pen') + '</button>' +
           '<button class="btn ghost sm" data-act="m-del" aria-label="Remove ' + esc(m.title) + '">' + icon('x') + '</button>' : '') + '</span></div>';
     }).join('');
@@ -441,9 +512,54 @@
     patch(c.id, o).then(function () { chromeBits(); if (/_date$|ready_by/.test(f)) draw(); }, fail);
   }
 
+  /* ---- from the calendar to the board ---- */
+  function findRow(id) {
+    var n = view.querySelectorAll('#ptable .mrow[data-id="' + id + '"], #pboard .card[data-id="' + id + '"]'), i;
+    for (i = 0; i < n.length; i++) if (n[i].getClientRects().length) return n[i];
+    return null;
+  }
+  function jumpTo(id) {
+    var c = cur(), x = c && taskById(id);
+    if (!c) return;
+    if (!x || x.cid !== c.id) { C.dayOpen = null; toast('That task is no longer in this campaign.'); draw(); return; }
+    C.dayOpen = null; C.tab = 'tasks'; C.focusTask = id;
+    var h = '#campaigns/' + c.id + '/tasks/' + encodeURIComponent(id);
+    if (location.hash === h) draw(); else location.hash = h;
+  }
+  /* Show the row, and undo whatever hides it (Hide completed, a filter or search, a closed group, the Timeline view),
+     only when it isn't already there. */
+  function revealTask(id) {
+    var x = taskById(id), row = findRow(id), why = '';
+    if (!row && x) {
+      if (x.col === 4 && P.hideDone) { P.hideDone = false; why = 'Showing completed tasks.'; }
+      if (P.q || loopFilter || [P.who, P.st, P.pr, P.lp, P.ch].some(function (o) { return o && Object.keys(o).length; })) {
+        P.q = ''; P.who = {}; P.st = {}; P.pr = {}; P.lp = {}; P.ch = {}; loopFilter = null; why = 'Filters cleared to show it.';
+      }
+      groupsFor(scopeTasks()).forEach(function (g) { if (g.items.some(function (i) { return i.id === id; })) gSet(0, g.key, true); });   // open its group
+      applyState(pstate()); renderProjects(); renderGantt();
+      row = findRow(id);
+      if (!row && pMode !== 'table') { setPMode('table'); renderProjects(); row = findRow(id); }
+      if (row && why) toast(why);
+    }
+    if (!row) { toast('Couldn’t find that task on the board.'); return; }
+    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    row.classList.remove('cmp-hl'); void row.offsetWidth; row.classList.add('cmp-hl');
+    setTimeout(function () { row.classList.remove('cmp-hl'); }, 2600);
+  }
+
   function onClick(e) {
     var t = e.target;
-    var sel = t.closest('[data-sel]'); if (sel) { closePop(); C.closing = false; C.editM = null; C.addKD = false; C.calOff = 0; go(+sel.dataset.sel, C.tab); return; }
+    if (C.dayOpen && !t.closest('.cmp-pop') && !t.closest('[data-act=day-open]')) {      // a click anywhere else puts the day panel away
+      C.dayOpen = null; var pp = view.querySelector('.cmp-pop'); if (pp) pp.remove();
+    }
+    var tk = t.closest('[data-task]'); if (tk) { jumpTo(tk.dataset.task); return; }
+    var km = t.closest('[data-km]');
+    if (km) {
+      C.editM = +km.dataset.km; C.addKD = false; C.dayOpen = null; draw();
+      var ef = view.querySelector('.cmp-kdf[data-mid]'); if (ef) { ef.scrollIntoView({ block: 'nearest' }); var fi = ef.querySelector('input'); if (fi) fi.focus(); }
+      return;
+    }
+    var sel =t.closest('[data-sel]'); if (sel) { closePop(); C.closing = false; C.editM = null; C.addKD = false; C.dayOpen = null; C.calOff = 0; go(+sel.dataset.sel, C.tab); return; }
     var tb = t.closest('[data-tab]'); if (tb) { C.closing = false; C.tab = tb.dataset.tab; var c0 = cur(); if (c0) go(c0.id, C.tab); return; }
     var gt = t.closest('[data-go-tab]'); if (gt) { C.tab = gt.dataset.goTab; var c2 = cur(); if (c2) go(c2.id, C.tab); return; }
     var b = t.closest('[data-act]'); if (!b) return;
@@ -490,15 +606,18 @@
     }
     if (act === 'kd-add') { C.addKD = !C.addKD; C.editM = null; draw(); return; }
     if (act === 'kd-cancel') { C.addKD = false; draw(); return; }
-    if (act === 'cal-prev' || act === 'cal-next') { C.calOff += act === 'cal-next' ? 4 : -4; draw(); return; }
-    if (act === 'cal-reset') { C.calOff = 0; draw(); return; }
+    if (act === 'day-open') { C.dayOpen = C.dayOpen === b.dataset.day ? null : b.dataset.day; C.popFocus = !!C.dayOpen; draw(); return; }
+    if (act === 'day-close') { C.dayOpen = null; draw(); return; }
+    if (act === 'cal-prev' || act === 'cal-next') { C.dayOpen = null; C.calOff += act === 'cal-next' ? 4 : -4; draw(); return; }
+    if (act === 'cal-reset') { C.dayOpen = null; C.calOff = 0; draw(); return; }
     if (act === 'm-edit') { C.editM = +b.closest('[data-mid]').dataset.mid; C.addKD = false; draw(); return; }
     if (act === 'm-cancel') { C.editM = null; draw(); return; }
     if (act === 'm-save') {
       var li = b.closest('[data-mid]'), title = li.querySelector('[data-m=title]').value.trim(), start = li.querySelector('[data-m=start]').value;
       if (!title || !start) { toast('A key date needs a name and a date.'); return; }
-      var old = milestones(c).filter(function (m) { return m.id === +li.dataset.mid; })[0], len = old ? daysBetween(old.start_date, old.end_date) : 0;
-      api('PATCH', '/calendar/items/' + li.dataset.mid, { title: title, start_date: start, end_date: addDays(start, len) })
+      var endv = li.querySelector('[data-m=end]').value || start;
+      if (endv < start) { toast('The last day is before the first day.'); return; }
+      api('PATCH', '/calendar/items/' + li.dataset.mid, { title: title, start_date: start, end_date: endv })
         .then(function () { C.editM = null; return refresh(); }, fail);
       return;
     }
@@ -552,8 +671,10 @@
       e.preventDefault(); C.tab = n; if (c3) go(c3.id, n);
       setTimeout(function () { var b = view.querySelector('[data-tab=' + n + ']'); if (b) b.focus(); }, 80);
     }
+    if ((e.key === 'Enter' || e.key === ' ') && t.matches('[role=link][data-task], [role=button][data-km], [role=button][data-act=day-open]')) { e.preventDefault(); t.click(); return; }
     if (e.key === 'Escape') {
-      if (C.closing) { C.closing = false; draw(); }
+      if (C.dayOpen) { C.dayOpen = null; draw(); }
+      else if (C.closing) { C.closing = false; draw(); }
       else if (C.creating) { C.creating = false; draw(); }
       else if (C.adding) { C.adding = false; draw(); }
       else if (C.addKD || C.editM) { C.addKD = false; C.editM = null; draw(); }
@@ -575,7 +696,8 @@
       patch(c.id, { workstreams: (c.workstreams || []).concat([fd.name]) }).then(function () { draw(); var i = view.querySelector('[data-form=ws] input'); if (i) i.focus(); }, fail);
     } else if (kind === 'milestone') {
       if (!fd.title || !fd.start_date) { toast('A key date needs a name and a date.'); return; }
-      api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.start_date, kind: 'event', campaign_id: c.id })
+      if (fd.end_date && fd.end_date < fd.start_date) { toast('The last day is before the first day.'); return; }
+      api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.end_date || fd.start_date, kind: 'event', campaign_id: c.id })
         .then(function () { C.addKD = false; return refresh(); }, fail);
     } else if (kind === 'comment') {
       if (!fd.body) return;
@@ -875,7 +997,7 @@
 
   /* ============================================================ wire up */
   mount();
-  function onRoute() { if (parseHash()) { C.closing = false; C.editM = null; C.addKD = false; } draw(); }
+  function onRoute() { if (parseHash()) { C.closing = false; C.editM = null; C.addKD = false; C.dayOpen = null; } draw(); }
   window.addEventListener('hashchange', onRoute);
   document.addEventListener('live:ready', function () { parseHash(); draw(); });
   document.addEventListener('live:render', function () { if (!L.editing()) draw(); else chromeBits(); });

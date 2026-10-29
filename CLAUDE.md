@@ -215,6 +215,14 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   items, white chips; open tasks on their due day; finished tasks as dots on their `dd` day; every item has a hover `.cmp-tip`),
   Details (objective lives here) and Delete; down the right Key dates (add / edit / remove = the campaign's calendar items),
   Workstreams and In progress. Orange there only marks a task due tomorrow or sooner (`soon()`).
+  Calendar (0.60): single-day chips (`.cmp-ev`, task chips end in the owner's initials `ownChip`), and key dates with
+  `end > start` drawn by `calendarHTML` as one bar per week row (`.cmp-rg`, lanes packed per week, hung in a `.cmp-lane`
+  spacer in the first cell it covers, `pv` / `nx` = continues over the week's edge). `+N more` and the day number open
+  `dayPanel` (`C.dayOpen`, an in-cell `.cmp-pop`: owner, then workstream; survives redraws, Esc / outside click closes).
+  Anything with `data-task` jumps to the board: `jumpTo` sets `#campaigns/<id>/tasks/<task id>` (`parseHash` -> `C.focusTask`),
+  `draw` calls `revealTask` once the board is mounted, which opens the task's group (`gSet`), turns off Hide completed,
+  clears filters and the Timeline view only if the row isn't showing, then scrolls and flashes `.cmp-hl`. `data-km` edits a
+  key date; the Key dates form has an optional last day (`end_date`; no server change, calendar items always had one).
   Plus a campaign tag on task rows / Today's Top 3 / a Today strip.
   Tasks live in the board's TASKS global with `cid` / `ws` (tracked in live.js `FT`, so edits save like any
   task field); campaign details, key dates and notes go straight to the API, then `settle()` + `pull(true)`.

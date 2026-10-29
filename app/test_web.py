@@ -211,6 +211,14 @@ assert not clash, "reorder.css reuses class names the mockup already styles: " +
 ours = set(re.findall(r"\.(cmp-[a-z0-9-]+)", open(os.path.join(ROOT, "web", "campaigns.css"), encoding="utf-8").read()))
 clash = sorted(n for n in ours if re.search(r"\." + re.escape(n) + r"\b", mock))
 assert not clash, "campaigns.css reuses class names the mockup already styles: " + ", ".join(clash)
+# campaign calendar: range bars, owner chips, the day panel and the jump to the board (0.60)
+cj = open(os.path.join(ROOT, "web", "campaigns.js"), encoding="utf-8").read()
+cc = open(os.path.join(ROOT, "web", "campaigns.css"), encoding="utf-8").read()
+for hook in ("dayPanel(", "ownChip(", "jumpTo(", "revealTask(", 'data-act="day-open"', "data-task=", "data-km=", "cmp-lane", "cmp-rg"):
+    assert hook in cj, "campaigns.js lost its calendar hook " + hook
+for fn in ("gSet", "groupsFor", "scopeTasks", "personName", "firstName", "avatar"):
+    assert re.search(r"function " + fn + r"\(", mock), "campaigns.js calendar needs the mockup's " + fn
+assert ".cmp-bx > b" in cc and ".cmp-bx b" not in cc.replace(".cmp-bx > b", ""), "the bar rules must not reach the tooltip's <b> (it showed as a highlight)"
 for el_id in ("ptb", "ptable", "pboard", "pgantt", "newPop", "groupPop", "hidePop", "viewPop", "tbNew", "tbGroup", "tbSearch", "tbSearchBtn", "v-projects"):
     assert 'id="' + el_id + '"' in mock, "campaigns.js moves the Projects board into its Tasks tab and needs #" + el_id
 for fn in ("renderTestsTable", "refreshTests", "renderProjects", "filtersActive", "tFiltersActive", "testById"):

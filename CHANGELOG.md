@@ -13,6 +13,17 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.60.0 — 2026-10-29 — A better campaign calendar
+The calendar on a campaign's Overview now shows who owns what, handles busy days, spans date ranges and takes you to the work.
+### Added
+- Click "+N more" (or the day number) on a busy day to see everything on it, grouped by owner and then by workstream. A task with two owners is listed under each; tasks with no owner come last.
+- Each task on the calendar shows its owner's initials, and its hover card names the owners.
+- A key date can run over several days: add a last day when you add or edit it, and the calendar draws it as a bar across those days (continuing over the week's edge with an arrow). The Key dates list shows the range.
+- Click a task on the calendar, in the day panel or one of the finished dots to open it on the campaign's Tasks board. It opens the workstream, scrolls to the row and highlights it, and clears a filter or Hide completed if one was hiding it. The address `#campaigns/<id>/tasks/<task>` does the same.
+- Click a key date on the calendar to edit it.
+### Fixed
+- The date in the hover card over the Finished and Due bars was drawn as a bright block that was hard to read.
+
 ## 0.59.1 — 2026-10-28 — Icons in the Admin menu
 ### Changed
 - Usage, Settings and Changelog in the Admin menu each have an icon beside them (a line graph, sliders and a stamp).
