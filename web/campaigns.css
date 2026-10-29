@@ -211,13 +211,23 @@ button.cmp-more:hover, button.cmp-more[aria-expanded=true] { color: var(--text);
 .cmp-kdb { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
 .btn.cmp-wh { background: var(--text); color: var(--bg); border-color: transparent; font-weight: 600; }
 .btn.cmp-wh:hover { background: #fff; }
-.cmp-wsr .lt-m { margin: 0 0 10px; color: var(--text-2); }
+.cmp-wsr { position: relative; }
+.cmp-wsr .lt-m { align-items: center; gap: 14px; margin: 0 0 10px; color: var(--text); }
 .cmp-wsr .cmp-wn { flex: 1; min-width: 0; }
+.cmp-wsr.z .lt-m { color: var(--text-2); }
+.cmp-wsr .cmp-wc { flex: none; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.cmp-wsr .cmp-wc b { font-weight: 600; color: var(--text); }
+.cmp-wsr.z .cmp-wc b { color: var(--text-2); }
+.cmp-wsr .lt-p { height: 4px; border-radius: 2px; }
+.cmp-wsr .lt-p i { border-radius: 2px; }
 .cmp-wsr .cmp-wa .btn.sm { height: 24px; padding: 0 6px; }
+/* rename / remove hang over the end of the name (hover only) so every row's lead and count stay in line */
+.cmp-wsr .cmp-wa { position: absolute; top: 9px; right: 108px; padding-left: 18px; background: linear-gradient(90deg, transparent, var(--surface) 18px); }
 /* a workstream's lead: their initials, or a dashed person that only shows on hover; the menu is the people list */
 /* the card clips its children (.live); the lead menu has to hang over its edge */
 .cmp-wscard { overflow: visible; }
 .cmp-ld { flex: none; margin-left: 8px; }
+.cmp-wsr .cmp-ld { width: 26px; margin-left: 0; }
 .cmp-ld .cmp-ldb { display: inline-grid; place-items: center; height: 26px; width: 26px; padding: 0; border-radius: 50%; }
 .cmp-ld .cmp-ldb:hover .av, .cmp-ld .cmp-ldb:focus-visible .av { box-shadow: 0 0 0 2px var(--line-2); }
 .cmp-ld .av .ic { width: 14px; height: 14px; }

@@ -420,10 +420,10 @@
     var out = '<section class="live cmp-card cmp-wscard" aria-label="Workstreams"><div class="live-h"><h2>Workstreams</h2>' + (h.ws.length ? '<span class="live-n">' + h.ws.length + '</span>' : '') + '</div>';
     out += h.ws.map(function (w) {
       var pct = w.total ? Math.round(w.done / w.total * 100) : 0;
-      return '<div class="lt cmp-wsr"><div class="lt-m"><span class="cmp-wn">' + esc(w.name || 'Unassigned') + '</span>' + leadHTML(w) +
+      return '<div class="lt cmp-wsr' + (w.done ? '' : ' z') + '"><div class="lt-m"><span class="cmp-wn">' + esc(w.name || 'Unassigned') + '</span>' + (w.name ? leadHTML(w) : '<span class="cmp-ld"></span>') +
         (w.name ? '<span class="cmp-wa"><button class="btn ghost sm" data-act="ws-rename" data-name="' + esc(w.name) + '" aria-label="Rename ' + esc(w.name) + '">' + icon('pen') + '</button>' +
           '<button class="btn ghost sm" data-act="ws-remove" data-name="' + esc(w.name) + '" aria-label="Remove ' + esc(w.name) + '">' + icon('x') + '</button></span>' : '') +
-        '<span>' + w.done + ' of ' + w.total + '</span></div><div class="lt-p"><i style="--p:' + pct + '%"></i></div></div>';
+        '<span class="cmp-wc"><b>' + w.done + '</b>/' + w.total + '</span></div><div class="lt-p"><i style="--p:' + pct + '%"></i></div></div>';
     }).join('');
     return out + '<form class="cmp-addrow cmp-wsadd" data-form="ws">' + icon('plus') + '<input name="name" placeholder="Add workstream" aria-label="Add workstream" autocomplete="off"></form></section>';
   }

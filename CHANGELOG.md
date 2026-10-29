@@ -13,6 +13,13 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.66.0 — 2026-10-29 — A tidier Workstreams card
+### Changed
+- On a campaign's Overview, the Workstreams card now lines up: names on the left, each lead's initials in one column, and the count on the right as "16/24" with the finished number in bold.
+- The progress bars are thinner, and a workstream with nothing finished yet is dimmed.
+- Rename and remove still appear when you point at a row, but now float over the end of the name instead of pushing the columns around.
+- A workstream's whole name, including "Project:", is one colour.
+
 ## 0.65.0 — 2026-10-29 — A campaign, gathered to share
 The first piece of sharing a campaign with your team as one file. There is nothing to click yet; the export button comes next.
 ### Added
