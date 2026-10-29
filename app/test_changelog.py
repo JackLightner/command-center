@@ -73,6 +73,28 @@ LOG = """@@Channels chart follows the date range (0.34.2)
 assert changelog.lines_added(LOG) == {"0.34.2": 65, "0.30.2": 5, "0.30.1": 0}
 assert changelog.git_lines_added(tempfile.mkdtemp()) == {}                              # not a repo: nothing, no error
 
+# a commit that only flips a file's line endings adds no lines; one real new line adds one (needs git)
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+if shutil.which("git"):
+    repo = tempfile.mkdtemp()
+    def git(*a):
+        return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", *a],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    git("init", "-q")
+    with open(os.path.join(repo, "a.txt"), "wb") as f:
+        f.write(b"one\r\ntwo\r\nthree\r\n")
+    git("add", "."); git("commit", "-q", "-m", "start (1.0.0)")
+    with open(os.path.join(repo, "a.txt"), "wb") as f:
+        f.write(b"one\ntwo\nthree\n")                                                       # endings only
+    git("commit", "-qam", "flip (1.0.1)")
+    with open(os.path.join(repo, "a.txt"), "wb") as f:
+        f.write(b"one\ntwo\nthree\nfour\n")
+    git("commit", "-qam", "one real line (1.1.0)")
+    os.makedirs(os.path.join(repo, ".git", "logs"), exist_ok=True)
+    got = changelog.git_lines_added(repo)
+    assert got.get("1.0.1") == 0 and got.get("1.1.0") == 1, got
+
 # db.get_changelog: what's running vs. what's on disk; a broken file is reported, not raised
 out = db.get_changelog()
 assert out["running"]["version"] == out["latest"] == rel[0]["version"] and not out["restart_needed"]

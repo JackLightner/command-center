@@ -99,7 +99,9 @@ _GIT_CACHE = {}
 
 def git_lines_added(root=None):
     """lines_added() for the repo beside CHANGELOG.md, cached until the next commit. The one impure helper
-    here: it runs git. {} when there is no git or no repo, so the page just leaves the numbers off."""
+    here: it runs git. {} when there is no git or no repo, so the page just leaves the numbers off.
+    Lines that only changed their line ending (CRLF <-> LF) are not counted, so a tool that re-saves a file
+    in the other style can't make a small release look huge."""
     import subprocess
     root = root or os.path.dirname(PATH)
     try:
@@ -109,7 +111,7 @@ def git_lines_added(root=None):
     if _GIT_CACHE.get("stamp") != (root, stamp):
         try:
             # stdin=DEVNULL: under the MCP server, stdin is the protocol pipe and git must not inherit it
-            r = subprocess.run(["git", "-C", root, "log", "--format=@@%s", "--shortstat"], capture_output=True,
+            r = subprocess.run(["git", "-C", root, "log", "--format=@@%s", "--shortstat", "--ignore-space-at-eol"], capture_output=True,
                                stdin=subprocess.DEVNULL, text=True, encoding="utf-8", timeout=20,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             found = lines_added(r.stdout) if r.returncode == 0 else {}

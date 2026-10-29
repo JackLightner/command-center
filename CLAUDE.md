@@ -491,7 +491,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `app/changelog.py` (pure) parses it and refuses anything off-format (versions must go down, dates back, none in the future).
   `db.get_changelog(limit)` returns `running` (the version this process started with), `latest` (on disk now),
   `restart_needed`, `started_at`, `schema_version`, `releases`; a broken file comes back as `error`. Each release has
-  `added` = lines added by the commit whose subject ends "(version)" (`changelog.git_lines_added`, runs `git log`, cached
+  `added` = lines added (line-ending-only changes ignored) by the commit whose subject ends "(version)" (`changelog.git_lines_added`, runs `git log`, cached
   until the next commit; None before Git). The page: a GitHub-style grid of releases per day for the last 53 weeks (click
   a day = just that day), search with highlights, All/Milestones/Features/Fixes (fix = patch number not 0), days and
   releases fold, one collapse-all button. `render()` draws the shell once (keeps the search box's focus), `paint()` the rest. API `GET /api/changelog`,
@@ -581,8 +581,10 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
 - Git: branch `main`, remote `origin` = github.com/JackLightner/command-center (private; push after committing,
   it doubles as the code backup). Branch `feeds` there is separate (orphan): the routine's feed files only, cloned
   at `data/feeds`; never merge it into `main`. `data/`, `logs/` and the generated `web/index.html` are
-  ignored: the database is never committed. `core.autocrlf=false` because files mix LF and CRLF; leave
-  line endings as they are. Commit after each finished change (run `test.bat` first) so any edit can be
+  ignored: the database is never committed. `core.autocrlf=false`; `.gitattributes` makes every text
+  file LF (only `.bat` / `.cmd` / `.ps1` are CRLF, `web/vendor/` is untouched because MANIFEST.txt checksums it), so a tool
+  that saves a file in the other style (this machine's Write tool saves CRLF) is normalized when committed and can't make a
+  diff look like a rewrite. Edit files as usual; never convert endings by hand. Commit after each finished change (run `test.bat` first) so any edit can be
   rolled back.
 - Every finished change adds a `CHANGELOG.md` entry in the same commit: a new feature bumps the middle number, a fix
   the last. Mark a release `— milestone` when it is the first release of a new part of the app: a new place to go

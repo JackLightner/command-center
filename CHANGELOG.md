@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.62.1 — 2026-10-29 — Honest line counts on the Changelog page
+### Fixed
+- The "lines added" figure beside each release no longer counts lines that only changed their line ending. Releases 0.60.0 to 0.62.0 showed thousands of lines for changes of a few hundred; they now show what was really written.
+
 ## 0.62.0 — 2026-10-29 — Notebook pages inside a campaign
 Each campaign's Notes tab is now a full Notebook of its own: folders, pages and sub-pages with all the same formatting.
 ### Added
