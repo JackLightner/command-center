@@ -41,7 +41,10 @@
 @keyframes lobang { 0% { transform: translateY(160px) scale(.08); opacity: 0; } 8% { opacity: 1; } 18% { transform: translateY(0) scale(.08); opacity: 1; }
   70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1); opacity: 0; } }
 /* Monday Arrivals: the departed row, the header, then each task with its own status */
-.lo-board { position: absolute; left: 50%; top: 150px; width: 700px; margin-left: -350px; border-radius: 12px; overflow: hidden; perspective: 900px;
+.lo-col { position: absolute; left: 50%; top: 150px; width: 700px; margin-left: -350px; }
+.lo-cta { display: flex; justify-content: center; margin-top: 26px; animation: lofade .6s 1.4s ease-out both; }
+.lo-cta .btn { height: 44px; padding: 0 26px; font-size: 15px; }
+.lo-board { border-radius: 12px; overflow: hidden; perspective: 900px;
   background: #121110; border: 1px solid rgba(250, 246, 236, .1); }
 .lo-h, .lo-r { display: grid; grid-template-columns: 64px minmax(0, 1fr) 190px; gap: 16px; align-items: center; padding: 0 18px; }
 .lo-h { height: 38px; background: #1a1917; color: #a3a097; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
@@ -159,4 +162,4 @@
 @keyframes ufglow{0%{opacity:0;transform:scale(.4)}40%{opacity:1;transform:scale(1.2)}100%{opacity:0;transform:scale(1.8)}}
 .lo-sky.lo-f-ufo.go .lo-stars{animation:uftw 1s ease-in-out infinite alternate}
 @keyframes uftw{from{opacity:.4}to{opacity:.9}}
-.lo-f-kaiju .lo-board { margin-left: -290px; }
+.lo-f-kaiju .lo-col { margin-left: -290px; }

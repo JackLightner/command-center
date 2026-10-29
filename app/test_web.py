@@ -179,7 +179,7 @@ wjs0 = open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read()
 ljs = open(os.path.join(ROOT, "web", "liftoff.js"), encoding="utf-8").read()
 for marker in ("Pre-Flight Checks", "Taxi For Liftoff", "__liftoff.play", "next_plan", "focus_seconds", "pg-next", "wuBar"):
     assert marker in wjs0, "wrapup.js lost " + marker
-for marker in ("Congratulations, you", "Arrivals", "DEPARTED", "prefers-reduced-motion", "onLift", "Escape"):
+for marker in ("Congratulations, you", "Arrivals", "DEPARTED", "prefers-reduced-motion", "onLift", "Escape", "Back to Today", "hashchange"):
     assert marker in ljs or marker in open(os.path.join(ROOT, "web", "liftoff.css"), encoding="utf-8").read(), "liftoff lost " + marker
 assert "'#v-wrapup [data-act]'" in open(os.path.join(ROOT, "web", "track.js"), encoding="utf-8").read(), "track.js counts the wrap-up buttons"
 # the rare liftoff endings and the Settings page that sets their chances

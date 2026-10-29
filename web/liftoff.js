@@ -6,7 +6,8 @@
      rows    [{title, status}]: the picks for that day with each task's own status
      fate    which ending: normal, or one of the rare ones (missile, kaiju, ufo); see FATES
      onLift  the plane leaves the runway (the third step turns to a check)
-     onClose the scene was closed (Back, Esc)
+     cta     false leaves out the "Back to Today" button under the board (Settings > Preview)
+     onClose the scene was closed (Back, Esc, the button, or going to another page)
    window.__liftoff.pick(chances) chooses the ending: one roll, each rare ending at its percent from Admin > Settings
    (GET /api/liftoff/chances), never a rare one twice in a row. localStorage lo.ending (missile, kaiju, ufo or normal) forces one.
    The scene is drawn on a fixed 1440 x 828 stage that is scaled to fit. Nothing here touches the server.
@@ -94,8 +95,9 @@
       '<div class="lo-run" aria-hidden="true"><div class="lo-lights"></div><div class="lo-center"></div><div class="lo-lights b"></div></div>' +
       '<div class="lo-plane" aria-hidden="true">' + PLANE + '</div>' + F.after +
       '<div class="lo-after">' + (F.fireworks ? fireworks() : '') + '<h2 class="lo-cong">' + esc(F.heading) + '</h2>' +
-      '<div class="lo-board"><div class="lo-r lo-flip lo-dep"><span>' + esc(F.dep) + '</span><span class="lo-d">' + esc(o.time || '') + '</span></div>' +
-      '<div class="lo-h"><span>Slot</span><span>' + esc(o.label || '') + ' Arrivals</span><span>Status</span></div>' + rows + '</div></div></div>' +
+      '<div class="lo-col"><div class="lo-board"><div class="lo-r lo-flip lo-dep"><span>' + esc(F.dep) + '</span><span class="lo-d">' + esc(o.time || '') + '</span></div>' +
+      '<div class="lo-h"><span>Slot</span><span>' + esc(o.label || '') + ' Arrivals</span><span>Status</span></div>' + rows + '</div>' +
+      (o.cta === false ? '' : '<div class="lo-cta"><button class="btn primary" data-lo="today">Back to Today</button></div>') + '</div></div></div>' +
       '<div class="sr" id="loLive" aria-live="polite"></div>';
   }
 
@@ -111,6 +113,7 @@
   function after() {
     if (!O) return;
     O.el.classList.add('landed');
+    at(function () { var c = O && O.el.querySelector('.lo-cta .btn'); if (c) c.focus(); }, 1500);   // Enter goes to Today once it has faded in
     var live = O.el.querySelector('#loLive');
     if (live) live.textContent = 'Day closed at ' + (O.o.time || '') + '. ' + (O.o.label || '') + "'s top 3 is set.";
   }
@@ -121,6 +124,8 @@
     var o = O.o;
     O.timers.forEach(clearTimeout);
     window.removeEventListener('resize', O.onResize);
+    window.removeEventListener('hashchange', O.onHash);
+    document.removeEventListener('click', O.onNav, true);
     document.removeEventListener('keydown', O.onKey, true);
     O.el.remove(); O = null;
     if (!silent && o.onClose) o.onClose();
@@ -139,11 +144,22 @@
     O.onResize = place;
     O.onKey = function (e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'Tab') { e.preventDefault(); var b = el.querySelector('.lo-back'); if (b) b.focus(); }
+      else if (e.key === 'Tab') {                                      // keep the keyboard in the scene: Back, then the button when it is showing
+        e.preventDefault();
+        var all = [].slice.call(el.querySelectorAll('.lo-back, .lo-cta .btn')).filter(function (x) { return x.offsetParent; }), i = all.indexOf(document.activeElement);
+        var nx = all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]; if (nx) nx.focus();
+      }
     };
+    O.onHash = function () { close(); };                              // another page ends the scene
+    O.onNav = function (e) { if (e.target.closest && e.target.closest('.rail a, .rail button')) close(); };   // so does a click on the sidebar, even for this same page
     window.addEventListener('resize', O.onResize);
+    window.addEventListener('hashchange', O.onHash);
+    document.addEventListener('click', O.onNav, true);
     document.addEventListener('keydown', O.onKey, true);
-    el.addEventListener('click', function (e) { if (e.target.closest('[data-lo="back"]')) close(); });
+    el.addEventListener('click', function (e) {
+      if (e.target.closest('[data-lo="back"]')) close();
+      else if (e.target.closest('[data-lo="today"]')) { close(true); location.hash = '#today'; }
+    });
     place();
     var back = el.querySelector('.lo-back'); if (back) back.focus();
     if (reduced()) { if (o.onLift) o.onLift(); after(); }

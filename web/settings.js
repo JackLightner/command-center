@@ -83,7 +83,7 @@
     } else if (b.dataset.st === 'preview' && window.__liftoff) {
       var d = new Date(), t = ((d.getHours() + 11) % 12 + 1) + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + (d.getHours() < 12 ? 'AM' : 'PM');
       window.__liftoff.play({
-        fate: b.dataset.end, bar: page.querySelector('.vhead'), label: 'Tomorrow', time: t,
+        fate: b.dataset.end, cta: false, bar: page.querySelector('.vhead'), label: 'Tomorrow', time: t,
         rows: [{ title: 'Preview: your top 3 would be listed here', status: 'Planned' }],
         onClose: function () { b.focus(); }
       });

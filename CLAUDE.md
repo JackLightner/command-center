@@ -450,7 +450,7 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `__liftoff.pick(chances)` makes one roll per finished day from `GET /api/liftoff/chances` (`db.liftoff_chances()`, MCP `get_liftoff_chances`):
   the `liftoff_chances` setting is JSON `{"missile": 3, "kaiju": 3, "ufo": 3}` (percent each, whole numbers, total at most 100, no row = those
   defaults; `_check_liftoff_chances` validates it); the normal takeoff gets the rest; never a rare ending twice in a row (localStorage `lo.last`);
-  localStorage `lo.ending` forces one; reduced motion is always normal. The day is saved before any scene plays. The ending that played is logged as
+  localStorage `lo.ending` forces one; reduced motion is always normal. The day is saved before any scene plays. The scene closes on Back, Esc, any sidebar click or hash change, and the "Back to Today" button under the board (`cta: false` leaves it out, as Settings' Preview does). The ending that played is logged as
   the page event `action wrapup / liftoff-<ending>`.
 - Admin › Settings (0.57, `#admin/settings`): `web/settings.js` + `settings.css` (classes `st-`, never a bare `st`: the mockup owns that) add an
   `.adm-page` like usage.js. It holds the liftoff chances (inputs save 0.6 s after typing, refused totals over 100 show inline, Reset, and a Preview

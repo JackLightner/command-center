@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.58.0 — 2026-10-28 — Back to Today after the liftoff
+### Added
+- A "Back to Today" button under the arrivals board once it has shown. It takes you to Today, and Enter works as soon as it fades in.
+### Fixed
+- The liftoff no longer stays on screen when you go somewhere else: clicking any page in the sidebar, or any other way of leaving Wrap up, closes it.
+
 ## 0.57.1 — 2026-10-28 — Wrap up without the Still open list
 ### Removed
 - The "Still open" list on Taxi For Liftoff, where you could tick tasks you had finished. Finish a task where you work and it shows up on the departures board.
