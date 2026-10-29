@@ -215,6 +215,8 @@ button.cmp-more:hover, button.cmp-more[aria-expanded=true] { color: var(--text);
 .cmp-wsr .cmp-wn { flex: 1; min-width: 0; }
 .cmp-wsr .cmp-wa .btn.sm { height: 24px; padding: 0 6px; }
 /* a workstream's lead: their initials, or a dashed person that only shows on hover; the menu is the people list */
+/* the card clips its children (.live); the lead menu has to hang over its edge */
+.cmp-wscard { overflow: visible; }
 .cmp-ld { flex: none; margin-left: 8px; }
 .cmp-ld .cmp-ldb { display: inline-grid; place-items: center; height: 26px; width: 26px; padding: 0; border-radius: 50%; }
 .cmp-ld .cmp-ldb:hover .av, .cmp-ld .cmp-ldb:focus-visible .av { box-shadow: 0 0 0 2px var(--line-2); }

@@ -417,7 +417,7 @@
   }
 
   function workstreamsHTML(c, h) {
-    var out = '<section class="live cmp-card" aria-label="Workstreams"><div class="live-h"><h2>Workstreams</h2>' + (h.ws.length ? '<span class="live-n">' + h.ws.length + '</span>' : '') + '</div>';
+    var out = '<section class="live cmp-card cmp-wscard" aria-label="Workstreams"><div class="live-h"><h2>Workstreams</h2>' + (h.ws.length ? '<span class="live-n">' + h.ws.length + '</span>' : '') + '</div>';
     out += h.ws.map(function (w) {
       var pct = w.total ? Math.round(w.done / w.total * 100) : 0;
       return '<div class="lt cmp-wsr"><div class="lt-m"><span class="cmp-wn">' + esc(w.name || 'Unassigned') + '</span>' + leadHTML(w) +

@@ -19,6 +19,10 @@ The first piece of sharing a campaign with your team as one file. There is nothi
 - The app can now gather everything a campaign's page shows, and nothing else, into one frozen copy: its tasks (without your own Top 3 marks), subtasks, comments, links and files, key dates, the people on it, its project, and its Notes pages and Decisions log.
 - Nothing from other campaigns, your Notebook, tests, reports or wrap-up notes goes in, and whiteboards are left out. A copy can leave out the Notes tab altogether.
 
+## 0.64.2 — 2026-10-29 — Workstream lead menu no longer cut off
+### Fixed
+- The menu for choosing a workstream's lead is no longer clipped by the edge of the Workstreams card, and it stays inside the window.
+
 ## 0.64.1 — 2026-10-29 — Workstream lead menu stays on screen
 ### Fixed
 - The menu for choosing a workstream's lead no longer runs off the edge of the window; it moves back inside, or opens upward near the bottom.
