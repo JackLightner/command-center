@@ -9,7 +9,8 @@
 .adm-chev{transform:rotate(-90deg);color:var(--text-3);transition:transform .2s var(--ease)}
 .adm-btn[aria-expanded=true] .adm-chev{transform:rotate(90deg)}
 .adm-menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--surface-3);border:1px solid var(--line-2);border-radius:12px;padding:6px;box-shadow:0 14px 40px rgba(0,0,0,.5);z-index:30}
-.adm-menu a{display:block;padding:9px 12px;border-radius:8px;font-size:14px;color:var(--text)}
+.adm-menu a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;font-size:14px;color:var(--text)}
+.adm-menu a .ic{color:var(--text-2)}
 .adm-menu a:hover,.adm-menu a:focus-visible{background:rgba(250,246,236,.06);outline:none}
 
 /* ---- page */

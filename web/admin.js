@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var ADM = { data: null, loading: null, q: '', type: 'all', pick: null, open: {}, shut: {}, all: false };
-  var MENU = [['Usage', '#admin/usage'], ['Settings', '#admin/settings'], ['Changelog', '#admin/changelog']];
+  var MENU = [['Usage', '#admin/usage', 'report'], ['Settings', '#admin/settings', 'sliders'], ['Changelog', '#admin/changelog', 'clock']];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -26,7 +26,7 @@
     foot.innerHTML = '<button class="adm-btn" id="admBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="admMenu">' +
       ic('user') + '<span>Admin</span>' + '<svg class="ic adm-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>' +
       '<div class="adm-menu" id="admMenu" role="menu" aria-label="Admin" hidden>' +
-      MENU.map(function (m) { return '<a role="menuitem" tabindex="-1" href="' + m[1] + '">' + h(m[0]) + '</a>'; }).join('') + '</div>';
+      MENU.map(function (m) { return '<a role="menuitem" tabindex="-1" href="' + m[1] + '">' + ic(m[2]) + '<span>' + h(m[0]) + '</span></a>'; }).join('') + '</div>';
     rail.appendChild(foot);
     btn = foot.querySelector('#admBtn'); menu = foot.querySelector('#admMenu');
     btn.addEventListener('click', function () { menu.hidden ? openMenu(false) : closeMenu(false); });

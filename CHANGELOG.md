@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.59.1 — 2026-10-28 — Icons in the Admin menu
+### Changed
+- Usage, Settings and Changelog in the Admin menu each have an icon beside them.
+
 ## 0.59.0 — 2026-10-28 — A beat when new numbers land
 At A Glance now rewards fresh data with a short moment, without changing how the cards look.
 ### Added
