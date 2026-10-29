@@ -70,7 +70,7 @@ PERIODS = ("yesterday", "7d", "28d", "30d", "90d", "mtd", "ytd", "sem")
 DEFAULT_PERIOD = "30d"
 COMPARES = ("yoy", "sem", "prev")
 CAL_KINDS = ("event", "proj", "test")
-CAL_COLORS = ("blue", "teal", "green", "violet", "rose", "yellow", "grey")   # drawn by the front end; no orange (that is for actions)
+CAL_COLORS = ("blue", "sky", "teal", "mint", "green", "lime", "yellow", "sand", "rose", "red", "pink", "violet", "indigo", "grey")   # drawn by the front end; no orange (that is for actions)
 COL_TYPES = ("name", "int", "intn", "txt", "delta", "dpt", "share", "money", "status")
 SETTING_KEYS = ("semester_start", "prior_semester_start", "wrapup_time", "last_rollover",
                 "weekly_day", "weekly_time", "weekly_since", "pdf_branding", "klaviyo_pull_time", "klaviyo_metric_id", "liftoff_chances")

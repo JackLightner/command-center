@@ -249,7 +249,7 @@ assert db.update_calendar_item(ev["id"], color="Blue")["color"] == "blue", "colo
 assert [i["color"] for i in db.get_calendar("2026-10-20", "2026-10-20") if i.get("title") == "Conference"] == ["blue"]
 assert raises(db.update_calendar_item, ev["id"], color="orange"), "orange is not in the palette"
 assert db.update_calendar_item(ev["id"], color="")["color"] is None, "an empty colour goes back to the default"
-assert db.add_calendar_item("Tinted", "2026-10-21", color="teal")["color"] == "teal" and raises(db.add_calendar_item, "x", "2026-10-21", color="pink")
+assert db.add_calendar_item("Tinted", "2026-10-21", color="teal")["color"] == "teal" and raises(db.add_calendar_item, "x", "2026-10-21", color="chartreuse")
 assert ev["end_date"] == "2026-10-20"
 db.update_calendar_item(ev["id"], end_date="2026-10-22")
 assert raises(db.update_calendar_item, ev["id"], end_date="2026-10-01")

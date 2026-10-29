@@ -13,6 +13,13 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.62.2 — 2026-10-29 — More event colors
+### Added
+- Key dates and events can be sky, mint, lime, sand, red, pink or indigo as well as the earlier colors.
+### Changed
+- Clicking an event or range on a campaign calendar scrolls back up to the Key dates card so you can change its color.
+- A campaign's empty Notes tab no longer shows the explanation under its heading.
+
 ## 0.62.1 — 2026-10-29 — Honest line counts on the Changelog page
 ### Fixed
 - The "lines added" figure beside each release no longer counts lines that only changed their line ending. Releases 0.60.0 to 0.62.0 showed thousands of lines for changes of a few hundred; they now show what was really written.

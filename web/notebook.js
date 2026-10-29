@@ -870,9 +870,8 @@ async function loadBacklinks() {
 }
 
 function drawBlank() {
-  NB.main.innerHTML = '<div class="nb-blank"><h1>' + (NB.scope ? 'No notes for this campaign yet' : 'Your notebook is empty') + '</h1><p>' + (NB.scope
-    ? 'Pages here belong to this campaign only. Folders keep them together, and pages can link to each other and to Notebook pages.'
-    : 'Pages hold notes, plans and meeting write-ups. Folders keep them together, and pages can link to each other.') + '</p><button class="btn primary" data-new-page>' + svg(I.plus) + 'New page</button></div>';
+  NB.main.innerHTML = '<div class="nb-blank"><h1>' + (NB.scope ? 'No notes for this campaign yet' : 'Your notebook is empty') + '</h1>' + (NB.scope ? ''
+    : '<p>Pages hold notes, plans and meeting write-ups. Folders keep them together, and pages can link to each other.</p>') + '<button class="btn primary" data-new-page>' + svg(I.plus) + 'New page</button></div>';
 }
 
 /* ================================================================ page interactions */

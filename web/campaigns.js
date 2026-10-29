@@ -202,7 +202,7 @@
   function whoIcons(x) { return ownsOf(x).slice(0, 3).map(avatar).join(''); }                                                        // owners as initials, not names
   function tipLine(parts) { return parts.filter(Boolean).join(''); }   // the flex gap spaces them
 
-  var COLORS = ['blue', 'teal', 'green', 'violet', 'rose', 'yellow', 'grey'];                  // same names as db.CAL_COLORS
+  var COLORS = ['blue', 'sky', 'teal', 'mint', 'green', 'lime', 'yellow', 'sand', 'rose', 'red', 'pink', 'violet', 'indigo', 'grey'];                  // same names as db.CAL_COLORS
   function cc(color) { return COLORS.indexOf(color) >= 0 ? ' cmp-c cmp-c-' + color : ''; }     // an unknown name (an older or newer build) stays white
   function swatchesHTML(sel) {
     sel = COLORS.indexOf(sel) >= 0 ? sel : '';
@@ -582,7 +582,7 @@
     var km = t.closest('[data-km]');
     if (km) {
       C.editM = +km.dataset.km; C.addKD = false; C.dayOpen = null; draw();
-      var ef = view.querySelector('.cmp-kdf[data-mid]'); if (ef) { ef.scrollIntoView({ block: 'nearest' }); var fi = ef.querySelector('input'); if (fi) fi.focus(); }
+      var ef = view.querySelector('.cmp-kdf[data-mid]'); if (ef) { var kc = ef.closest('.cmp-card'); (kc || ef).scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); var fi = ef.querySelector('input'); if (fi) fi.focus({ preventScroll: true }); }
       return;
     }
     var sel =t.closest('[data-sel]'); if (sel) { closePop(); C.closing = false; C.editM = null; C.addKD = false; C.dayOpen = null; C.calOff = 0; go(+sel.dataset.sel, C.tab); return; }
