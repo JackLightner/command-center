@@ -1,0 +1,12 @@
+# One line-ending rule for the whole repo, so no tool or session can flip a file's endings in a commit.
+# Code and docs are stored (and checked out) with LF; Windows batch files need CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+# vendored copies are checksummed in MANIFEST.txt: never touch their bytes
+web/vendor/** -text
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary
