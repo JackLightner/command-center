@@ -388,6 +388,19 @@
 
   /* who leads a workstream: their initials (a dashed person when nobody does, shown on hover), a menu of the people list */
   function personById(id) { var i; for (i = 0; i < PEOPLE.length; i++) if (PEOPLE[i][2] === id) return PEOPLE[i]; return null; }
+  /* the menu hangs off the lead's button; when that leaves the window, nudge it back inside */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.cmp-ldb'); if (!b) return;
+    setTimeout(function () {
+      var pop = b.parentNode.querySelector('.cmp-lpop'); if (!pop || pop.hidden) return;
+      pop.style.left = ''; pop.style.right = ''; pop.style.top = ''; pop.style.bottom = '';
+      var r = pop.getBoundingClientRect(), w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+      if (r.left < 8) { pop.style.left = 'auto'; pop.style.right = (r.left - 8) + 'px'; }
+      else if (r.right > w - 8) { pop.style.left = 'auto'; pop.style.right = (r.right - w + 8) + 'px'; }
+      var q = pop.getBoundingClientRect();
+      if (q.bottom > h - 8) { var up = b.getBoundingClientRect().top - q.height - 8; if (up > 8) { pop.style.top = 'auto'; pop.style.bottom = 'calc(100% + 8px)'; } }
+    }, 0);
+  });
   function leadHTML(w) {
     if (!w.name) return '';
     var p = w.lead != null ? personById(w.lead) : null, who = p ? personName(p[0]).replace(/ \(.*/, '') : '';
