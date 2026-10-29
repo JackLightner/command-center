@@ -82,6 +82,40 @@ db.update_campaign(cid, workstreams=["Lifecycle", "Design to Dev"])
 assert db.get_task(t1["id"])["workstream"] is None, "dropping a workstream clears it on its tasks"
 assert db.get_task(t2["id"])["workstream"] == "Lifecycle"
 
+# ---- workstream leads: one person each; they follow a rename, go with a drop, and stop their person being deleted
+sam, jo = db.add_person("Sam Rivera"), db.add_person("Jo Park")
+assert db.get_campaign(cid)["leads"] == {}
+r = db.set_workstream_lead(cid, "Lifecycle", sam["id"])
+assert r["leads"] == {"Lifecycle": sam["id"]}
+assert {w["name"]: w["lead"] for w in r["health"]["workstreams"]}["Lifecycle"] == sam["id"]
+assert db.set_workstream_lead(cid, "Lifecycle", "Jo Park")["leads"] == {"Lifecycle": jo["id"]}, "one lead each; a name works"
+assert db.set_workstream_lead(cid, "Design to Dev", str(sam["id"]))["leads"] == {"Lifecycle": jo["id"], "Design to Dev": sam["id"]}
+assert raises(db.set_workstream_lead, cid, "Nope", sam["id"]) and raises(db.set_workstream_lead, 9999, "Lifecycle", sam["id"])
+assert raises(db.set_workstream_lead, cid, "Design to Dev", 99999), "no such person"
+db.archive_person(jo["id"])
+assert raises(db.set_workstream_lead, cid, "Design to Dev", jo["id"]), "an archived person can't be picked"
+assert db.get_campaign(cid)["leads"]["Lifecycle"] == jo["id"], "but one who already leads stays"
+db.restore_person(jo["id"])
+r = db.rename_workstream(cid, "Lifecycle", "Lifecycle email")
+assert r["leads"] == {"Lifecycle email": jo["id"], "Design to Dev": sam["id"]}, "a lead follows a rename"
+db.rename_workstream(cid, "Lifecycle email", "Lifecycle")
+assert db.set_workstream_lead(cid, "Design to Dev", None)["leads"] == {"Lifecycle": jo["id"]}, "None clears the lead"
+assert db.set_workstream_lead(cid, "Design to Dev", " ")["leads"] == {"Lifecycle": jo["id"]}, "so does blank"
+assert any(a["kind"] == "workstream_lead_set" for a in db.get_activity(limit=50)), "lead changes are logged"
+assert raises(db.delete_person, jo["id"]), "someone who leads a workstream isn't deleted by accident"
+d = db.delete_person(jo["id"], unassign=True)
+assert d["leads_cleared"] == 1 and db.get_campaign(cid)["leads"] == {}
+tmp = db.add_campaign("Drop test", workstreams=["A", "B"])
+db.set_workstream_lead(tmp["id"], "A", sam["id"])
+assert db.update_campaign(tmp["id"], workstreams=["B"])["leads"] == {}, "dropping a workstream drops its lead"
+db.update_campaign(tmp["id"], workstreams=["A", "B"])
+assert db.get_campaign(tmp["id"])["leads"] == {}, "and it doesn't come back with the name"
+db.set_workstream_lead(tmp["id"], "B", sam["id"])
+db.delete_campaign(tmp["id"])
+with db.tx() as c:
+    assert c.execute("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=?", (tmp["id"],)).fetchone()[0] == 0
+assert "campaign_leads" in db.export_all()
+
 # ---- milestones are calendar items with a campaign_id
 ms = db.add_calendar_item("Build done", "2026-11-10", campaign_id=cid)
 db.add_calendar_item("Preview week", "2026-11-16", "2026-11-22", campaign_id=cid)

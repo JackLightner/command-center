@@ -329,6 +329,15 @@ CREATE TABLE IF NOT EXISTS campaigns (
     updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Who leads each workstream of a campaign (schema v22): one person per workstream, picked from `people`.
+-- Renaming a workstream moves its row, dropping it deletes the row, and deleting a campaign deletes its rows.
+CREATE TABLE IF NOT EXISTS campaign_leads (
+    campaign_id INTEGER NOT NULL,         -- campaigns.id
+    workstream  TEXT NOT NULL,            -- a name on that campaign's workstreams list
+    person_id   INTEGER NOT NULL,         -- people.id (an archived person stays, greyed)
+    PRIMARY KEY (campaign_id, workstream)
+);
+
 -- ---- People and owners (schema version 10) ----
 -- `people` is the list owners are picked from. Removing someone archives them (active=0) so past
 -- assignments, comments and the activity record stay intact; they only vanish from new pickers.

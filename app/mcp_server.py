@@ -1099,6 +1099,14 @@ def rename_workstream(campaign_id: int, old: str, new: str) -> dict:
 
 
 @mcp.tool()
+def set_workstream_lead(campaign_id: int, workstream: str, person: str | None = None) -> dict:
+    """Name who leads one workstream of a campaign (one person, shown beside it and in the campaign's `leads` as
+    {workstream: person id}). `person` is a person id or name from list_people (a new name adds them); leave it out
+    to clear the lead. Archived people can't be picked."""
+    return db.set_workstream_lead(campaign_id, workstream, person)
+
+
+@mcp.tool()
 def open_campaign(campaign_id: int) -> dict:
     """Planning -> Open (stamps opened_at the first time)."""
     return db.open_campaign(campaign_id)

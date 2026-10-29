@@ -186,6 +186,14 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   after ready_by/no revenue link, per-workstream progress, milestones, next milestone). A workstream a task names
   is added to its campaign's list; leaving a campaign or moving to another clears the workstream; dropping a
   workstream clears it on its tasks. Deleting a campaign untags its tasks and deletes its key dates and comments.
+  Workstream leads (schema v22, 0.64): `campaign_leads` (campaign_id, workstream, person_id; one row per workstream) names who leads
+  each workstream. A campaign returns `leads` {workstream: person id} (only workstreams still on its list) and each
+  `health.workstreams` row a `lead`. `db.set_workstream_lead(campaign_id, workstream, person)` (API `POST
+  /api/campaigns/<id>/workstreams/lead` {workstream, person}, MCP `set_workstream_lead`; person = id or name, None clears; an
+  archived person can't be picked, but one who already leads stays) is logged `workstream_lead_set`. `rename_workstream` moves the
+  row, dropping a workstream from the list and deleting the campaign delete it, and `delete_person` is refused while someone leads a
+  workstream unless `unassign` (which clears those leads: `leads_cleared`). UI: campaigns.js `leadHTML(w)` puts the lead's initials
+  (a dashed person, hover only, when empty) in each Workstreams row, opening the mockup's own `.dBtn` / `.dpop.tpop` menu of the people list.
   Comments allow entity_type `campaign` (the v8 migration rebuilds `comments`, CHECK can't be altered).
   `get_calendar(campaign_id=)` returns just that campaign's band (kind `camp`), key dates and task dates.
   Bootstrap, today, weekly facts and export all include campaigns.

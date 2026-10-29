@@ -70,7 +70,7 @@
     h.noRev = open.filter(function (x) { return !x.link; }).length;
     (c.workstreams || []).forEach(function (n) {
       var g = ts.filter(function (x) { return x.ws === n; });
-      h.ws.push({ name: n, total: g.length, done: g.filter(function (x) { return x.col === 4; }).length });
+      h.ws.push({ name: n, total: g.length, done: g.filter(function (x) { return x.col === 4; }).length, lead: (c.leads || {})[n] });
     });
     var loose = ts.filter(function (x) { return !x.ws || (c.workstreams || []).indexOf(x.ws) < 0; });
     if (loose.length) h.ws.push({ name: '', total: loose.length, done: loose.filter(function (x) { return x.col === 4; }).length });
@@ -386,11 +386,28 @@
     return out + '</section>';
   }
 
+  /* who leads a workstream: their initials (a dashed person when nobody does, shown on hover), a menu of the people list */
+  function personById(id) { var i; for (i = 0; i < PEOPLE.length; i++) if (PEOPLE[i][2] === id) return PEOPLE[i]; return null; }
+  function leadHTML(w) {
+    if (!w.name) return '';
+    var p = w.lead != null ? personById(w.lead) : null, who = p ? personName(p[0]).replace(/ \(.*/, '') : '';
+    var list = PEOPLE.filter(function (q) { return q[2] != null && !PEOPLE_OFF[q[0]]; })
+      .sort(function (a, b) { return personName(a[0]).localeCompare(personName(b[0])); });
+    return '<span class="tbw cmp-ld' + (p ? '' : ' empty') + '"><button class="dBtn cmp-ldb" aria-haspopup="listbox" aria-expanded="false" aria-label="' +
+      (p ? 'Lead of ' + esc(w.name) + ': ' + esc(who) : 'Choose a lead for ' + esc(w.name)) + '" title="' + esc(p ? who : 'Lead') + '">' +
+      (p ? avatar(p[0]) : '<span class="av none">' + icon('user') + '</span>') + '</button>' +
+      '<div class="dpop tpop cmp-lpop" role="listbox" aria-label="Lead of ' + esc(w.name) + '" hidden>' + list.map(function (q) {
+        var on = q[2] === w.lead;
+        return '<button class="opt" role="option" data-lead="' + q[2] + '" data-ws="' + esc(w.name) + '" aria-selected="' + on + '">' + avatar(q[0]) +
+          '<span>' + esc(personName(q[0]).replace(/ \(.*/, '')) + '</span>' + (on ? icon('check', 'tick') : '') + '</button>';
+      }).join('') + (p ? '<button class="opt clear" data-lead="" data-ws="' + esc(w.name) + '"><span>No lead</span></button>' : '') + '</div></span>';
+  }
+
   function workstreamsHTML(c, h) {
     var out = '<section class="live cmp-card" aria-label="Workstreams"><div class="live-h"><h2>Workstreams</h2>' + (h.ws.length ? '<span class="live-n">' + h.ws.length + '</span>' : '') + '</div>';
     out += h.ws.map(function (w) {
       var pct = w.total ? Math.round(w.done / w.total * 100) : 0;
-      return '<div class="lt cmp-wsr"><div class="lt-m"><span class="cmp-wn">' + esc(w.name || 'Unassigned') + '</span>' +
+      return '<div class="lt cmp-wsr"><div class="lt-m"><span class="cmp-wn">' + esc(w.name || 'Unassigned') + '</span>' + leadHTML(w) +
         (w.name ? '<span class="cmp-wa"><button class="btn ghost sm" data-act="ws-rename" data-name="' + esc(w.name) + '" aria-label="Rename ' + esc(w.name) + '">' + icon('pen') + '</button>' +
           '<button class="btn ghost sm" data-act="ws-remove" data-name="' + esc(w.name) + '" aria-label="Remove ' + esc(w.name) + '">' + icon('x') + '</button></span>' : '') +
         '<span>' + w.done + ' of ' + w.total + '</span></div><div class="lt-p"><i style="--p:' + pct + '%"></i></div></div>';
@@ -583,6 +600,13 @@
     if (km) {
       C.editM = +km.dataset.km; C.addKD = false; C.dayOpen = null; draw();
       var ef = view.querySelector('.cmp-kdf[data-mid]'); if (ef) { var kc = ef.closest('.cmp-card'); (kc || ef).scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); var fi = ef.querySelector('input'); if (fi) fi.focus({ preventScroll: true }); }
+      return;
+    }
+    var ld = t.closest('[data-lead]');
+    if (ld) {
+      var lc = cur(); closePop(); if (!lc) return;
+      settle().then(function () { return api('POST', '/campaigns/' + lc.id + '/workstreams/lead', { workstream: ld.dataset.ws, person: ld.dataset.lead ? +ld.dataset.lead : null }); })
+        .then(function (r) { replaceCamp(r); draw(); }, fail);
       return;
     }
     var sel =t.closest('[data-sel]'); if (sel) { closePop(); C.closing = false; C.editM = null; C.addKD = false; C.dayOpen = null; C.calOff = 0; go(+sel.dataset.sel, C.tab); return; }

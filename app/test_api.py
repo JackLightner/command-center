@@ -359,6 +359,11 @@ assert call("post", f"/api/campaigns/{cid}/open").status_code == 400
 assert call("post", f"/api/campaigns/{cid}/comments", json={"author": "Jack", "body": "hi"}).status_code == 201
 assert call("get", f"/api/campaigns/{cid}").json["comment_count"] == 1
 assert call("post", f"/api/campaigns/{cid}/workstreams/rename", json={"from": "Web", "to": "Site"}).json["workstreams"] == ["Site"]
+lp = call("post", "/api/people", json={"name": "Lena Lead"}).json
+assert call("post", f"/api/campaigns/{cid}/workstreams/lead", json={"workstream": "Site", "person": lp["id"]}).json["leads"] == {"Site": lp["id"]}
+assert call("post", f"/api/campaigns/{cid}/workstreams/lead", json={"workstream": "Nope", "person": lp["id"]}).status_code == 400
+assert [c["leads"] for c in call("get", "/api/bootstrap").json["campaigns"] if c["id"] == cid] == [{"Site": lp["id"]}]
+assert call("post", f"/api/campaigns/{cid}/workstreams/lead", json={"workstream": "Site"}).json["leads"] == {}, "no person clears it"
 cl = call("post", f"/api/campaigns/{cid}/close", json={"close_note": "went well"}).json
 assert cl["status"] == "Closed" and cl["close_note"] == "went well" and cl["health"]["open"] == 1
 assert call("post", f"/api/campaigns/{cid}/reopen").json["status"] == "Open"

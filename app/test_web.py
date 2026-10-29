@@ -219,6 +219,12 @@ for hook in ("dayPanel(", "ownChip(", "jumpTo(", "revealTask(", 'data-act="day-o
 for hook in ("swatchesHTML(", "paintEvents(", "data-sw="):
     assert hook in cj, "campaigns.js lost its key-date colour hook " + hook
 assert "col: a.color" in open(os.path.join(ROOT, "web", "live.js"), encoding="utf-8").read(), "live.js must carry an event's colour to the Calendar page"
+# workstream leads (0.64): the Workstreams card's lead picker uses the mockup's own dropdown, avatar and person helpers
+for hook in ("leadHTML(", "personById(", "/workstreams/lead", "data-lead=", "lead: (c.leads || {})[n]", 'class="dBtn cmp-ldb"'):
+    assert hook in cj, "campaigns.js lost its workstream lead hook " + hook
+assert ".cmp-ld" in cc and ".cmp-lpop" in cc
+for fn in ("closePop", "avatar", "personName", "PEOPLE_OFF"):
+    assert re.search(r"(function %s\(|var %s\b)" % (fn, fn), mock), "the lead picker needs the mockup's " + fn
 nbj = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
 for hook in ("attach: (id, host)", "detach:", "const base = () =>", "function hrefOf(", "function sharedOf("):
     assert hook in nbj, "notebook.js lost its campaign-scope hook " + hook

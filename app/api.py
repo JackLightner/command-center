@@ -379,6 +379,12 @@ def campaigns_rename_ws(cid):
     return jsonify(db.rename_workstream(cid, b.get("from"), b.get("to")))
 
 
+@app.post("/api/campaigns/<int:cid>/workstreams/lead")
+def campaigns_ws_lead(cid):
+    b = body()
+    return jsonify(db.set_workstream_lead(cid, b.get("workstream"), b.get("person")))
+
+
 @app.delete("/api/campaigns/<int:cid>")
 def campaigns_delete(cid):
     return jsonify(db.delete_campaign(cid))

@@ -13,6 +13,13 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.64.0 — 2026-10-29 — A lead for each workstream
+Say who to go to for each part of a campaign.
+### Added
+- Each workstream on a campaign's Overview can have a lead. Click the person icon beside it (it shows when you hover the row) to pick someone from your people list, or choose No lead. Their initials stay on the row.
+- A lead follows a renamed workstream and goes away with a removed one. Someone who leads a workstream can't be deleted by accident: archive them, or delete them and their leads are cleared.
+- Claude can set and clear leads too.
+
 ## 0.63.0 — 2026-10-29 — Pictures and PDFs on tasks
 Show the finished work itself, not just a link to it.
 ### Added

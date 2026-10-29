@@ -150,6 +150,10 @@ async def main():
             ct = data(await s.call_tool("add_task", {"title": "Pricing page", "campaign_id": camp["id"],
                                                      "workstream": "Web"}))
             assert ct["campaign_id"] == camp["id"]
+            wl = data(await s.call_tool("set_workstream_lead", {"campaign_id": camp["id"], "workstream": "Web", "person": "Wes Web"}))
+            assert list(wl["leads"]) == ["Web"] and wl["health"]["workstreams"][0]["lead"] == wl["leads"]["Web"]
+            assert data(await s.call_tool("set_workstream_lead", {"campaign_id": camp["id"], "workstream": "Web"}))["leads"] == {}
+            assert (await s.call_tool("set_workstream_lead", {"campaign_id": camp["id"], "workstream": "Nope", "person": "Wes Web"})).isError
             assert len(items(await s.call_tool("list_tasks", {"campaign_id": camp["id"]}))) == 1
             ms = data(await s.call_tool("add_calendar_item", {"title": "Preview week", "start_date": "2026-11-16",
                                                               "campaign_id": camp["id"]}))

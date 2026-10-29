@@ -214,6 +214,17 @@ button.cmp-more:hover, button.cmp-more[aria-expanded=true] { color: var(--text);
 .cmp-wsr .lt-m { margin: 0 0 10px; color: var(--text-2); }
 .cmp-wsr .cmp-wn { flex: 1; min-width: 0; }
 .cmp-wsr .cmp-wa .btn.sm { height: 24px; padding: 0 6px; }
+/* a workstream's lead: their initials, or a dashed person that only shows on hover; the menu is the people list */
+.cmp-ld { flex: none; margin-left: 8px; }
+.cmp-ld .cmp-ldb { display: inline-grid; place-items: center; height: 26px; width: 26px; padding: 0; border-radius: 50%; }
+.cmp-ld .cmp-ldb:hover .av, .cmp-ld .cmp-ldb:focus-visible .av { box-shadow: 0 0 0 2px var(--line-2); }
+.cmp-ld .av .ic { width: 14px; height: 14px; }
+.cmp-ld.empty { opacity: 0; transition: opacity .15s; }
+.cmp-wsr:hover .cmp-ld.empty, .cmp-ld.empty:focus-within, .cmp-ld.empty:has(.dpop:not([hidden])) { opacity: 1; }
+@media (hover: none) { .cmp-ld.empty { opacity: 1; } }
+.cmp-lpop { left: auto; right: 0; min-width: 220px; }
+.cmp-lpop .opt .av { flex: none; }
+.cmp-lpop .opt > span:not(.av) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-wsadd { border-top: 1px solid var(--line); border-bottom: 0; padding: 0 14px; }
 .cmp-ipr .lt-m { justify-content: flex-start; align-items: center; color: var(--text-3); }
 .cmp-ipw { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

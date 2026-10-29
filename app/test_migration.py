@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -504,5 +504,21 @@ db.init_db()
 assert [n["title"] for n in db.get_notebook()["notes"]] == ["Old page"] and len(db.get_notebook()["folders"]) == 1
 assert db.get_notebook()["notes"][0]["campaign_id"] is None
 print("v20 -> latest migration passed")
+
+# ---- a version-21 database: no workstream leads table; a campaign and its workstreams carry over untouched
+path21 = os.path.join(tempfile.mkdtemp(), "v21.db")
+db.DB_PATH = path21
+db.init_db()
+old_c = db.add_campaign("BFCM", workstreams=["Email", "Video"])
+conn = sqlite3.connect(path21)
+conn.executescript("DROP TABLE campaign_leads; PRAGMA user_version = 21;")
+conn.close()
+db.init_db()
+assert db.get_campaign(old_c["id"])["workstreams"] == ["Email", "Video"] and db.get_campaign(old_c["id"])["leads"] == {}
+lead = db.add_person("Sam")
+assert db.set_workstream_lead(old_c["id"], "Video", lead["id"])["leads"] == {"Video": lead["id"]}
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+print("v21 -> latest migration passed")
 
 print("migration test passed")

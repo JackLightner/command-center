@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -164,6 +164,7 @@ def init_db():
         _migrate_v17_to_v18(conn)
         _migrate_v19_to_v20(conn)
         _migrate_v20_to_v21(conn)
+        _migrate_v21_to_v22(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -410,6 +411,12 @@ def _migrate_v20_to_v21(conn):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN campaign_id INTEGER")
         if have:
             conn.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {table}(campaign_id)")
+
+
+def _migrate_v21_to_v22(conn):
+    """v22: workstream leads, one person per workstream of a campaign. Additive (a new table; same as schema.sql)."""
+    conn.execute("CREATE TABLE IF NOT EXISTS campaign_leads (campaign_id INTEGER NOT NULL, workstream TEXT NOT NULL, "
+                 "person_id INTEGER NOT NULL, PRIMARY KEY (campaign_id, workstream))")
 
 
 def _split_person(raw):
@@ -777,22 +784,26 @@ def restore_person(person_id):
 
 
 def delete_person(person_id, unassign=False):
-    """Delete someone for good. Refused while they own anything, unless unassign=True, which first removes
-    them from every task, subtask and test (each keeps its other owners). Archiving is the gentler choice."""
+    """Delete someone for good. Refused while they own anything or lead a workstream, unless unassign=True, which
+    first removes them from every task, subtask and test (each keeps its other owners) and clears the workstreams
+    they lead. Archiving is the gentler choice."""
     with tx() as c:
         row = c.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
         if not row:
             raise DashboardError(f"person {person_id} not found")
         rows = c.execute("SELECT entity_type, entity_id FROM task_owners WHERE person_id=?", (person_id,)).fetchall()
-        if rows and not unassign:
-            raise DashboardError(f"{row[0]} owns {len(rows)} item(s); archive them instead, or pass "
-                                 "unassign=true to remove them from those items first")
+        leads = c.execute("SELECT campaign_id, workstream FROM campaign_leads WHERE person_id=?", (person_id,)).fetchall()
+        if (rows or leads) and not unassign:
+            has = [f"owns {len(rows)} item(s)"] * bool(rows) + [f"leads {len(leads)} workstream(s)"] * bool(leads)
+            raise DashboardError(f"{row[0]} {' and '.join(has)}; archive them instead, or pass "
+                                 "unassign=true to remove them from those first")
         c.execute("DELETE FROM task_owners WHERE person_id=?", (person_id,))
+        c.execute("DELETE FROM campaign_leads WHERE person_id=?", (person_id,))
         for kind, rid in rows:
             _renumber_owners(c, kind, rid)
         c.execute("DELETE FROM people WHERE id=?", (person_id,))
-        _log(c, "person_deleted", "person", person_id, row[0], unassigned=len(rows))
-    return {"deleted": person_id, "unassigned": len(rows)}
+        _log(c, "person_deleted", "person", person_id, row[0], unassigned=len(rows), leads_cleared=len(leads))
+    return {"deleted": person_id, "unassigned": len(rows), "leads_cleared": len(leads)}
 
 
 def _renumber_owners(c, kind, entity_id):
@@ -1712,10 +1723,11 @@ def _campaign_health(c, camp):
         s = streams.setdefault(t["workstream"], {"total": 0, "done": 0})
         s["total"] += 1
         s["done"] += t["status"] == "Completed"
-    by_ws = [{"name": n, "total": streams.get(n, {}).get("total", 0), "done": streams.get(n, {}).get("done", 0)}
+    by_ws = [{"name": n, "total": streams.get(n, {}).get("total", 0), "done": streams.get(n, {}).get("done", 0),
+              "lead": camp.get("leads", {}).get(n)}
              for n in camp["workstreams"]]
     if None in streams:
-        by_ws.append({"name": None, "total": streams[None]["total"], "done": streams[None]["done"]})
+        by_ws.append({"name": None, "total": streams[None]["total"], "done": streams[None]["done"], "lead": None})
     miles = _rows(c.execute("SELECT * FROM calendar_items WHERE campaign_id=? ORDER BY start_date, id",
                             (camp["id"],)))
     for m in miles:
@@ -1738,6 +1750,8 @@ def _campaign_health(c, camp):
 
 def _campaign_full(c, row):
     camp = _campaign_out(row)
+    camp["leads"] = {n: p for n, p in c.execute("SELECT workstream, person_id FROM campaign_leads WHERE campaign_id=?",
+                                                (camp["id"],)) if n in camp["workstreams"]}      # {workstream: person id}
     camp["health"] = _campaign_health(c, camp)
     return camp
 
@@ -1805,6 +1819,8 @@ def update_campaign(campaign_id, **fields):
             c.execute("UPDATE tasks SET workstream=NULL, updated_at=? WHERE campaign_id=? "
                       "AND workstream IS NOT NULL AND workstream NOT IN (SELECT value FROM json_each(?))",
                       (_now(), campaign_id, f["workstreams"]))
+            c.execute("DELETE FROM campaign_leads WHERE campaign_id=? AND workstream NOT IN (SELECT value FROM json_each(?))",
+                      (campaign_id, f["workstreams"]))
         project = f.pop("project", None)
         if (not project and "name" in f and f["name"] != row["name"] and row["project_own"]
                 and row["project"] == row["name"]
@@ -1842,8 +1858,38 @@ def rename_workstream(campaign_id, old, new):
                   (json.dumps(names), _now(), campaign_id))
         c.execute("UPDATE tasks SET workstream=?, updated_at=? WHERE campaign_id=? AND workstream=?",
                   (new, _now(), campaign_id, old))
+        c.execute("UPDATE campaign_leads SET workstream=? WHERE campaign_id=? AND workstream=?", (new, campaign_id, old))
         if new != old:
             _log(c, "workstream_renamed", "campaign", campaign_id, row["name"], frm=old, to=new)
+        return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
+
+
+def set_workstream_lead(campaign_id, workstream, person=None):
+    """Who leads a workstream: one person, shown beside it on the campaign. `person` is a person id or a name (a new
+    name adds them to the list); None or blank clears the lead. An archived person can't be picked."""
+    ws = _text(workstream)
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)))
+        if not row:
+            raise DashboardError(f"campaign {campaign_id} not found")
+        if not ws or ws not in json.loads(row["workstreams"] or "[]"):
+            raise DashboardError(f"workstream '{ws or ''}' not found")
+        before = c.execute("SELECT person_id FROM campaign_leads WHERE campaign_id=? AND workstream=?",
+                           (campaign_id, ws)).fetchone()
+        ids = _resolve_people(c, [person]) if person is not None and str(person).strip() else []
+        if ids:
+            who = c.execute("SELECT name, active FROM people WHERE id=?", (ids[0],)).fetchone()
+            if not who[1]:
+                raise DashboardError(f"{who[0]} is archived; restore them first")
+            c.execute("INSERT INTO campaign_leads (campaign_id, workstream, person_id) VALUES (?,?,?) "
+                      "ON CONFLICT(campaign_id, workstream) DO UPDATE SET person_id=excluded.person_id",
+                      (campaign_id, ws, ids[0]))
+        else:
+            c.execute("DELETE FROM campaign_leads WHERE campaign_id=? AND workstream=?", (campaign_id, ws))
+        now = ids[0] if ids else None
+        if (before[0] if before else None) != now:
+            _log(c, "workstream_lead_set", "campaign", campaign_id, row["name"], workstream=ws,
+                 lead=who[0] if ids else None)
         return _campaign_full(c, _one(c.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,))))
 
 
@@ -1897,6 +1943,7 @@ def delete_campaign(campaign_id):
         n = c.execute("UPDATE tasks SET campaign_id=NULL, workstream=NULL, updated_at=? WHERE campaign_id=?",
                       (_now(), campaign_id)).rowcount
         c.execute("DELETE FROM calendar_items WHERE campaign_id=?", (campaign_id,))
+        c.execute("DELETE FROM campaign_leads WHERE campaign_id=?", (campaign_id,))
         c.execute("DELETE FROM comments WHERE entity_type='campaign' AND entity_id=?", (campaign_id,))
         c.execute("DELETE FROM attachments WHERE entity_type='campaign' AND entity_id=?", (campaign_id,))
         pages = [r[0] for r in c.execute("SELECT id FROM notes WHERE campaign_id=?", (campaign_id,))]
@@ -5799,7 +5846,7 @@ def prune_files(min_age_days=7):
 
 # ------------------------------------------------------------- export / backup
 
-EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "data_feeds", "breakdown_tables",
+EXPORT_TABLES = ("tasks", "subtasks", "tests", "campaigns", "campaign_leads", "project_groups", "comments", "attachments", "people", "task_owners", "kpi_defs", "kpi_snapshots", "data_feeds", "breakdown_tables",
                  "breakdown_rows", "calendar_items", "schedule_events", "weekly_updates",
                  "settings", "sync_log", "activity_log", "sessions", "wrapups", "daily_plans", "day_closes",
                  "focus_sessions", "focus_events", "ui_events", "note_folders", "notes", "note_links", "files")
