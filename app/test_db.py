@@ -339,6 +339,31 @@ assert raises(db.add_comment, "task", 9999, "Jack", "hi"), "unknown task"
 assert raises(db.add_comment, "project", 1, "Jack", "hi"), "bad entity type"
 assert db.delete_comment(cm["id"])["deleted"] == cm["id"] and raises(db.delete_comment, cm["id"])
 assert db.get_test(x["id"])["comment_count"] == 1
+
+# ---- editing a comment: a fix inside 5 minutes is quiet, later changes are marked, same text does nothing
+from datetime import datetime, timedelta  # noqa: E402
+_t0 = datetime(2026, 11, 2, 9, 0, 0)
+_real_clock = db.CLOCK
+db.CLOCK = lambda: _t0
+ec = db.add_comment("task", t3["id"], "Jack", "Launch on Fri")
+assert ec["edited_at"] is None
+db.CLOCK = lambda: _t0 + timedelta(minutes=2)
+q = db.update_comment(ec["id"], "  Launch on Thu  ")
+assert q["body"] == "Launch on Thu" and q["edited_at"] is None and q["created_at"] == ec["created_at"], "inside the grace period"
+db.CLOCK = lambda: _t0 + timedelta(minutes=6)
+assert db.update_comment(ec["id"], "Launch on Thu")["edited_at"] is None, "same text changes nothing"
+m = db.update_comment(ec["id"], "Launch on Wed")
+assert m["body"] == "Launch on Wed" and m["edited_at"] == "2026-11-02 09:06:00", "after the grace period"
+db.CLOCK = lambda: _t0 + timedelta(minutes=7)
+assert db.update_comment(ec["id"], "Launch Tue")["edited_at"] == "2026-11-02 09:07:00", "a marked comment stays marked"
+db.CLOCK = _real_clock
+assert db.list_comments("task", t3["id"])[0]["edited_at"] == "2026-11-02 09:07:00"
+assert raises(db.update_comment, ec["id"], "  "), "empty text"
+assert raises(db.update_comment, 999999, "x"), "unknown comment"
+with db.tx() as c:
+    ev = [dict(r) for r in c.execute("SELECT kind, detail FROM activity_log WHERE kind='comment_edited'")]
+assert len(ev) == 3, "one log row per real change, none for the same text"
+db.delete_comment(ec["id"])
 # ---- attached links
 lk = db.add_attachment("task", t4["id"], "https://drive.google.com/file/d/abc", "Final deck", "v3 sent to Sam")
 assert lk["kind"] == "link" and lk["title"] == "Final deck" and lk["note"] == "v3 sent to Sam"

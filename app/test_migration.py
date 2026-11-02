@@ -222,7 +222,7 @@ assert db.update_task(1, campaign_id=camp["id"], workstream="Web")["workstream"]
 assert db.add_comment("task", 1, "Jack", "still works")["id"] == 4, "comment ids carry on after the rebuild (3 went to the campaign comment)"
 db.add_calendar_item("Preview", "2026-11-16", campaign_id=camp["id"])
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='idx_tasks_campaign'").fetchone()
     assert c.execute("SELECT 1 FROM sqlite_master WHERE name='attachments'").fetchone(), "v9 adds attachments"
 al = db.add_attachment("task", 1, "https://example.com/work", "Finished work")
@@ -518,7 +518,24 @@ assert db.get_campaign(old_c["id"])["workstreams"] == ["Email", "Video"] and db.
 lead = db.add_person("Sam")
 assert db.set_workstream_lead(old_c["id"], "Video", lead["id"])["leads"] == {"Video": lead["id"]}
 with db.tx() as c:
-    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
 print("v21 -> latest migration passed")
+
+# ---- a version-22 database: comments have no edited_at; every existing one reads as never edited
+path22 = os.path.join(tempfile.mkdtemp(), "v22.db")
+db.DB_PATH = path22
+db.init_db()
+t22 = db.add_task("Has a comment")
+old_cm = db.add_comment("task", t22["id"], "Jack", "written before")
+conn = sqlite3.connect(path22)
+conn.executescript("ALTER TABLE comments DROP COLUMN edited_at; PRAGMA user_version = 22;")
+conn.close()
+db.init_db()
+got = db.list_comments("task", t22["id"])[0]
+assert got["body"] == "written before" and got["edited_at"] is None, "old comments keep their text, unmarked"
+assert db.update_comment(old_cm["id"], "changed")["body"] == "changed"
+with db.tx() as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+print("v22 -> latest migration passed")
 
 print("migration test passed")

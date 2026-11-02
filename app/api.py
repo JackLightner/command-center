@@ -483,6 +483,11 @@ def comments_add(entity, eid):
     return jsonify(db.add_comment(entity, eid, b.get("author"), b.get("body"))), 201
 
 
+@app.patch("/api/comments/<int:cid>")
+def comments_update(cid):
+    return jsonify(db.update_comment(cid, body().get("body")))
+
+
 @app.delete("/api/comments/<int:cid>")
 def comments_delete(cid):
     return jsonify(db.delete_comment(cid))

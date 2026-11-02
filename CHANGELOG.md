@@ -13,6 +13,14 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.70.0 — 2026-11-02 — Edit your comments
+Fix a comment after you've posted it, and see when it was changed.
+### Added
+- A pencil on every comment (in the comment drawer and in a campaign's Decisions) opens it for editing. Enter saves, Shift+Enter adds a line, Esc cancels.
+- A comment you change more than 5 minutes after posting shows "edited" with the time. A quick fix inside 5 minutes stays unmarked, and once a comment is marked it stays marked.
+- Claude can edit a comment too.
+- Edits are recorded in your activity. Exported campaign files show the "edited" time but cannot edit.
+
 ## 0.69.0 — 2026-10-29 — Pictures open in a shared campaign file
 The campaign file now lets your team look at a picture without leaving the page, and can make big screenshots smaller.
 ### Added

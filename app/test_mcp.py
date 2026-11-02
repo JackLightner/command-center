@@ -117,6 +117,9 @@ async def main():
             assert cm["author"] == "Claude"
             assert len(items(await s.call_tool("list_comments", {"entity_type": "test",
                                                                  "entity_id": t["id"]}))) == 1
+            upd = data(await s.call_tool("update_comment", {"comment_id": cm["id"], "body": "Looks very promising"}))
+            assert upd["body"] == "Looks very promising" and upd["edited_at"] is None, "inside the grace period"
+            assert (await s.call_tool("update_comment", {"comment_id": cm["id"], "body": " "})).isError
             assert (await s.call_tool("add_comment", {"entity_type": "test", "entity_id": 999,
                                                       "body": "x"})).isError
 

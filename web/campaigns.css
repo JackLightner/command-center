@@ -318,8 +318,13 @@ button.cmp-more:hover, button.cmp-more[aria-expanded=true] { color: var(--text);
 .cmp-log li { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .cmp-ld { color: var(--text-3); font-size: 14px; white-space: nowrap; }
 .cmp-lt { overflow-wrap: anywhere; line-height: 1.45; }
-.cmp-log .btn { opacity: 0; height: 26px; padding: 0 6px; }
-.cmp-log li:hover .btn, .cmp-log .btn:focus-visible { opacity: 1; }
+.cmp-log .cmp-lb .btn { opacity: 0; height: 26px; padding: 0 6px; }
+.cmp-log li:hover .cmp-lb .btn, .cmp-log .cmp-lb .btn:focus-visible { opacity: 1; }
+.cmp-edited { font-style: normal; color: var(--text-3); font-size: 13px; white-space: nowrap; }
+.cmp-cmed { display: flex; flex-direction: column; gap: 8px; }
+.cmp-cmed textarea { width: 100%; min-height: 56px; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; font: inherit; line-height: 1.45; }
+.cmp-cmed textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.cmp-cmed > span { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---- Today strip and tags on task rows ---- */
 .cmp-tag { background: var(--accent-soft); color: var(--text); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }

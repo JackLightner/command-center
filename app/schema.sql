@@ -200,7 +200,8 @@ CREATE TABLE IF NOT EXISTS comments (
     entity_id    INTEGER NOT NULL,
     author       TEXT NOT NULL,
     body         TEXT NOT NULL,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    edited_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_comments_entity ON comments(entity_type, entity_id);
 

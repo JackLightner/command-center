@@ -174,6 +174,10 @@ assert call("get", f"/api/tasks/{b['id']}").json["comment_count"] == 1
 assert call("post", f"/api/tests/{t['id']}/comments", json={"author": "Sam", "body": ""}).status_code == 400
 assert call("post", "/api/tests/9999/comments", json={"author": "Sam", "body": "x"}).status_code == 400
 assert call("get", "/api/widgets/1/comments").status_code == 400
+ed = call("patch", f"/api/comments/{cm.json['id']}", json={"body": "Export ready, v2"})
+assert ed.status_code == 200 and ed.json["body"] == "Export ready, v2" and "edited_at" in ed.json
+assert call("patch", f"/api/comments/{cm.json['id']}", json={"body": ""}).status_code == 400
+assert call("patch", "/api/comments/999999", json={"body": "x"}).status_code == 400
 assert call("delete", f"/api/comments/{cm.json['id']}").json["deleted"] == cm.json["id"]
 
 # attached links

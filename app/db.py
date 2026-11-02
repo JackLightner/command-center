@@ -23,7 +23,7 @@ import notedoc
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DASHBOARD_DB", os.path.join(HERE, "..", "data", "dashboard.db"))
 SCHEMA_PATH = os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 def _owners_sql(kind, table):
     """Subselect: the row's owners as a JSON list, primary owner first."""
     return ("(SELECT COALESCE(json_group_array(json_object('id', q.id, 'name', q.name, "
@@ -165,6 +165,7 @@ def init_db():
         _migrate_v19_to_v20(conn)
         _migrate_v20_to_v21(conn)
         _migrate_v21_to_v22(conn)
+        _migrate_v22_to_v23(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:
@@ -417,6 +418,13 @@ def _migrate_v21_to_v22(conn):
     """v22: workstream leads, one person per workstream of a campaign. Additive (a new table; same as schema.sql)."""
     conn.execute("CREATE TABLE IF NOT EXISTS campaign_leads (campaign_id INTEGER NOT NULL, workstream TEXT NOT NULL, "
                  "person_id INTEGER NOT NULL, PRIMARY KEY (campaign_id, workstream))")
+
+
+def _migrate_v22_to_v23(conn):
+    """v23: editable comments. `edited_at` is NULL until a comment is changed after the grace period. Additive."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(comments)")}
+    if have and "edited_at" not in have:
+        conn.execute("ALTER TABLE comments ADD COLUMN edited_at TEXT")
 
 
 def _split_person(raw):
@@ -2083,6 +2091,31 @@ def list_all_comments(entity_type):
                            (entity_type,)):
             out.setdefault(str(r["entity_id"]), []).append(dict(r))
     return out
+
+
+COMMENT_GRACE = timedelta(minutes=5)    # fixing a typo this soon after posting is not marked "edited"
+
+
+def update_comment(comment_id, body):
+    """Change a comment's text. Within COMMENT_GRACE of posting (and never edited before) it is a quiet fix; after
+    that, or once it has been marked, every real change sets `edited_at`. Same text = nothing happens."""
+    body = _text(body)
+    if not body:
+        raise DashboardError("comment text is required")
+    with tx() as c:
+        row = _one(c.execute("SELECT * FROM comments WHERE id=?", (comment_id,)))
+        if not row:
+            raise DashboardError(f"comment {comment_id} not found")
+        if row["body"] == body:
+            return row
+        now = _nowdt()
+        posted = datetime.strptime(row["created_at"], "%Y-%m-%d %H:%M:%S")
+        marked = bool(row["edited_at"]) or now - posted > COMMENT_GRACE
+        c.execute("UPDATE comments SET body=?, edited_at=? WHERE id=?",
+                  (body, _now() if marked else None, comment_id))
+        _log(c, "comment_edited", row["entity_type"], row["entity_id"], None, author=row["author"],
+             comment_id=comment_id, before=len(row["body"]), after=len(body), marked=marked)
+        return _one(c.execute("SELECT * FROM comments WHERE id=?", (comment_id,)))
 
 
 def delete_comment(comment_id):

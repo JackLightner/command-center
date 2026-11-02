@@ -32,8 +32,8 @@ html.snap .mrow .ed:not([data-ed="com"]), html.snap .mrow .stp, html.snap .mrow 
 html.snap .mrow .ed:not([data-ed="com"]):hover { background: transparent; }
 
 /* the drawer reads: links, files and comments, no way to add or remove */
-html.snap .thread .lk-add, html.snap .thread .th-c, html.snap .thread .lk-del, html.snap .thread .cm-del { display: none !important; }
+html.snap .thread .lk-add, html.snap .thread .th-c, html.snap .thread .lk-del, html.snap .thread .cm-del, html.snap .thread .cm-pen { display: none !important; }
 
 /* Notes: pages as they are read */
-html.snap [data-fav], html.snap [data-act="cm-del"], html.snap .nb-side-foot, html.snap .nb-tbm, html.snap .nb-headtools, html.snap .nb-conflict-slot, html.snap .nb-rl + .nb-ib, html.snap .nb-row .nb-more { display: none !important; }
+html.snap [data-fav], html.snap [data-act="cm-del"], html.snap [data-act="cm-edit"], html.snap .nb-side-foot, html.snap .nb-tbm, html.snap .nb-headtools, html.snap .nb-conflict-slot, html.snap .nb-rl + .nb-ib, html.snap .nb-row .nb-more { display: none !important; }
 html.snap .nb-title, html.snap [data-icon-pick] { pointer-events: none; }

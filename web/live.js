@@ -125,7 +125,12 @@
   }
 
   /* ============================================================ adapters */
-  function mkCm(c) { return { w: initialFor(c.author), t: c.body, d: stampOf(c.created_at), _id: c.id }; }
+  /* `e` = when the text was last changed after the grace period ('' = never); `_t` = the text the server last confirmed */
+  function mkCm(c) {
+    var m = { w: initialFor(c.author), t: c.body, d: stampOf(c.created_at), e: c.edited_at ? stampOf(c.edited_at) : '', _id: c.id };
+    hid(m, '_t', c.body);
+    return m;
+  }
   /* attached links and files: the mockup keeps them in x.at = [{t: title, u: url, n: note, d: stamp, k: link|note|file}] */
   function mkAt(a) { return { t: a.title, u: a.url, n: a.note || '', d: stampOf(a.created_at), k: a.kind, _id: a.id }; }
   function atsFor(boot, type, id) { return ((boot.attachments || {})[type] || {})[String(id)] || []; }
@@ -918,7 +923,7 @@
   }
   function cmDirty(x) {
     var cm = x.cm || [], ids = cm.map(function (c) { return c._id; });
-    return cm.some(function (c) { return !c._id; }) || (x._cmIds || []).some(function (id) { return ids.indexOf(id) < 0; });
+    return cm.some(function (c) { return !c._id || (c._t !== undefined && c._t !== c.t); }) || (x._cmIds || []).some(function (id) { return ids.indexOf(id) < 0; });
   }
   function atDirty(x) {
     var at = x.at || [], ids = at.map(function (a) { return a._id; });
@@ -1048,7 +1053,15 @@
       (x.cm || []).slice().forEach(function (c) {
         if (c._id) return;
         chain = chain.then(function () { return api('POST', '/' + type + 's/' + x._sid + '/comments', { author: ownerName(c.w) || 'Jack', body: c.t }); })
-          .then(function (r) { c._id = r.id; });
+          .then(function (r) { c._id = r.id; hid(c, '_t', r.body); });
+      });
+      (x.cm || []).slice().forEach(function (c) {                  // text changed here since the server last confirmed it
+        if (!c._id || c._t === undefined || c._t === c.t) return;
+        chain = chain.then(function () { return api('PATCH', '/comments/' + c._id, { body: c.t }); })
+          .then(function (r) {
+            hid(c, '_t', r.body); c.e = r.edited_at ? stampOf(r.edited_at) : '';
+            if (window.thId && window.renderThread) renderThread();
+          });
       });
       chain = chain.then(function () {
         var ids = (x.cm || []).map(function (c) { return c._id; }), c2 = Promise.resolve();

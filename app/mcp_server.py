@@ -622,6 +622,13 @@ def list_comments(entity_type: str, entity_id: int) -> list[dict]:
 
 
 @mcp.tool()
+def update_comment(comment_id: int, body: str) -> dict:
+    """Change the text of one comment. Edits made more than 5 minutes after posting are marked with an edited time
+    (`edited_at`). Edit your own comments, or ask Jack before changing his."""
+    return db.update_comment(comment_id, body)
+
+
+@mcp.tool()
 def delete_comment(comment_id: int) -> dict:
     """Delete one comment. Confirm with Jack first."""
     return db.delete_comment(comment_id)

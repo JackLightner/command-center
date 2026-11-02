@@ -888,10 +888,18 @@ textarea.ein{line-height:1.5}
 .cm>div{flex:1;min-width:0}
 .cm-m{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--text-3)}
 .cm-m b{font-weight:600;color:var(--text);font-size:15px}
-.cm-del{margin-left:auto;width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--text-3);opacity:0}
-.cm-del .ic{width:15px;height:15px}
-.cm:hover .cm-del,.cm-del:focus-visible{opacity:1}
+.cm-del,.cm-pen{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--text-3);opacity:0}
+.cm-pen{margin-left:auto}
+.cm-pen+.cm-del{margin-left:0}
+.cm-del{margin-left:auto}
+.cm-del .ic,.cm-pen .ic{width:15px;height:15px}
+.cm:hover .cm-del,.cm-del:focus-visible,.cm:hover .cm-pen,.cm-pen:focus-visible{opacity:1}
 .cm-del:hover{color:var(--bad)}
+.cm-pen:hover{color:var(--text)}
+.cm-m em{font-style:normal;color:var(--text-3)}
+.cm-ed{width:100%;min-height:64px;margin-top:6px;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line-2);border-radius:10px;padding:8px 10px;font:inherit;font-size:15px;line-height:1.45}
+.cm-ed:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.cm-eb{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 .cm p{margin-top:4px;font-size:15px;line-height:1.5;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
 .th-c{padding:14px 18px 18px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
 .th-c textarea{width:100%;min-height:76px;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line-2);border-radius:10px;padding:10px 12px;font:inherit;font-size:15px;line-height:1.45}
@@ -2004,17 +2012,29 @@ function deleteTask(id){
 /* ----- comment thread drawer ----- */
 var thId=null,thEl=document.createElement('aside');
 thEl.className='thread';thEl.hidden=true;thEl.setAttribute('aria-label','Comments');document.body.appendChild(thEl);
+var cmEd=null,cmDraft='';   /* the comment open for editing, and its unsaved text */
+function cmEditOpen(x,i){cmEd=x.cm[i];cmDraft=cmEd.t;renderThread()}
+function cmEditClose(){cmEd=null;cmDraft='';renderThread()}
+function cmEditSave(){
+  var x=taskById(thId),ed=thEl.querySelector('.cm-ed'),v=ed?ed.value.trim():'';
+  if(!x||!cmEd||!ed)return;
+  if(!v)return;
+  if(v!==cmEd.t){cmEd.t=v;if(x.cm[x.cm.length-1]===cmEd)x.c=v;commit()}
+  cmEditClose();
+}
 function renderThread(){
   var x=thId&&taskById(thId);
   if(!x){thEl.hidden=true;thId=null;return}
-  var cm=x.cm||(x.cm=[]),at=x.at||(x.at=[]),keep=thEl.querySelector('textarea'),draft=keep?keep.value:'';
+  var cm=x.cm||(x.cm=[]),at=x.at||(x.at=[]),keep=thEl.querySelector('.th-c textarea'),draft=keep?keep.value:'';
+  var ke=thEl.querySelector('.cm-ed');if(ke)cmDraft=ke.value;if(cmEd&&cm.indexOf(cmEd)<0)cmEd=null;
   var lu=thEl.querySelector('#lkUrl'),lt=thEl.querySelector('#lkTitle'),urlDraft=lu?lu.value:'',titleDraft=lt?lt.value:'',hadFocus=document.activeElement&&document.activeElement.id;
   thEl.innerHTML='<div class="th-h"><div><h3>'+esc(x.t||x.n)+'</h3></div><button class="th-x" aria-label="Close comments"><svg class="ic"><use href="#i-x"/></svg></button></div>'+
     '<div class="th-l"><h4>Attachments</h4>'+(at.length?at.map(lkRow).join(''):'<p class="lk-none">Nothing attached yet.</p>')+
     '<div class="lk-add"><input id="lkUrl" type="url" placeholder="Paste a link" aria-label="Link address" value="'+esc(urlDraft)+'"><input id="lkTitle" placeholder="Title (optional)" aria-label="Link title" value="'+esc(titleDraft)+'"><button id="lkFile" class="lk-clip" type="button" aria-label="Attach a file" title="Attach a file"><svg class="ic"><use href="#i-clip"/></svg></button><input id="lkFileIn" type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" aria-label="Choose files"><button id="lkPost"'+(urlDraft.trim()?'':' disabled')+'>Add</button></div></div>'+
-    '<div class="th-list">'+(cm.length?cm.map(function(c,i){return '<div class="cm">'+avatar(c.w)+'<div><div class="cm-m"><b>'+esc(personName(c.w).replace(/ \(.*/,''))+'</b><time>'+esc(c.d)+'</time><button class="cm-del" data-cdel="'+i+'" aria-label="Delete comment"><svg class="ic"><use href="#i-trash"/></svg></button></div><p>'+esc(c.t)+'</p></div></div>'}).join(''):'<p class="th-empty">No comments yet.</p>')+'</div>'+
+    '<div class="th-list">'+(cm.length?cm.map(function(c,i){return '<div class="cm">'+avatar(c.w)+'<div><div class="cm-m"><b>'+esc(personName(c.w).replace(/ \(.*/,''))+'</b><time>'+esc(c.d)+'</time>'+(c.e?'<em title="Edited '+esc(c.e)+'">edited '+esc(c.e)+'</em>':'')+'<button class="cm-pen" data-cedit="'+i+'" aria-label="Edit comment"><svg class="ic"><use href="#i-pen"/></svg></button><button class="cm-del" data-cdel="'+i+'" aria-label="Delete comment"><svg class="ic"><use href="#i-trash"/></svg></button></div>'+(c===cmEd?'<textarea class="cm-ed" aria-label="Edit comment">'+esc(cmDraft)+'</textarea><div class="cm-eb"><button class="btn ghost sm" data-ccancel type="button">Cancel</button><button class="btn primary sm" data-csave type="button">Save</button></div>':'<p>'+esc(c.t)+'</p>')+'</div></div>'}).join(''):'<p class="th-empty">No comments yet.</p>')+'</div>'+
     '<div class="th-c"><textarea placeholder="Write a comment" aria-label="Write a comment">'+esc(draft)+'</textarea><button id="thPost"'+(draft.trim()?'':' disabled')+'>Comment</button></div>';
-  var l=thEl.querySelector('.th-list');l.scrollTop=l.scrollHeight;
+  var l=thEl.querySelector('.th-list');
+  if(cmEd){var ed=thEl.querySelector('.cm-ed');if(ed){ed.focus();var en=ed.value.length;ed.setSelectionRange(en,en)}}else l.scrollTop=l.scrollHeight;
   if(hadFocus==='lkUrl'||hadFocus==='lkTitle'){var f=thEl.querySelector('#'+hadFocus);if(f){f.focus();var n=f.value.length;f.setSelectionRange(n,n)}}
 }
 function safeHref(u){return /^https?:\/\//i.test(u||'')||/^\/api\/files\/[0-9a-f]{64}\.(png|jpg|gif|webp|pdf)$/.test(u||'')?u:'#'}
@@ -2046,9 +2066,9 @@ function postLink(){
   u.value='';t.value='';commit();renderThread();thEl.querySelector('#lkUrl').focus();
 }
 function postComment(){
-  var x=taskById(thId),ta=thEl.querySelector('textarea');if(!x||!ta||!ta.value.trim())return;
+  var x=taskById(thId),ta=thEl.querySelector('.th-c textarea');if(!x||!ta||!ta.value.trim())return;
   (x.cm||(x.cm=[])).push({w:'J',t:ta.value.trim(),d:window.nowStamp?nowStamp():'Just now'});x.c=x.cm[x.cm.length-1].t;
-  ta.value='';commit();renderThread();thEl.querySelector('textarea').focus();
+  ta.value='';commit();renderThread();thEl.querySelector('.th-c textarea').focus();
 }
 thEl.addEventListener('click',function(e){
   if(e.target.closest('.th-x')){thEl.hidden=true;thId=null;return}
@@ -2057,6 +2077,10 @@ thEl.addEventListener('click',function(e){
   if(e.target.closest('#lkFile')){thEl.querySelector('#lkFileIn').click();return}
   var ad=e.target.closest('[data-adel]');
   if(ad){var xa=taskById(thId),i0=+ad.dataset.adel,a0=xa.at.splice(i0,1)[0];commit();renderThread();toastUndo(a0.k==='file'?'File removed.':'Link removed.',function(){xa.at.splice(Math.min(i0,xa.at.length),0,a0);commit();renderThread()});return}
+  var ce=e.target.closest('[data-cedit]');
+  if(ce){cmEditOpen(taskById(thId),+ce.dataset.cedit);return}
+  if(e.target.closest('[data-csave]')){cmEditSave();return}
+  if(e.target.closest('[data-ccancel]')){cmEditClose();return}
   var d=e.target.closest('[data-cdel]');
   if(d){var x=taskById(thId);x.cm.splice(+d.dataset.cdel,1);x.c=x.cm.length?x.cm[x.cm.length-1].t:'';commit();renderThread()}
 });
@@ -2066,11 +2090,14 @@ thEl.addEventListener('paste',function(e){var fs=e.clipboardData&&e.clipboardDat
 thEl.addEventListener('dragleave',function(e){if(!thEl.contains(e.relatedTarget))thEl.classList.remove('lk-drop')});
 thEl.addEventListener('drop',function(e){thEl.classList.remove('lk-drop');if(e.dataTransfer&&e.dataTransfer.files.length){e.preventDefault();attachFiles(e.dataTransfer.files)}});
 thEl.addEventListener('input',function(e){
-  if(e.target.matches('textarea'))thEl.querySelector('#thPost').disabled=!e.target.value.trim();
+  if(e.target.matches('.th-c textarea'))thEl.querySelector('#thPost').disabled=!e.target.value.trim();
+  if(e.target.matches('.cm-ed'))cmDraft=e.target.value;
   if(e.target.id==='lkUrl')thEl.querySelector('#lkPost').disabled=!e.target.value.trim();
 });
 thEl.addEventListener('keydown',function(e){
-  if(e.key==='Enter'&&!e.shiftKey&&e.target.matches('textarea')){e.preventDefault();postComment()}
+  if(e.key==='Enter'&&!e.shiftKey&&e.target.matches('.cm-ed')){e.preventDefault();cmEditSave();return}
+  if(e.key==='Escape'&&e.target.matches('.cm-ed')){e.preventDefault();cmEditClose();return}
+  if(e.key==='Enter'&&!e.shiftKey&&e.target.matches('.th-c textarea')){e.preventDefault();postComment()}
   if(e.key==='Enter'&&(e.target.id==='lkUrl'||e.target.id==='lkTitle')){e.preventDefault();postLink()}
 });
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!thEl.hidden&&!e.defaultPrevented){thEl.hidden=true;thId=null}});

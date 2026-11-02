@@ -540,8 +540,14 @@
       '<textarea class="cmp-ta" data-f="close_note" rows="3" placeholder="What happened, and what would you change next time?" aria-label="Close-out note">' + esc(c.close_note || '') + '</textarea></section>';
     out += '<section class="cmp-sec">' + secHead('Decisions');
     out += cms.length ? '<ul class="cmp-rows cmp-log">' + cms.map(function (m) {
-      return '<li><span class="cmp-ld">' + esc(window.stampOf ? stampOf(m.created_at) : md(m.created_at)) + '</span><span class="cmp-lt">' + esc(m.body).replace(/\n/g, '<br>') + '</span>' +
-        '<button class="btn ghost sm" data-act="cm-del" data-id="' + m.id + '" aria-label="Delete this entry">' + icon('x') + '</button></li>';
+      var when = '<span class="cmp-ld">' + esc(window.stampOf ? stampOf(m.created_at) : md(m.created_at)) + '</span>';
+      if (C.cmEdit === m.id) return '<li>' + when + '<form class="cmp-lt cmp-cmed" data-form="comment-edit" data-id="' + m.id + '">' +
+        '<textarea name="body" rows="2" data-focus aria-label="Edit this entry">' + esc(m.body) + '</textarea>' +
+        '<span><button class="btn ghost sm" type="button" data-act="cm-cancel">Cancel</button><button class="btn primary sm" type="submit">Save</button></span></form></li>';
+      return '<li>' + when + '<span class="cmp-lt">' + esc(m.body).replace(/\n/g, '<br>') +
+        (m.edited_at ? ' <em class="cmp-edited" title="Edited ' + esc(stampOf(m.edited_at)) + '">edited ' + esc(stampOf(m.edited_at)) + '</em>' : '') + '</span>' +
+        '<span class="cmp-lb"><button class="btn ghost sm" data-act="cm-edit" data-id="' + m.id + '" aria-label="Edit this entry">' + icon('pen') + '</button>' +
+        '<button class="btn ghost sm" data-act="cm-del" data-id="' + m.id + '" aria-label="Delete this entry">' + icon('x') + '</button></span></li>';
     }).join('') + '</ul>' : '';
     out += '<form class="cmp-addrow" data-form="comment">' + icon('plus') + '<input name="body" placeholder="Add a decision or update" aria-label="Add a decision or update" autocomplete="off"></form></section>';
     return out;
@@ -743,6 +749,8 @@
       var y = taskById(b.dataset.id); if (!y) return;
       y.cid = c.id; y.ws = ''; commit(); toast('Added to ' + c.name + '.'); draw(); return;
     }
+    if (act === 'cm-edit') { C.cmEdit = +b.dataset.id; draw(); return; }
+    if (act === 'cm-cancel') { C.cmEdit = null; draw(); return; }
     if (act === 'cm-del') {
       api('DELETE', '/comments/' + b.dataset.id).then(function () { return loadComments(c); }, fail); return;
     }
@@ -782,8 +790,10 @@
       setTimeout(function () { var b = view.querySelector('[data-tab=' + n + ']'); if (b) b.focus(); }, 80);
     }
     if ((e.key === 'Enter' || e.key === ' ') && t.matches('[role=link][data-task], [role=button][data-km], [role=button][data-act=day-open]')) { e.preventDefault(); t.click(); return; }
+    if (e.key === 'Enter' && !e.shiftKey && t.matches('[data-form=comment-edit] textarea')) { e.preventDefault(); t.form.requestSubmit(); return; }
     if (e.key === 'Escape') {
-      if (C.dayOpen) { C.dayOpen = null; draw(); }
+      if (C.cmEdit) { C.cmEdit = null; draw(); }
+      else if (C.dayOpen) { C.dayOpen = null; draw(); }
       else if (C.exp) { C.exp = null; draw(); }
       else if (C.closing) { C.closing = false; draw(); }
       else if (C.creating) { C.creating = false; draw(); }
@@ -810,6 +820,9 @@
       if (fd.end_date && fd.end_date < fd.start_date) { toast('The last day is before the first day.'); return; }
       api('POST', '/calendar/items', { title: fd.title, start_date: fd.start_date, end_date: fd.end_date || fd.start_date, kind: 'event', campaign_id: c.id, color: f.querySelector('.cmp-sw').dataset.color || '' })
         .then(function () { C.addKD = false; return refresh(); }, fail);
+    } else if (kind === 'comment-edit') {
+      if (!fd.body) return;
+      api('PATCH', '/comments/' + f.dataset.id, { body: fd.body }).then(function () { C.cmEdit = null; return loadComments(c); }, fail);
     } else if (kind === 'comment') {
       if (!fd.body) return;
       api('POST', '/campaigns/' + c.id + '/comments', { author: 'Jack', body: fd.body }).then(function () { return loadComments(c); }, fail);
