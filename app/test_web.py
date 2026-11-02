@@ -140,7 +140,16 @@ for f in os.listdir(xv):
         for spec in re.findall(r"""(?:from|import)\s*\(?\s*["'](\./[^"']+)["']""", src):
             assert os.path.exists(os.path.join(xv, spec[2:])), f + " imports " + spec + ", which isn't saved"
         assert not re.search(r"""(?:from|import)\s*\(?\s*["'](/npm/|https?:)""", src), f + " still imports from the CDN"
-for path, kind in (("/boards.js", "javascript"), ("/boards.css", "css"), ("/vendor/excalidraw/index.js", "javascript"),
+# hide / move the menus: boardui.js toggles classes and variables that boards.css styles, over Excalidraw's own panels
+bduijs = open(os.path.join(ROOT, "web", "boardui.js"), encoding="utf-8").read()
+bdcss = open(os.path.join(ROOT, "web", "boards.css"), encoding="utf-8").read()
+assert "from './boardui.js'" in bdjs and "boardChrome(host, box" in bdjs and "chrome.destroy()" in bdjs
+for sel in re.findall(r"sel: '([^']+)'", bduijs) + re.findall(r"look: '([^']+)'", bduijs):
+    assert sel in bdcss or sel in xmain or all(part.strip().lstrip(".>").strip() in xmain for part in sel.split(" ") if part.startswith(".")), "Excalidraw panel selector not found: " + sel
+for k in ("menu", "tools", "props", "top", "zoom", "help"):
+    assert ".bd-off-" + k in bdcss and "--bd-" + k + "-x" in bdcss, "boards.css lacks the " + k + " panel's hide / move rules"
+assert ".bd-all" in bdcss and ".bd-off-bar" in bdcss and ".bd-dock" in bdcss and ".bd-arr" in bdcss
+for path, kind in (("/boards.js", "javascript"), ("/boardui.js", "javascript"), ("/boards.css", "css"), ("/vendor/excalidraw/index.js", "javascript"),
                    ("/vendor/excalidraw/index.css", "css"), ("/vendor/excalidraw/fonts/Nunito/" +
                     sorted(os.listdir(os.path.join(xv, "fonts", "Nunito")))[0], "woff2")):
     r = c.get(path, headers=H)

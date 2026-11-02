@@ -148,3 +148,55 @@
 @media (max-width: 820px) {
   .nb-main.bd-mode { height: 80vh; position: static; }
 }
+
+/* ---- hiding and moving the menus (web/boardui.js sets the classes and the --bd-<panel>-x/y variables on the board's host).
+   Hidden with visibility, not display, so Excalidraw's own top row keeps its three-column shape; moved with relative
+   left/top, not a transform, which would re-anchor the pop-ups (colour pickers, the menu) that Excalidraw positions itself. */
+.bd-canvas .excalidraw .App-menu_top__left > :first-child { position: relative; left: var(--bd-menu-x, 0px); top: var(--bd-menu-y, 0px); }
+.bd-canvas .excalidraw .shapes-section { position: relative; left: var(--bd-tools-x, 0px); top: var(--bd-tools-y, 0px); }
+.bd-canvas .excalidraw .selected-shape-actions { position: relative; left: var(--bd-props-x, 0px); top: var(--bd-props-y, 0px); }
+.bd-canvas .excalidraw .layer-ui__wrapper__top-right { position: relative; left: var(--bd-top-x, 0px); top: var(--bd-top-y, 0px); }
+.bd-canvas .excalidraw .layer-ui__wrapper__footer-left { position: relative; left: var(--bd-zoom-x, 0px); top: var(--bd-zoom-y, 0px); }
+.bd-canvas .excalidraw .layer-ui__wrapper__footer-right { position: relative; left: var(--bd-help-x, 0px); top: var(--bd-help-y, 0px); }
+.bd-canvas.bd-off-menu .excalidraw .App-menu_top__left > :first-child,
+.bd-canvas.bd-off-tools .excalidraw .shapes-section,
+.bd-canvas.bd-off-props .excalidraw .selected-shape-actions,
+.bd-canvas.bd-off-top .excalidraw .layer-ui__wrapper__top-right,
+.bd-canvas.bd-off-zoom .excalidraw .layer-ui__wrapper__footer-left,
+.bd-canvas.bd-off-help .excalidraw .layer-ui__wrapper__footer-right,
+.bd-canvas.bd-all .excalidraw .layer-ui__wrapper,
+.bd-canvas.bd-all .excalidraw .layer-ui__wrapper * { visibility: hidden !important; }   /* the footer sets its own visibility, so every child too */
+.nb-main.bd-mode.bd-off-bar .nb-bar, .nb-main.bd-mode.bd-all .nb-bar { display: none; }
+.nb-main.bd-mode.bd-off-bar .bd-canvas, .nb-main.bd-mode.bd-all .bd-canvas { border-top-color: transparent; }
+
+/* the way back: always on the canvas, small and quiet until used */
+.bd-dock { position: absolute; z-index: 7; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text-3); cursor: pointer; opacity: .55; touch-action: none; transition: opacity .15s, color .15s; }
+.bd-dock:hover, .bd-dock[aria-expanded="true"], .bd-dock:focus-visible, .bd-dock-on { opacity: 1; }
+.bd-dock:hover, .bd-dock[aria-expanded="true"] { color: var(--text); background: var(--surface-2); }
+.bd-dock:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bd-dock svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.bd-dock-on { color: var(--text-2); }
+.bd-editing .bd-dock, .bd-editing .bd-dockm { display: none; }
+.bd-dockm { position: absolute; z-index: 8; min-width: 210px; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .4); }
+.bd-dockm[hidden] { display: none; }
+.bd-dm-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 10px; border-radius: 6px; text-align: left; color: var(--text-2); font: 14px var(--ui); }
+.bd-dm-row:hover, .bd-dm-row:focus-visible { background: var(--surface-2); color: var(--text); outline: none; }
+.bd-dm-row[aria-checked="false"] { color: var(--text-3); }
+.bd-dm-row kbd { margin-left: auto; font: 12px var(--ui); color: var(--text-3); }
+.bd-dm-ic { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+.bd-dm-ic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.bd-dm-row[data-do] { padding-left: 35px; }
+.bd-dm-row[data-do="arrange"][aria-checked="true"] { color: var(--text); background: var(--surface-2); }
+.bd-dm-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* Move panels: a grab area over each visible panel */
+.bd-arr-layer { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+.bd-arr-layer[hidden] { display: none; }
+.bd-arr { position: absolute; box-sizing: border-box; border: 1.5px dashed var(--text-3); border-radius: 10px; background: rgba(250, 246, 236, .05);
+  cursor: grab; pointer-events: auto; touch-action: none; }
+.bd-arr[hidden] { display: none; }
+.bd-arr:hover, .bd-arr:focus-visible { border-color: var(--text); background: rgba(250, 246, 236, .1); outline: none; }
+.bd-arr-on { cursor: grabbing; border-style: solid; border-color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .bd-dock { transition: none; } }

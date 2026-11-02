@@ -13,6 +13,17 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.71.0 — 2026-11-02 — Hide and move the menus on a board
+Boards no longer have menus you can't get out of the way: hide any of them, move them, and bring them back from one small button.
+### Added
+- A small layout button on every board (drag it wherever you like). It lists each menu (Menu, Tools, Style, Code and Library, Zoom and undo, Help and the board bar above the canvas) with an eye to hide or show it.
+- Hide all (Ctrl+.) clears the canvas completely, board bar included, and brings everything back exactly as it was.
+- Move panels puts a grab area over each menu you can see: drag it anywhere on the board, or use the arrow keys (Shift for bigger steps). A menu can't be dragged off the board.
+- Reset layout puts everything back where it started.
+- The board remembers your layout in this browser, and new boards start the way you last left one. It is never saved into the board, so it can't cause an edit or a conflict.
+### Changed
+- If the window gets smaller, a moved menu is pulled back into view.
+
 ## 0.70.0 — 2026-11-02 — Edit your comments
 Fix a comment after you've posted it, and see when it was changed.
 ### Added

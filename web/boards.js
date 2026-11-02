@@ -10,9 +10,11 @@
    Controls on top of Excalidraw's own: the mouse wheel zooms toward the pointer (a trackpad still scrolls, pinch
    still zooms), and holding the wheel button pans (Excalidraw's). Live code cards (cards.js) are embeddables that
    Excalidraw draws with our own sandboxed frame (renderEmbeddable); "Code" adds one, pasting HTML makes one, and
-   "Edit code" on a selected card opens the editor beside the board. Classes start with bd-. */
+   "Edit code" on a selected card opens the editor beside the board. boardui.js hides, restores and moves the menus.
+   Classes start with bd-. */
 import { Excalidraw, MainMenu, React, createRoot, getSceneVersion, FONT_FAMILY, restoreElements, newElementWith,
   sceneCoordsToViewportCoords, CaptureUpdateAction } from './vendor/excalidraw/index.js';
+import { boardChrome } from './boardui.js';
 import { CARD_LINK, STARTER, isCard, cardOf, makeCardFrame, cardEditor } from './cards.js';
 
 const h = React.createElement;
@@ -300,6 +302,7 @@ export function mountBoard(host, note, hooks) {
   box.addEventListener('keydown', onKey, true);
   root = createRoot(box);
   root.render(h(Board));
+  const chrome = boardChrome(host, box, note.id);                       // hide / move the menus (boardui.js)
 
   return {
     /* the board as it is now, for saving (code typed in the last moment included) */
@@ -326,10 +329,11 @@ export function mountBoard(host, note, hooks) {
     },
     focus() { const c = box.querySelector('.excalidraw'); if (c) c.focus(); },
     openCard,
+    chrome,
     api: () => api,                                                     // Excalidraw's own API (console, tests)
     destroy() {
       clearTimeout(viewTimer);
-      editor.destroy(); chip.remove(); sizeList.remove(); document.removeEventListener('pointerdown', outside, true); host.classList.remove('bd-editing'); panelWatch.disconnect();
+      chrome.destroy(); editor.destroy(); chip.remove(); sizeList.remove(); document.removeEventListener('pointerdown', outside, true); host.classList.remove('bd-editing'); panelWatch.disconnect();
       box.removeEventListener('wheel', onWheel, { capture: true });
       box.removeEventListener('keydown', onKey, true);
       if (root) root.unmount();
