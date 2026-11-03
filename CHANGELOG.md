@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.71.1 — 2026-11-03 — No Notebook pages flash in a campaign's Notes
+### Fixed
+- Opening a campaign's Notes no longer shows the main Notebook's pages for a second before the campaign's own pages appear (and the same going back to the Notebook).
+
 ## 0.71.0 — 2026-11-02 — Hide and move the menus on a board
 Boards no longer have menus you can't get out of the way: hide any of them, move them, and bring them back from one small button.
 ### Added

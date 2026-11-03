@@ -2560,11 +2560,12 @@ async function setScope(id, host) {
     return;
   }
   await flush();                                                            // save the page that is open before leaving it
-  closeNote(); drawBlank();
+  closeNote();
   T.loaded = false; T.folders = []; T.notes = []; T.shared = [];
   NB.scope = id; NB.newFolder = null; NB.renaming = null;
   if (id) { NB.host = host; host.appendChild(NB.nb); NB.nb.classList.add('nb-in-cmp'); }
   else { NB.host = null; NB.view.appendChild(NB.nb); NB.nb.classList.remove('nb-in-cmp'); }
+  drawSide(); drawBlank();                                                  // the other scope's pages must not show while this one loads
   if (hashId() !== null) await onRoute(); else await loadTree();
   drawSide();
 }
