@@ -18,7 +18,7 @@
 .cmp-right { display: inline-flex; gap: 8px; align-items: center; margin-left: auto; }
 .cmp-dim { opacity: .6; }
 .tpop .opt .cmp-os { flex: none; color: var(--text-3); font-size: 13px; }
-.cmp-body.cmp-notes { max-width: 780px; }
+.cmp-body.cmp-notes > .cmp-sec { max-width: 780px; }
 
 /* ---- the three sections, on their own row under the toolbar ---- */
 .cmp-tabs { display: flex; gap: 28px; margin: 0 0 32px; border-bottom: 1px solid var(--line); }

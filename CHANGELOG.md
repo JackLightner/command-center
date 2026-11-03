@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.71.2 — 2026-11-03 — Campaign Notes use the full width
+### Fixed
+- A campaign's Notes tab now fills the whole width of the page instead of stopping at a narrow column with empty space to the right. Decisions and the close-out note keep their reading width.
+
 ## 0.71.1 — 2026-11-03 — No Notebook pages flash in a campaign's Notes
 ### Fixed
 - Opening a campaign's Notes no longer shows the main Notebook's pages for a second before the campaign's own pages appear (and the same going back to the Notebook).
