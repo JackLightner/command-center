@@ -30,6 +30,9 @@ const TEXT_COLORS = [['Default', null], ['Gray', '#9b9a97'], ['Brown', '#b48a6b'
 const BG_COLORS = [['Default', null], ['Gray', 'rgba(155,155,155,.25)'], ['Brown', 'rgba(161,120,85,.32)'], ['Orange', 'rgba(217,119,87,.3)'],
   ['Yellow', 'rgba(214,180,70,.3)'], ['Green', 'rgba(110,170,120,.3)'], ['Blue', 'rgba(90,140,200,.32)'],
   ['Purple', 'rgba(150,110,200,.32)'], ['Pink', 'rgba(200,100,150,.3)'], ['Red', 'rgba(220,100,100,.3)']];
+const CELL_COLORS = [['None', null], ['Grey', 'grey'], ['Yellow', 'yellow'], ['Green', 'green'], ['Teal', 'teal'], ['Blue', 'blue'],
+  ['Violet', 'violet'], ['Rose', 'rose']];                                    // no orange: that is for actions
+const CELL_NAMES = new Set(CELL_COLORS.map(c => c[1]).filter(Boolean));
 const INLINE_FONTS = [['Default', null, 'var(--ui)'], ['Sans', '"Segoe UI", system-ui, sans-serif', '"Segoe UI", sans-serif'],
   ['Serif', 'Georgia, "Times New Roman", serif', 'Georgia, serif'], ['Mono', '"Cascadia Mono", Consolas, monospace', 'Consolas, monospace']];
 const ALIGNS = [['left', 'Left', 'M4 6h16M4 12h10M4 18h13'], ['center', 'Center', 'M4 6h16M7 12h10M5.5 18h13'],
@@ -110,6 +113,30 @@ const Callout = Node.create({
   renderHTML({ node }) {
     return ['div', { class: 'nb-callout', 'data-callout': node.attrs.color || 'note', 'data-icon': node.attrs.icon || '💡' },
       ['span', { class: 'nb-callout-ic', contenteditable: 'false' }, node.attrs.icon || '💡'], ['div', { class: 'nb-callout-body' }, 0]];
+  },
+  /* same DOM as renderHTML, but the icon is a button that opens the emoji picker (`cico`) while the page can be edited */
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      const dom = document.createElement('div'), body = document.createElement('div');
+      const ic = document.createElement(editor.isEditable ? 'button' : 'span');
+      dom.className = 'nb-callout'; body.className = 'nb-callout-body'; ic.className = 'nb-callout-ic'; ic.contentEditable = 'false';
+      if (editor.isEditable) {
+        ic.type = 'button'; ic.title = 'Change icon'; ic.setAttribute('aria-label', 'Change icon'); ic.setAttribute('aria-haspopup', 'dialog');
+        ic.addEventListener('mousedown', e => e.preventDefault());           // keep the text cursor where it was
+        ic.addEventListener('click', () => cico.open(ic, getPos, editor));
+      }
+      dom.append(ic, body);
+      const paint = n => {
+        dom.dataset.callout = n.attrs.color || 'note'; dom.dataset.icon = n.attrs.icon || '💡'; ic.textContent = n.attrs.icon || '💡';
+      };
+      paint(node);
+      return {
+        dom, contentDOM: body,
+        update: n => { if (n.type.name !== 'callout') return false; paint(n); return true; },
+        stopEvent: e => ic.contains(e.target),
+        ignoreMutation: m => m.type !== 'selection' && !body.contains(m.target)
+      };
+    };
   }
 });
 
@@ -397,6 +424,20 @@ const SlashCommands = Extension.create({
   }
 });
 
+/* a table cell's highlight: a colour name from CELL_COLORS (notedoc.CELL_COLORS), drawn by notebook.css as td[data-bg] */
+const CellBg = {
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      background: {
+        default: null,
+        parseHTML: el => { const v = el.getAttribute('data-bg'); return CELL_NAMES.has(v) ? v : null; },
+        renderHTML: a => (a.background && CELL_NAMES.has(a.background) ? { 'data-bg': a.background } : {})
+      }
+    };
+  }
+};
+
 function extensions() {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, dropcursor: { color: '#d97757', width: 2 } }),
@@ -405,7 +446,7 @@ function extensions() {
     Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: 'https', protocols: ['mailto'],
       isAllowedUri: href => SAFE_HREF.test(href), HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank', title: 'Ctrl+click to open' } }),
     TaskList, TaskItem.configure({ nested: true }),
-    Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
+    Table.configure({ resizable: false }), TableRow, TableHeader.extend(CellBg), TableCell.extend(CellBg),
     Figure.configure({ inline: false, allowBase64: false }), Callout, Preformatted, Embed, NoteLink, Indent, Spacing,
     TitleNav, BlockKeys, SlashCommands, PageLinks,
     Placeholder.configure({
@@ -448,7 +489,7 @@ function mount() {
   document.body.appendChild(tb.el);
   document.body.appendChild(slash.el);
   document.body.appendChild(links.el);
-  [media.el, media.file, tt.el, lightbox.el].forEach(x => document.body.appendChild(x));
+  [media.el, media.file, cico.el, tt.el, lightbox.el].forEach(x => document.body.appendChild(x));
   [rm.el, mv.el, ap.el, trash.el, td.line].forEach(x => document.body.appendChild(x));
   hookSearch();
   hookLinks();
@@ -692,7 +733,7 @@ function syncMeta(n) {                                                    // kee
 
 /* ================================================================ opening a note */
 function closeNote() {
-  bh.hide(); tt.hide(); media.close(false);
+  bh.hide(); tt.hide(); media.close(false); cico.close(false);
   if (NB.editor) { NB.editor.destroy(); NB.editor = null; }
   if (NB.board) { NB.board.destroy(); NB.board = null; }
   if (NB.main) NB.main.classList.remove('bd-mode');
@@ -2419,6 +2460,71 @@ const media = (() => {
   return { el: root, file, open, close };
 })();
 
+/* click a callout's icon: pick another emoji (the grid, or type / paste any emoji), or go back to its type's own icon */
+const cico = (() => {
+  const root = el('<div class="nb-menu nb-cico" role="dialog" aria-label="Callout icon" hidden></div>');
+  const DEFAULTS = { note: '💡', tip: '✅', important: '❗', warning: '⚠️', caution: '🛑' };
+  const GRID = [...new Set([...EMOJIS, ...'🚧 🧭 🔔 ✨ 🆕 📢 🎓 🧑‍💻 🔑 📎 🤔 👀'.split(' ')])];
+  let ed = null, getPos = null, from = null, openedAt = 0;
+  function close(refocus) {
+    if (root.hidden) return;
+    root.hidden = true; if (from) from.setAttribute('aria-expanded', 'false');
+    const e = ed; from = null; ed = null; getPos = null;
+    if (refocus && e) e.commands.focus();
+  }
+  function node() { const p = getPos && getPos(); const n = p == null ? null : ed.state.doc.nodeAt(p); return n && n.type.name === 'callout' ? { pos: p, n } : null; }
+  function apply(icon) {
+    const c = node(); if (!c) { close(false); return; }
+    const next = icon || DEFAULTS[c.n.attrs.color] || DEFAULTS.note;
+    if (next !== c.n.attrs.icon) ed.view.dispatch(ed.state.tr.setNodeMarkup(c.pos, null, { ...c.n.attrs, icon: next }));
+    close(true);
+  }
+  /* the first emoji of whatever was typed or pasted; text that isn't an emoji is refused */
+  function firstEmoji(v) {
+    v = (v || '').trim(); if (!v) return '';
+    const g = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(v)][0].segment : [...v][0];
+    return /\p{Extended_Pictographic}/u.test(g) && g.length <= 16 ? g : '';
+  }
+  function open(btn, gp, e) {
+    if (!root.hidden && from === btn) { close(true); return; }
+    close(false);
+    ed = e; getPos = gp; from = btn;
+    const c = node(); if (!c) return;
+    root.innerHTML = '<div class="nb-emojis">' + GRID.map(x => '<button data-cemoji="' + x + '" aria-label="' + x + '">' + x + '</button>').join('') + '</div>' +
+      '<label class="nb-md-l">or type an emoji<input class="nb-mv-q" data-cinput type="text" placeholder="Paste or type an emoji" spellcheck="false" autocomplete="off"></label>' +
+      '<hr><button class="nb-opt" data-creset>Use the ' + esc(c.n.attrs.color || 'note') + ' icon ' + (DEFAULTS[c.n.attrs.color] || DEFAULTS.note) + '</button>';
+    root.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect();
+    placeFixed(root, { left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    const cur = root.querySelector('[data-cemoji="' + (c.n.attrs.icon || '') + '"]') || root.querySelector('[data-cemoji]');
+    openedAt = Date.now();
+    if (cur) cur.focus({ preventScroll: true });
+  }
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-cemoji]'); if (b) { apply(b.dataset.cemoji); return; }
+    if (e.target.closest('[data-creset]')) apply('');
+  });
+  root.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+    if (e.key === 'Enter' && e.target.matches('[data-cinput]')) {
+      e.preventDefault();
+      const v = firstEmoji(e.target.value);
+      if (v) apply(v); else say('That isn’t an emoji.');
+      return;
+    }
+    const grid = e.target.closest('.nb-emojis');
+    if (grid && /^Arrow/.test(e.key)) {
+      const bs = [...grid.children], i = bs.indexOf(e.target), step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[e.key];
+      const nx = bs[i + step];
+      if (nx) { e.preventDefault(); nx.focus(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); root.querySelector('[data-cinput]').focus(); }
+    }
+  });
+  document.addEventListener('mousedown', e => { if (!root.hidden && !root.contains(e.target) && !(from && from.contains(e.target))) close(false); });
+  window.addEventListener('scroll', e => { if (!root.hidden && !root.contains(e.target) && Date.now() - openedAt > 300) close(false); }, true);
+  return { el: root, open, close };
+})();
+
 /* when the cursor is in a table: rows, columns, header row, delete */
 const tt = (() => {
   const root = el('<div class="nb-tb nb-tt" role="toolbar" aria-label="Table" hidden></div>');
@@ -2430,13 +2536,56 @@ const tt = (() => {
     B('deleteRow', 'Delete this row', 'M4 9h16v6H4zM9 5l6 0M8 19h8') + B('deleteColumn', 'Delete this column', 'M9 4h6v16H9zM5 9v6M19 9v6') +
     '<span class="nb-sepv"></span>' +
     '<button data-t="toggleHeaderRow" title="Header row" aria-label="Header row" aria-pressed="false">' + svg('M4 4h16v16H4zM4 9h16') + '<span>Header</span></button>' +
+    '<span class="nb-sepv"></span>' +
+    '<div class="nb-tbm"><button data-tmenu aria-haspopup="menu" aria-expanded="false" title="Highlight" aria-label="Highlight">' +
+    svg('M12 3.5s6 6.3 6 10.2a6 6 0 0 1-12 0C6 9.8 12 3.5 12 3.5z') + svg(I.chev, 'nb-chev') + '</button>' +
+    '<div class="nb-menu nb-cellm" role="menu" aria-label="Highlight" hidden></div></div>' +
     '<span class="nb-sepv"></span>' + B('deleteTable', 'Delete the table', 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14');
+  const menuBtn = root.querySelector('[data-tmenu]'), menu = menuBtn.nextElementSibling;
   function tableAt(e) {
     const $f = e.state.selection.$from;
     for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'table') return { pos: $f.before(d), node: $f.node(d) };
     return null;
   }
-  function hide() { root.hidden = true; }
+  const isCell = n => n && (n.type.name === 'tableCell' || n.type.name === 'tableHeader');
+  /* positions of the cells a highlight applies to: the selected cells (or the one the cursor is in), or every cell of their rows */
+  function cellsFor(scope) {
+    const doc = NB.editor.state.doc, s = NB.editor.state.selection, cells = [];
+    if (s.$anchorCell && s.forEachCell) s.forEachCell((n, pos) => cells.push(pos));
+    else for (let d = s.$from.depth; d > 0; d--) if (isCell(s.$from.node(d))) { cells.push(s.$from.before(d)); break; }
+    if (scope !== 'row') return cells;
+    const out = [];
+    new Set(cells.map(p => doc.resolve(p).before())).forEach(rp => {
+      doc.nodeAt(rp).forEach((n, off) => { if (isCell(n)) out.push(rp + 1 + off); });
+    });
+    return out;
+  }
+  /* the colour every one of those cells has, '' when none of them has one, undefined when they differ */
+  function colorOf(scope) {
+    const doc = NB.editor.state.doc, set = new Set(cellsFor(scope).map(p => doc.nodeAt(p).attrs.background || ''));
+    return set.size === 1 ? [...set][0] : undefined;
+  }
+  function paint(scope, color) {
+    const e = NB.editor, tr = e.state.tr;
+    cellsFor(scope).forEach(p => {
+      const n = tr.doc.nodeAt(p);
+      if ((n.attrs.background || null) !== color) tr.setNodeMarkup(p, null, { ...n.attrs, background: color });
+    });
+    if (tr.docChanged) e.view.dispatch(tr);
+    e.commands.focus();
+  }
+  function menuHTML() {
+    const s = NB.editor.state.selection, many = s.$anchorCell && cellsFor('cell').length > 1;
+    const sec = (scope, label) => {
+      const cur = colorOf(scope);
+      return '<h6>' + label + '</h6><div class="nb-cellsw">' + CELL_COLORS.map(c =>
+        '<button role="menuitemradio" aria-checked="' + (cur === (c[1] || '')) + '" data-cbg="' + (c[1] || '') + '" data-scope="' + scope + '" title="' + c[0] +
+        '" aria-label="' + c[0] + '"><span class="nb-cbg"' + (c[1] ? ' data-bg="' + c[1] + '"' : '') + '></span></button>').join('') + '</div>';
+    };
+    return sec('cell', many ? 'Selected cells' : 'This cell') + sec('row', many && new Set(cellsFor('cell').map(p => NB.editor.state.doc.resolve(p).before())).size > 1 ? 'These rows' : 'This row');
+  }
+  function closeMenu() { if (menu.hidden) return; menu.hidden = true; menuBtn.setAttribute('aria-expanded', 'false'); }
+  function hide() { closeMenu(); root.hidden = true; }
   function update() {
     const e = NB.editor, s = e && e.state.selection;
     if (!e || !active() || !(e.isFocused || root.contains(document.activeElement))) return hide();
@@ -2454,11 +2603,24 @@ const tt = (() => {
   }
   root.addEventListener('mousedown', e => e.preventDefault());
   root.addEventListener('click', e => {
-    const b = e.target.closest('[data-t]'); if (!b || !NB.editor) return;
+    if (!NB.editor) return;
+    if (e.target.closest('[data-tmenu]')) {
+      if (!menu.hidden) return closeMenu();
+      menu.innerHTML = menuHTML(); menu.hidden = false; menuBtn.setAttribute('aria-expanded', 'true');
+      return;
+    }
+    const c = e.target.closest('[data-cbg]');
+    if (c) { paint(c.dataset.scope, c.dataset.cbg || null); closeMenu(); update(); return; }
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    closeMenu();
     const ok = NB.editor.chain().focus()[b.dataset.t]().run();
     if (!ok) say('That can’t be done here.');
     update();
   });
+  document.addEventListener('mousedown', e => { if (!root.contains(e.target)) closeMenu(); }, true);
+  window.addEventListener('keydown', e => {                                // the editor keeps focus, so Esc arrives there
+    if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+  }, true);
   window.addEventListener('scroll', () => { if (!root.hidden) update(); }, { passive: true });
   return { el: root, update, hide };
 })();

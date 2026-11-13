@@ -5,7 +5,8 @@ A note's body is the editor's document as JSON (TipTap / ProseMirror shape):
 
 Node names the editor uses: paragraph, heading (level 1-6), bulletList, orderedList (start), listItem,
 taskList, taskItem (checked), blockquote, callout (icon, color), codeBlock (language), preformatted,
-horizontalRule, hardBreak, table, tableRow, tableHeader, tableCell, image (src, alt, caption),
+horizontalRule, hardBreak, table, tableRow, tableHeader / tableCell (background = a CELL_COLORS name or
+null; markdown leaves it out), image (src, alt, caption),
 embed (src, caption), noteLink (id, title). Marks: bold, italic, underline, strike, code, superscript,
 subscript, highlight (color), textStyle (color, fontFamily), link (href).
 Paragraphs and headings may also carry textAlign, indent (0-8) and spacing (tight | loose); they are kept as
@@ -25,6 +26,8 @@ BLOCKS = {"paragraph", "heading", "bulletList", "orderedList", "listItem", "task
           "blockquote", "callout", "codeBlock", "preformatted", "horizontalRule", "table", "tableRow",
           "tableHeader", "tableCell", "image", "embed"}
 NOTE_HREF = re.compile(r"^#notebook/(\d+)$")
+# table cell highlights (tableCell / tableHeader attr `background`); notebook.js CELL_COLORS and notebook.css draw them
+CELL_COLORS = ("grey", "yellow", "green", "teal", "blue", "violet", "rose")
 
 
 class DocError(ValueError):
@@ -73,6 +76,10 @@ def _clean_node(n, depth):
             a["src"] = None
         if a.get("href") is not None and not safe_href(a["href"]):
             a["href"] = None
+        if "background" in a and (n["type"] not in ("tableCell", "tableHeader") or a["background"] not in CELL_COLORS):
+            a["background"] = None                        # a cell highlight is a colour name, nothing else
+        if n["type"] == "callout" and "icon" in a and (not isinstance(a["icon"], str) or len(a["icon"]) > CALLOUT_ICON_MAX):
+            a["icon"] = CALLOUT_ICONS.get(str(a.get("color") or "note").lower(), CALLOUT_ICONS["note"])   # an icon is one emoji, not a paragraph
         out["attrs"] = a
     marks = n.get("marks")
     if isinstance(marks, list) and marks:
@@ -417,6 +424,7 @@ _TROW = re.compile(r"^\s*\|.*\|\s*$")
 _TSEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _CALLOUT = re.compile(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", re.I)
 CALLOUT_ICONS = {"note": "💡", "tip": "✅", "important": "❗", "warning": "⚠️", "caution": "🛑"}
+CALLOUT_ICON_MAX = 16     # code points: a family or flag emoji is several joined together
 
 
 def _cells(line):
@@ -507,7 +515,7 @@ def _parse_blocks(lines):
             if c:
                 tail = c.group(2).strip()
                 icon = CALLOUT_ICONS[c.group(1).lower()]
-                if tail and len(tail) <= 4 and not re.search(r"\w", tail):   # '> [!NOTE] 🌟' = a custom icon
+                if tail and len(tail) <= CALLOUT_ICON_MAX and not re.search(r"\w", tail):   # '> [!NOTE] 🌟' = a custom icon
                     icon, tail = tail, ""
                 rest = ([tail] if tail else []) + q[1:]
                 out.append({"type": "callout", "attrs": {"icon": icon, "color": c.group(1).lower()},

@@ -50,6 +50,22 @@ laid = {"type": "doc", "content": [{"type": "paragraph", "attrs": {"indent": 2, 
                                     "content": [T("Laid out")]}]}
 assert notedoc.clean_doc(laid) == laid, "layout attributes (indent, spacing, alignment) are kept"
 assert notedoc.doc_to_markdown(laid) == "Laid out\n" and notedoc.doc_to_text(laid) == "Laid out"
+
+
+def cell(kind, text, bg):
+    return {"type": kind, "attrs": {"colspan": 1, "rowspan": 1, "colwidth": None, "background": bg}, "content": [P(T(text))]}
+
+
+tbl = notedoc.clean_doc({"type": "doc", "content": [{"type": "table", "content": [
+    {"type": "tableRow", "content": [cell("tableHeader", "Name", "grey"), cell("tableHeader", "Score", None)]},
+    {"type": "tableRow", "content": [cell("tableCell", "A", "yellow"), cell("tableCell", "1", "orange")]},
+    {"type": "tableRow", "content": [cell("tableCell", "B", "red; x: url(y)"), cell("tableCell", "2", "rose")]}]},
+    {"type": "paragraph", "attrs": {"background": "blue"}, "content": [T("not a cell")]}]})
+bgs = [[c["attrs"]["background"] for c in r["content"]] for r in tbl["content"][0]["content"]]
+assert bgs == [["grey", None], ["yellow", None], [None, "rose"]], "cell highlights: known colour names kept, anything else cleared"
+assert tbl["content"][1]["attrs"]["background"] is None, "a highlight only belongs on a table cell"
+assert "| Name | Score |" in notedoc.doc_to_markdown(tbl) and "yellow" not in notedoc.doc_to_markdown(tbl), "markdown leaves highlights out"
+assert notedoc.doc_to_text(tbl).splitlines()[0] == "Name | Score"
 assert notedoc.clean_doc(None) == {"type": "doc", "content": []} and notedoc.clean_doc('{"type":"doc"}')["content"] == []
 for bad in ('{"type":"para"}', "not json", {"type": "doc", "content": "x"}, {"type": "doc", "content": [{"text": "x"}]}):
     try:
@@ -123,6 +139,18 @@ assert doc["content"][10]["attrs"]["caption"] == "The funnel"
 out = notedoc.doc_to_markdown(doc)
 again = notedoc.clean_doc(notedoc.markdown_to_doc(out))
 assert again == doc, "markdown -> doc -> markdown -> doc is stable"
+# a callout's own emoji (the icon you pick in the editor) survives every trip, including joined emoji
+for icon in ("🎯", "🧑‍💻", "🏳️‍🌈"):
+    cd = notedoc.clean_doc({"type": "doc", "content": [{"type": "callout", "attrs": {"icon": icon, "color": "tip"},
+                                                          "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hi"}]}]}]})
+    assert cd["content"][0]["attrs"]["icon"] == icon, icon
+    cmd = notedoc.doc_to_markdown(cd)
+    assert "[!TIP] " + icon in cmd, cmd
+    assert notedoc.clean_doc(notedoc.markdown_to_doc(cmd)) == cd, "custom callout icon round-trips through markdown"
+default = notedoc.clean_doc({"type": "doc", "content": [{"type": "callout", "attrs": {"icon": "x" * 40, "color": "warning"},
+                                                           "content": [{"type": "paragraph"}]}]})
+assert default["content"][0]["attrs"]["icon"] == "⚠️", "an over-long icon falls back to the type's own"
+assert "[!NOTE]\n" in notedoc.doc_to_markdown(notedoc.clean_doc(notedoc.markdown_to_doc("> [!NOTE]\n> plain"))), "default icon stays implicit"
 text = notedoc.doc_to_text(doc)
 assert "Trials | 12" in text and "SELECT 1;" in text and "**" not in text
 

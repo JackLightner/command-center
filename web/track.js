@@ -164,6 +164,8 @@
     if ((b = t.closest('#toast .tundo'))) {
       var m = t.closest('#toast').querySelector('span');
       track('undo', { what: m ? m.textContent.replace(/[“"‘][^”"’]*[”"’]/g, '…').slice(0, 120) : null });
+    } else if ((b = t.closest('.nb-tt [data-cbg]'))) {
+      act('format', 'cell-' + (b.dataset.cbg ? b.dataset.scope : 'clear'));
     } else if ((b = t.closest('.nb-tb [data-mark], .nb-tb [data-turn], .nb-tb [data-color], .nb-tb [data-bg], .nb-tb [data-ff], .nb-tb [data-align], .nb-tb [data-link-apply], .nb-tb [data-link-remove]'))) {
       act('format', fmtName(b));
     } else if ((b = t.closest('#v-notebook [data-act]'))) act('notebook', b.dataset.act);

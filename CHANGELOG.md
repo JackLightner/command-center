@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.72.0 — 2026-11-13 — Pick your own callout emoji
+### Added
+- Click the icon on any callout to change it. Choose from the emoji grid, type or paste any emoji, or go back to the callout type's own icon.
+- A custom callout icon is kept in Copy as Markdown and in Claude's notes (`> [!NOTE] 🎯`), including joined emoji like 🧑‍💻.
+
 ## 0.71.2 — 2026-11-03 — Campaign Notes use the full width
 ### Fixed
 - A campaign's Notes tab now fills the whole width of the page instead of stopping at a narrow column with empty space to the right. Decisions and the close-out note keep their reading width.

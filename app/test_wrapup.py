@@ -462,10 +462,11 @@ assert hb["manual_sessions"] == 2 and hb["manual_seconds"] == 3900 and hb["timed
 assert hb["outcomes"]["logged"] == 2 and ur2["focus"]["seconds"] == ur["focus"]["seconds"] + 3900, "logged time counts as focus"
 assert all(r["week_start"] <= "2026-10-19" for r in ur2["releases"]) and all(r["date"] <= "2026-10-25" for r in ur2["releases"])
 
-clock.at(2026, 11, 5, 9, 0)                                           # after the newest release in CHANGELOG.md
-ri = db.release_impact()
-assert ri["release"]["date"] <= "2026-11-05" and ri["after"]["start"] == ri["release"]["date"]
-assert ri["before"]["days"] == 14 and ri["after"]["end"] <= "2026-11-05" and ri["releases"][0]["version"] == ri["release"]["version"]
+clock.at(2026, 11, 14, 9, 0)                                          # after the newest release in CHANGELOG.md
+ri = db.release_impact("0.71.2")                                      # a fixed release: the figures below depend on its windows
+assert ri["release"]["date"] <= "2026-11-14" and ri["after"]["start"] == ri["release"]["date"]
+assert ri["before"]["days"] == 14 and ri["after"]["end"] <= "2026-11-14"
+assert db.release_impact()["release"]["version"] == ri["releases"][0]["version"], "no version = the newest release"
 fig = {f["key"]: f for f in ri["figures"]}
 assert set(db.IMPACT_FIGURES) <= set(fig) and fig["undo"]["better"] == "down" and fig["focus_minutes"]["better"] == "up"
 assert fig["searches"]["before"] is None, "page events started after the before window opened: not recorded, not zero"

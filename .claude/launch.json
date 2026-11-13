@@ -2,40 +2,243 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "dashboard-growth",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\88c0e50c-5c45-45ac-a02d-7047d1fdacd2\\scratchpad\\gu\\copy.db&& set PORT=5121&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5121
+    },
+    {
       "name": "dashboard",
       "runtimeExecutable": "C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
-      "runtimeArgs": ["app/api.py"],
+      "runtimeArgs": [
+        "app/api.py"
+      ],
       "port": 5000
     },
     {
       "name": "mockups",
       "runtimeExecutable": "C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
-      "runtimeArgs": ["-m", "http.server", "5173", "--bind", "127.0.0.1", "--directory", "mockups"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5173",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "mockups"
+      ],
       "port": 5173
+    },
+    {
+      "name": "dashboard-comments",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\64276674-c55a-42a9-886d-4c02d51a3bd5\\scratchpad\\comments.db&& set PORT=5071&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5071
     },
     {
       "name": "dashboard-scratch",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\5034b9b7-521d-45f0-be29-17b44b29a447\\scratchpad\\scratch.db&& set PORT=5055&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\5034b9b7-521d-45f0-be29-17b44b29a447\\scratchpad\\scratch.db&& set PORT=5055&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
       "port": 5055
     },
     {
       "name": "dashboard-owners",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\7b3c1318-5d71-4d4b-8c17-e332e1b84913\\scratchpad\\owners.db&& set PORT=5057&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\7b3c1318-5d71-4d4b-8c17-e332e1b84913\\scratchpad\\owners.db&& set PORT=5057&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
       "port": 5057
     },
     {
       "name": "dashboard-notebook",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\403a647c-7055-4c26-a387-ba4b072aaa08\\scratchpad\\notebook.db&& set PORT=5059&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\403a647c-7055-4c26-a387-ba4b072aaa08\\scratchpad\\notebook.db&& set PORT=5059&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
       "port": 5059
     },
     {
       "name": "dashboard-admin",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\9189d4d7-9eb7-4345-8bf4-789c0445bfae\\scratchpad\\admin.db&& set PORT=5063&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"],
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\9189d4d7-9eb7-4345-8bf4-789c0445bfae\\scratchpad\\admin.db&& set PORT=5063&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
       "port": 5063
+    },
+    {
+      "name": "dashboard-weekly",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\0061755d-2af2-4529-a751-54cdb8ba6614\\scratchpad\\wk\\dashboard.db&& set PORT=5071&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5071,
+      "autoPort": false
+    },
+    {
+      "name": "dashboard-compare",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\262fb8b3-e85d-4862-8fa7-20d3e86ce9e7\\scratchpad\\cmp.db&& set PORT=5075&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5075
+    },
+    {
+      "name": "dashboard-collapse",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\95e51f41-2692-4a8b-a216-cae0aa615814\\scratchpad\\collapse.db&& set PORT=5083&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5083
+    },
+    {
+      "name": "dashboard-mtd",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\684de5e9-14de-43c0-9268-192cbdd9db05\\scratchpad\\mtd.db&& set PORT=5097&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5097
+    },
+    {
+      "name": "dashboard-boards",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\4f284df1-a109-40f8-b30c-483c6c9ad464\\scratchpad\\boards.db&& set PORT=5081&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5081
+    },
+    {
+      "name": "dashboard-rail",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\71be5853-e3ea-4723-899e-c53a486a169f\\scratchpad\\rail.db&& set PORT=5101&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5101
+    },
+    {
+      "name": "dashboard-tests",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\76076f25-3e6c-457f-a75f-6033eac92ee4\\scratchpad\\tests.db&& set PORT=5105&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5105
+    },
+    {
+      "name": "dashboard-changelog",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\daf07daf-d32b-4bda-8a9f-5711cc1af6c5\\scratchpad\\cl.db&& set PORT=5111&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5111
+    },
+    {
+      "name": "dashboard-top3",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\f49aec61-4a01-47a1-a97d-eee49164d247\\scratchpad\\t3.db&& set PORT=5131&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5131
+    },
+    {
+      "name": "dashboard-calendar",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\80824368-7970-4fd6-af8d-d44a54c5ff71\\scratchpad\\cal.db&& set PORT=5121&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5121
+    },
+    {
+      "name": "dashboard-campaigns",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\8649d56c-2a8e-4b01-81b4-0049dc5dd8ae\\scratchpad\\cmp.db&& set PORT=5141&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5141
+    },
+    {
+      "name": "dashboard-campproj",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\e1119679-a81f-4217-bb98-81e4562e958a\\scratchpad\\copy.db&& set PORT=5151&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5151
+    },
+    {
+      "name": "dashboard-focus",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\a598c5d9-adf3-4f2a-a5ae-994a5cf8460f\\scratchpad\\focus.db&& set PORT=5063&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5063
+    },
+    {
+      "name": "dashboard-calrange",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\720b63d2-439d-4af9-8946-6ee7a973058f\\scratchpad\\calrange.db&& set PORT=5161&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5161
+    },
+    {
+      "name": "dashboard-usage",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\a598c5d9-adf3-4f2a-a5ae-994a5cf8460f\\scratchpad\\usage.db&& set PORT=5065&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5065
+    },
+    {
+      "name": "dashboard-bdui",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\C--Users-Jack-Lightner-Documents-jack-dashboard\\301e2fbf-4d9d-40bc-8d85-990d442a0c00\\scratchpad\\bdui.db&& set PORT=5171&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5171
+    },
+    {
+      "name": "dashboard-cellbg",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\7f64e3ba928fdfb6\\b2e7e36e-3721-4ec0-9b83-8c34036ee49c\\scratchpad\\cellbg.db&& set PORT=5181&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5181
+    },
+    {
+      "name": "dashboard-callout",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DASHBOARD_DB=C:\\Users\\JACK~1.LIG\\AppData\\Local\\Temp\\claude\\62803e4e60387123\\e925c516-6eab-4fd6-9912-f210f91859fb\\scratchpad\\callout.db&& set PORT=5191&& C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\seed.py && C:\\Users\\Jack.Lightner\\AppData\\Local\\Programs\\Python\\Python313\\python.exe app\\api.py"
+      ],
+      "port": 5191
     }
   ]
 }
