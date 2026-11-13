@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.73.0 — 2026-11-13 — Highlight table rows and cells
+### Added
+- Tables in your pages can now be coloured. Click in a table and use the new Highlight button on the table toolbar to colour this cell or this whole row: grey, yellow, green, teal, blue, violet or rose, or None to clear it.
+- Select several cells first and the same menu colours just those cells, or every row they touch.
+- Highlights stay with their cells when you add rows or columns, and they show in the page's PDF and in a shared campaign file.
+
 ## 0.72.0 — 2026-11-13 — Pick your own callout emoji
 ### Added
 - Click the icon on any callout to change it. Choose from the emoji grid, type or paste any emoji, or go back to the callout type's own icon.
