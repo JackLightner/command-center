@@ -59,10 +59,12 @@ def cell(kind, text, bg):
 tbl = notedoc.clean_doc({"type": "doc", "content": [{"type": "table", "content": [
     {"type": "tableRow", "content": [cell("tableHeader", "Name", "grey"), cell("tableHeader", "Score", None)]},
     {"type": "tableRow", "content": [cell("tableCell", "A", "yellow"), cell("tableCell", "1", "orange")]},
-    {"type": "tableRow", "content": [cell("tableCell", "B", "red; x: url(y)"), cell("tableCell", "2", "rose")]}]},
+    {"type": "tableRow", "content": [cell("tableCell", "B", "red; x: url(y)"), cell("tableCell", "2", "rose")]},
+    {"type": "tableRow", "content": [cell("tableCell", "C", "teal"), cell("tableCell", "3", 7)]}]},
     {"type": "paragraph", "attrs": {"background": "blue"}, "content": [T("not a cell")]}]})
 bgs = [[c["attrs"]["background"] for c in r["content"]] for r in tbl["content"][0]["content"]]
-assert bgs == [["grey", None], ["yellow", None], [None, "rose"]], "cell highlights: known colour names kept, anything else cleared"
+assert bgs == [["gray", None], ["yellow", "orange"], [None, "pink"], ["green", None]], \
+    "cell highlights: the text highlight names kept, 0.73's names moved to their nearest, anything else cleared"
 assert tbl["content"][1]["attrs"]["background"] is None, "a highlight only belongs on a table cell"
 assert "| Name | Score |" in notedoc.doc_to_markdown(tbl) and "yellow" not in notedoc.doc_to_markdown(tbl), "markdown leaves highlights out"
 assert notedoc.doc_to_text(tbl).splitlines()[0] == "Name | Score"

@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.74.0 — 2026-11-13 — Table highlights match text highlights
+### Changed
+- Table cell and row highlights now use the same colours as text highlights: gray, brown, orange, yellow, green, blue, purple, pink and red. A cell highlighted yellow matches yellow-highlighted text exactly.
+- Cells you already coloured keep their look as closely as possible: grey becomes gray, violet becomes purple, rose becomes pink and teal becomes green.
+
 ## 0.73.1 — 2026-11-13 — Table toolbar stays next to your row
 ### Fixed
 - In a long table, the table toolbar now appears just above the row you're in (or just below it near the top of the window) instead of at the top of the table, where it could be off screen. The Highlight menu opens upward when there's no room below.

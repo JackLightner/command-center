@@ -333,15 +333,8 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 .nb-tb.nb-tt button[aria-pressed="true"] { color: var(--accent); }
 .nb-prose th, .nb-prose td { transition: background .1s; }
 .nb-prose .selectedCell { background: transparent; }
-/* highlighted cells (attribute data-bg, names = CELL_COLORS); the hues are the campaign key-date ones, tinted for dark paper */
-:is(.nb-prose, .nb-cellsw) [data-bg="grey"] { --cbg: rgba(154, 151, 141, .24); }
-:is(.nb-prose, .nb-cellsw) [data-bg="yellow"] { --cbg: rgba(232, 211, 122, .22); }
-:is(.nb-prose, .nb-cellsw) [data-bg="green"] { --cbg: rgba(155, 208, 160, .22); }
-:is(.nb-prose, .nb-cellsw) [data-bg="teal"] { --cbg: rgba(124, 207, 196, .22); }
-:is(.nb-prose, .nb-cellsw) [data-bg="blue"] { --cbg: rgba(157, 188, 245, .22); }
-:is(.nb-prose, .nb-cellsw) [data-bg="violet"] { --cbg: rgba(185, 166, 238, .24); }
-:is(.nb-prose, .nb-cellsw) [data-bg="rose"] { --cbg: rgba(238, 160, 180, .22); }
-/* the tint fills the cell inside its borders: the gridlines are see-through, so a tint under them would recolour them.
+/* highlighted cells: data-bg = a CELL_COLORS name, --cbg = its colour (the text highlight's, set inline by notebook.js).
+   The tint fills the cell inside its borders: the gridlines are see-through, so a tint under them would recolour them.
    isolation keeps the layer above the cell's own background (th) and below its text */
 .nb-prose td[data-bg], .nb-prose th[data-bg] { isolation: isolate; }
 .nb-prose td[data-bg]::before, .nb-prose th[data-bg]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--cbg); pointer-events: none; }
@@ -349,8 +342,8 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 .nb-cellm.nb-up { top: auto; bottom: calc(100% + 8px); }
 .nb-cellsw { display: flex; gap: 4px; padding: 2px 6px 6px; }
 .nb-tb .nb-cellsw button { width: 28px; height: 28px; min-width: 0; padding: 0; border-radius: 6px; display: grid; place-items: center; }
-.nb-cbg { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--cbg, transparent); }
-.nb-cbg:not([data-bg]) { background: linear-gradient(135deg, transparent 45%, var(--text-3) 45%, var(--text-3) 55%, transparent 55%); }
+.nb-cbg { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--line-2); }
+.nb-cbg-none { background: linear-gradient(135deg, transparent 45%, var(--text-3) 45%, var(--text-3) 55%, transparent 55%); }
 .nb-tb .nb-cellsw button[aria-checked="true"] { box-shadow: inset 0 0 0 1.5px var(--text); }
 
 /* ---- image lightbox ---- */

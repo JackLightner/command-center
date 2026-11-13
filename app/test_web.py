@@ -129,11 +129,13 @@ assert "cico.open(" in nbjs and "data-cemoji" in nbjs and "button.nb-callout-ic"
 # table cell highlights: the editor keeps the attribute notedoc.py checks, with the same colour names
 import notedoc  # noqa: E402
 assert "TableCell.extend(CellBg)" in nbjs and "TableHeader.extend(CellBg)" in nbjs and "data-tmenu" in nbjs
-js_cells = re.search(r"const CELL_COLORS = \[(.*?)\];", nbjs, re.S).group(1)
-assert tuple(re.findall(r"'([a-z]+)'\]", js_cells)) == notedoc.CELL_COLORS, "notebook.js CELL_COLORS and notedoc.CELL_COLORS differ"
-nbcss = open(os.path.join(ROOT, "web", "notebook.css"), encoding="utf-8").read()
-for colour in notedoc.CELL_COLORS:
-    assert '[data-bg="%s"]' % colour in nbcss, "notebook.css has no colour for the cell highlight " + colour
+# cells use the text highlight colours (BG_COLORS): their labels, lower case, are the names notedoc.py accepts
+assert "const CELL_COLORS = BG_COLORS.map(" in nbjs
+js_bg = re.search(r"const BG_COLORS = \[(.*?)\];", nbjs, re.S).group(1)
+assert tuple(n.lower() for n in re.findall(r"\['(\w+)', 'rgba", js_bg)) == notedoc.CELL_COLORS, \
+    "notebook.js BG_COLORS and notedoc.CELL_COLORS differ"
+assert "const CELL_OLD = { grey: 'gray', violet: 'purple', rose: 'pink', teal: 'green' }" in nbjs and \
+    notedoc.CELL_OLD == {"grey": "gray", "violet": "purple", "rose": "pink", "teal": "green"}
 
 # Boards: notebook.js imports boards.js on demand, which imports the saved Excalidraw copy (and its fonts)
 assert 'href="boards.css"' in html and "import('./boards.js')" in nbjs and "EXCALIDRAW_ASSET_PATH" in nbjs

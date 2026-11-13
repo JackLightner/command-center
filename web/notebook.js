@@ -30,9 +30,11 @@ const TEXT_COLORS = [['Default', null], ['Gray', '#9b9a97'], ['Brown', '#b48a6b'
 const BG_COLORS = [['Default', null], ['Gray', 'rgba(155,155,155,.25)'], ['Brown', 'rgba(161,120,85,.32)'], ['Orange', 'rgba(217,119,87,.3)'],
   ['Yellow', 'rgba(214,180,70,.3)'], ['Green', 'rgba(110,170,120,.3)'], ['Blue', 'rgba(90,140,200,.32)'],
   ['Purple', 'rgba(150,110,200,.32)'], ['Pink', 'rgba(200,100,150,.3)'], ['Red', 'rgba(220,100,100,.3)']];
-const CELL_COLORS = [['None', null], ['Grey', 'grey'], ['Yellow', 'yellow'], ['Green', 'green'], ['Teal', 'teal'], ['Blue', 'blue'],
-  ['Violet', 'violet'], ['Rose', 'rose']];                                    // no orange: that is for actions
-const CELL_NAMES = new Set(CELL_COLORS.map(c => c[1]).filter(Boolean));
+/* table cell highlights use the text highlight colours, so the two match: [label, name (stored in the page, notedoc.CELL_COLORS), colour] */
+const CELL_COLORS = BG_COLORS.map(c => [c[0], c[1] && c[0].toLowerCase(), c[1]]);
+const CELL_FILL = Object.fromEntries(CELL_COLORS.filter(c => c[1]).map(c => [c[1], c[2]]));
+const CELL_OLD = { grey: 'gray', violet: 'purple', rose: 'pink', teal: 'green' };   // 0.73's own colours, shown as their nearest
+const cellName = v => (v && (CELL_FILL[v] ? v : CELL_OLD[v])) || null;
 const INLINE_FONTS = [['Default', null, 'var(--ui)'], ['Sans', '"Segoe UI", system-ui, sans-serif', '"Segoe UI", sans-serif'],
   ['Serif', 'Georgia, "Times New Roman", serif', 'Georgia, serif'], ['Mono', '"Cascadia Mono", Consolas, monospace', 'Consolas, monospace']];
 const ALIGNS = [['left', 'Left', 'M4 6h16M4 12h10M4 18h13'], ['center', 'Center', 'M4 6h16M7 12h10M5.5 18h13'],
@@ -424,15 +426,16 @@ const SlashCommands = Extension.create({
   }
 });
 
-/* a table cell's highlight: a colour name from CELL_COLORS (notedoc.CELL_COLORS), drawn by notebook.css as td[data-bg] */
+/* a table cell's highlight: a colour name from CELL_COLORS (notedoc.CELL_COLORS); the cell carries its colour as --cbg and
+   notebook.css paints it inside the borders */
 const CellBg = {
   addAttributes() {
     return {
       ...this.parent?.(),
       background: {
         default: null,
-        parseHTML: el => { const v = el.getAttribute('data-bg'); return CELL_NAMES.has(v) ? v : null; },
-        renderHTML: a => (a.background && CELL_NAMES.has(a.background) ? { 'data-bg': a.background } : {})
+        parseHTML: el => cellName(el.getAttribute('data-bg')),
+        renderHTML: a => { const n = cellName(a.background); return n ? { 'data-bg': n, style: '--cbg:' + CELL_FILL[n] } : {}; }
       }
     };
   }
@@ -2562,14 +2565,14 @@ const tt = (() => {
   }
   /* the colour every one of those cells has, '' when none of them has one, undefined when they differ */
   function colorOf(scope) {
-    const doc = NB.editor.state.doc, set = new Set(cellsFor(scope).map(p => doc.nodeAt(p).attrs.background || ''));
+    const doc = NB.editor.state.doc, set = new Set(cellsFor(scope).map(p => cellName(doc.nodeAt(p).attrs.background) || ''));
     return set.size === 1 ? [...set][0] : undefined;
   }
   function paint(scope, color) {
     const e = NB.editor, tr = e.state.tr;
     cellsFor(scope).forEach(p => {
       const n = tr.doc.nodeAt(p);
-      if ((n.attrs.background || null) !== color) tr.setNodeMarkup(p, null, { ...n.attrs, background: color });
+      if ((n.attrs.background || null) !== color) tr.setNodeMarkup(p, null, { ...n.attrs, background: color });   // an older name is rewritten too
     });
     if (tr.docChanged) e.view.dispatch(tr);
     e.commands.focus();
@@ -2578,9 +2581,11 @@ const tt = (() => {
     const s = NB.editor.state.selection, many = s.$anchorCell && cellsFor('cell').length > 1;
     const sec = (scope, label) => {
       const cur = colorOf(scope);
-      return '<h6>' + label + '</h6><div class="nb-cellsw">' + CELL_COLORS.map(c =>
-        '<button role="menuitemradio" aria-checked="' + (cur === (c[1] || '')) + '" data-cbg="' + (c[1] || '') + '" data-scope="' + scope + '" title="' + c[0] +
-        '" aria-label="' + c[0] + '"><span class="nb-cbg"' + (c[1] ? ' data-bg="' + c[1] + '"' : '') + '></span></button>').join('') + '</div>';
+      return '<h6>' + label + '</h6><div class="nb-cellsw">' + CELL_COLORS.map(c => {
+        const name = c[1] ? c[0] : 'None';
+        return '<button role="menuitemradio" aria-checked="' + (cur === (c[1] || '')) + '" data-cbg="' + (c[1] || '') + '" data-scope="' + scope + '" title="' + name +
+          '" aria-label="' + name + '"><span class="nb-cbg' + (c[1] ? '' : ' nb-cbg-none') + '"' + (c[1] ? ' style="background:' + c[2] + '"' : '') + '></span></button>';
+      }).join('') + '</div>';
     };
     return sec('cell', many ? 'Selected cells' : 'This cell') + sec('row', many && new Set(cellsFor('cell').map(p => NB.editor.state.doc.resolve(p).before())).size > 1 ? 'These rows' : 'This row');
   }

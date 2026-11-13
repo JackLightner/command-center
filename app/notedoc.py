@@ -26,8 +26,10 @@ BLOCKS = {"paragraph", "heading", "bulletList", "orderedList", "listItem", "task
           "blockquote", "callout", "codeBlock", "preformatted", "horizontalRule", "table", "tableRow",
           "tableHeader", "tableCell", "image", "embed"}
 NOTE_HREF = re.compile(r"^#notebook/(\d+)$")
-# table cell highlights (tableCell / tableHeader attr `background`); notebook.js CELL_COLORS and notebook.css draw them
-CELL_COLORS = ("grey", "yellow", "green", "teal", "blue", "violet", "rose")
+# table cell highlights (tableCell / tableHeader attr `background`): the text highlight colours' names (notebook.js BG_COLORS
+# labels, lower case, which also draws them); CELL_OLD = the names 0.73 used, saved as their nearest match
+CELL_COLORS = ("gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
+CELL_OLD = {"grey": "gray", "violet": "purple", "rose": "pink", "teal": "green"}
 
 
 class DocError(ValueError):
@@ -76,8 +78,10 @@ def _clean_node(n, depth):
             a["src"] = None
         if a.get("href") is not None and not safe_href(a["href"]):
             a["href"] = None
-        if "background" in a and (n["type"] not in ("tableCell", "tableHeader") or a["background"] not in CELL_COLORS):
-            a["background"] = None                        # a cell highlight is a colour name, nothing else
+        if "background" in a:
+            bg = CELL_OLD.get(a["background"], a["background"]) if isinstance(a["background"], str) else None
+            # a cell highlight is a colour name, nothing else
+            a["background"] = bg if n["type"] in ("tableCell", "tableHeader") and bg in CELL_COLORS else None
         if n["type"] == "callout" and "icon" in a and (not isinstance(a["icon"], str) or len(a["icon"]) > CALLOUT_ICON_MAX):
             a["icon"] = CALLOUT_ICONS.get(str(a.get("color") or "note").lower(), CALLOUT_ICONS["note"])   # an icon is one emoji, not a paragraph
         out["attrs"] = a
