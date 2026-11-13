@@ -341,9 +341,12 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 :is(.nb-prose, .nb-cellsw) [data-bg="blue"] { --cbg: rgba(157, 188, 245, .22); }
 :is(.nb-prose, .nb-cellsw) [data-bg="violet"] { --cbg: rgba(185, 166, 238, .24); }
 :is(.nb-prose, .nb-cellsw) [data-bg="rose"] { --cbg: rgba(238, 160, 180, .22); }
-.nb-prose td[data-bg], .nb-prose th[data-bg] { background: var(--cbg); }
-.nb-prose th[data-bg] { background: linear-gradient(var(--cbg), var(--cbg)), var(--surface); }
+/* the tint fills the cell inside its borders: the gridlines are see-through, so a tint under them would recolour them.
+   isolation keeps the layer above the cell's own background (th) and below its text */
+.nb-prose td[data-bg], .nb-prose th[data-bg] { isolation: isolate; }
+.nb-prose td[data-bg]::before, .nb-prose th[data-bg]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--cbg); pointer-events: none; }
 .nb-cellm { min-width: 0; width: max-content; left: auto; right: 0; }       /* the button sits near the toolbar's right end */
+.nb-cellm.nb-up { top: auto; bottom: calc(100% + 8px); }
 .nb-cellsw { display: flex; gap: 4px; padding: 2px 6px 6px; }
 .nb-tb .nb-cellsw button { width: 28px; height: 28px; min-width: 0; padding: 0; border-radius: 6px; display: grid; place-items: center; }
 .nb-cbg { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--cbg, transparent); }

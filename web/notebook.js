@@ -2595,18 +2595,32 @@ const tt = (() => {
     const head = t.node.firstChild && t.node.firstChild.firstChild && t.node.firstChild.firstChild.type.name === 'tableHeader';
     root.querySelector('[data-t="toggleHeaderRow"]').setAttribute('aria-pressed', !!head);
     root.hidden = false;
-    const r = dom.getBoundingClientRect(), w = root.offsetWidth, h = root.offsetHeight;
-    let top = r.top - h - 8;
-    if (top < 112) top = r.bottom + 8;
-    root.style.top = Math.round(top) + 'px';
+    /* sit just above the row(s) you're in (a long table's top or bottom can be off screen); below them when there's no room */
+    const r = dom.getBoundingClientRect(), w = root.offsetWidth, h = root.offsetHeight, rows = rowsBox(e) || r;
+    let top = rows.top - h - 8;
+    if (top < 112) top = Math.min(rows.bottom + 8, window.innerHeight - h - 8);
+    root.style.top = Math.round(Math.max(8, top)) + 'px';
     root.style.left = Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))) + 'px';
+    if (!menu.hidden) flipMenu();
+  }
+  /* the screen box of the selected rows (the cursor's row when nothing is selected) */
+  function rowsBox(e) {
+    const doc = e.state.doc, ps = cellsFor('cell'); if (!ps.length) return null;
+    const box = p => { const d = e.view.nodeDOM(doc.resolve(p).before()); return d && d.getBoundingClientRect ? d.getBoundingClientRect() : null; };
+    const a = box(ps[0]), b = box(ps[ps.length - 1]);
+    return a && b ? { top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) } : null;
+  }
+  /* the Highlight menu opens upward when it wouldn't fit below the toolbar */
+  function flipMenu() {
+    menu.classList.remove('nb-up');
+    if (menu.getBoundingClientRect().bottom > window.innerHeight - 8) menu.classList.add('nb-up');
   }
   root.addEventListener('mousedown', e => e.preventDefault());
   root.addEventListener('click', e => {
     if (!NB.editor) return;
     if (e.target.closest('[data-tmenu]')) {
       if (!menu.hidden) return closeMenu();
-      menu.innerHTML = menuHTML(); menu.hidden = false; menuBtn.setAttribute('aria-expanded', 'true');
+      menu.innerHTML = menuHTML(); menu.hidden = false; menuBtn.setAttribute('aria-expanded', 'true'); flipMenu();
       return;
     }
     const c = e.target.closest('[data-cbg]');
