@@ -35,7 +35,8 @@
   var PS = 5;
   function makePicker(root, o) {
     var P = { picks: (o.picks || []).slice(), cands: o.cands || [], q: '', pg: 0, cur: 0, fresh: null, shown: [], board: !!o.board,
-      title: o.title || '', onChange: o.onChange || function () { }, label: o.label || 'Top 3' };
+      title: o.title || '', onChange: o.onChange || function () { }, label: o.label || 'Top 3', create: !!o.create, making: false,
+      onError: o.onError || function () { } };
     root.classList.add('wr-pick');
     if (P.board) root.classList.add('is-board');
     root.innerHTML =
@@ -139,8 +140,34 @@
       var hits = TASKS.filter(function (x) { return x._sid && x.col !== 4 && P.picks.indexOf(x._sid) < 0 && (x.t + ' ' + (x.proj || '')).toLowerCase().indexOf(q) >= 0; }).slice(0, 6);
       P.shown = hits.map(function (x) { return x._sid; });
       if (P.cur > P.shown.length - 1) P.cur = Math.max(0, P.shown.length - 1);
-      results.innerHTML = hits.length ? hits.map(function (x, n) { return addRow(info(x._sid), n); }).join('')
-        : '<li class="wr-empty">No open task matches that.</li>';
+      if (P.create) P.shown.push('new');
+      if (P.cur > P.shown.length - 1) P.cur = Math.max(0, P.shown.length - 1);
+      results.innerHTML = hits.map(function (x, n) { return addRow(info(x._sid), n); }).join('') +
+        (P.create ? newRow(P.q.trim(), hits.length) : hits.length ? '' : '<li class="wr-empty">No open task matches that.</li>');
+    }
+    function newRow(text, n) {                                        // the last result: make the task you typed and put it on the board
+      var p = window.parseTask ? window.parseTask(text) : { t: text }, t = p.t || text;
+      return '<li class="wr-row wr-new' + (n === P.cur ? ' is-cur' : '') + '"><div class="wr-t">' + icon('plus', 'wr-ni') +
+        '<span>New task <b>' + esc(t) + '</b></span></div>' +
+        '<button class="btn sm wr-add" data-act="new" aria-label="Create the task ' + esc(t) + (P.picks.length < MAX ? ' and add it to ' + esc(P.label) : '') + '"' +
+        (P.making ? ' disabled' : '') + '>' + (P.making ? '…' : icon('plus')) + '</button></li>';
+    }
+    function create() {                                               // POST at once: the slots hold server ids, so the task needs one now
+      var text = P.q.trim(); if (!text || P.making) return;
+      var p = window.parseTask ? window.parseTask(text) : { t: text }, b = { title: p.t || text };
+      if (/@(GL[1-4]|DL1|OL1)\b/i.test(text)) b.loop = p.l;                // only what you typed; the rest stays the server's default
+      var tags = (text.match(/#[\w-]+/g) || []).map(function (g) { return g.slice(1).toLowerCase().replace('-', ''); });
+      if (p.ch && p.ch.some(function (c) { return tags.indexOf(c.toLowerCase().replace(' ', '')) >= 0; })) b.channels = p.ch;
+      P.making = true; drawResults(); P.onError('');
+      api('POST', '/tasks', b).then(function (t) {
+        P.making = false;
+        P.cands.unshift({ id: t.id, title: t.title, channels: t.channels || [], project: t.project || '', campaign_id: t.campaign_id || null,
+          priority: t.priority || '', due_date: t.due_date || '', revenue_linked: !!t.revenue_linked });
+        input.value = ''; P.q = ''; P.cur = 0; P.pg = 0;
+        if (P.picks.length < MAX) add(t.id); else { refresh(); announce(root, 'Created ' + t.title + '. Top 3 is full, so it is first in the list.'); }
+        input.focus();
+        L.pull(true).catch(function () { });                          // Projects and Today pick it up behind the scene
+      }, function (e) { P.making = false; drawResults(); P.onError(plainErr(e, 'The new task')); });
     }
     function drawAll() { drawSlots(); drawSugg(); drawResults(); }
     function refresh() { drawSugg(); drawResults(); }                 // typing swaps the suggestions for matches in the same place
@@ -158,7 +185,8 @@
     root.addEventListener('click', function (e) {
       var b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
       var id = +b.dataset.id, i = P.picks.indexOf(id), act = b.dataset.act;
-      if (act === 'add') { add(id); if (input.value) { input.value = ''; P.q = ''; refresh(); } }
+      if (act === 'new') create();
+      else if (act === 'add') { add(id); if (input.value) { input.value = ''; P.q = ''; refresh(); } }
       else if (act === 'pg-prev') page(-1);
       else if (act === 'pg-next') page(1);
       else if (act === 'remove' && i >= 0) { P.picks.splice(i, 1); change('Removed.'); }
@@ -181,7 +209,7 @@
         else if (!down && !P.q.trim() && P.pg > 0) { P.pg--; P.cur = PS - 1; }
         refresh();
       }
-      else if (e.key === 'Enter') { e.preventDefault(); var id = P.shown[P.cur]; if (id != null && P.picks.length < MAX) { add(id); input.value = ''; P.q = ''; P.cur = 0; refresh(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); var id = P.shown[P.cur]; if (id === 'new') create(); else if (id != null && P.picks.length < MAX) { add(id); input.value = ''; P.q = ''; P.cur = 0; refresh(); } }
     });
     drawAll();
     return {
@@ -300,7 +328,7 @@
       barHTML() + '<h1 class="sr" tabindex="-1">Wrap up, ' + esc(longDate(f.day)) + '</h1>' + (W.step === 1 ? step1HTML(f) : step2HTML(f));
     if (W.step === 1) {
       W.picker = makePicker(view.querySelector('#wuPicker'), {
-        picks: W.picks, cands: f.candidates, label: f.next_day_label + "'s top 3", title: f.next_day_label, board: true,
+        picks: W.picks, cands: f.candidates, label: f.next_day_label + "'s top 3", title: f.next_day_label, board: true, create: true, onError: setPickErr,
         onChange: function (ids) { W.picks = ids; schedulePlan(ids); refreshBar(); var nx = view.querySelector('#wuNext'); if (nx) nx.disabled = !ids.length && f.candidates.length > 0; }
       });
     } else {

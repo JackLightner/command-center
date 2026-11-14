@@ -206,10 +206,11 @@ assert not clash, "liftoff.css reuses class names the mockup already styles: " +
 # the Wrap up screen: two steps then liftoff; the pieces wrapup.js, liftoff.js and track.js hook each other by name
 wjs0 = open(os.path.join(ROOT, "web", "wrapup.js"), encoding="utf-8").read()
 ljs = open(os.path.join(ROOT, "web", "liftoff.js"), encoding="utf-8").read()
-for marker in ("Pre-Flight Checks", "Taxi For Liftoff", "__liftoff.play", "next_plan", "focus_seconds", "pg-next", "wuBar"):
+for marker in ("Pre-Flight Checks", "Taxi For Liftoff", "__liftoff.play", "next_plan", "focus_seconds", "pg-next", "wuBar", "data-act=\"new\"", "create: true"):
     assert marker in wjs0, "wrapup.js lost " + marker
 for marker in ("Congratulations, you", "Arrivals", "DEPARTED", "prefers-reduced-motion", "onLift", "Escape", "Back to Today", "hashchange"):
     assert marker in ljs or marker in open(os.path.join(ROOT, "web", "liftoff.css"), encoding="utf-8").read(), "liftoff lost " + marker
+assert "window.parseTask" in wjs0 and "function parseTask(" in open(os.path.join(ROOT, "mockups", "board.html"), encoding="utf-8").read(), "Wrap up reads new tasks the way Projects does"
 assert "'#v-wrapup [data-act]'" in open(os.path.join(ROOT, "web", "track.js"), encoding="utf-8").read(), "track.js counts the wrap-up buttons"
 # the rare liftoff endings and the Settings page that sets their chances
 for ending in ("missile", "kaiju", "ufo"):

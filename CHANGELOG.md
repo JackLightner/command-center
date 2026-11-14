@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.75.0 — 2026-11-14 — Add a task from Wrap up
+### Added
+- In Pre-Flight Checks, type in Find a task and choose "New task" to create a task that isn't on your list yet. It goes straight into the next empty slot on tomorrow's board, or to the top of the suggestions if all three slots are taken.
+- You can type @GL2 or #seo to set its loop or channel, just as you do in Projects.
+
 ## 0.74.0 — 2026-11-13 — Table highlights match text highlights
 ### Changed
 - Table cell and row highlights now use the same colours as text highlights: gray, brown, orange, yellow, green, blue, purple, pink and red. A cell highlighted yellow matches yellow-highlighted text exactly.
