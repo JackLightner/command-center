@@ -254,11 +254,13 @@ const Embed = Node.create({
 });
 function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
-/* Resizing an image: grab bars on its left and right edges. `width` is a whole percent of the text column (10-100, the
+/* Resizing an image: grab handles on all four edges and corners (IMG_HANDLES), proportions kept. `width` is a whole percent of the text column (10-100, the
    range notedoc.py IMAGE_WIDTH_MIN / MAX keeps), null = natural size. While you drag only the DOM changes; letting go
    is one transaction (one undo step, one autosave). It snaps to IMG_SNAPS and to the natural size within IMG_PULL px
    (Shift = no snapping); each catch pulses the bar (and vibrates where a device can). Double-click a bar = natural size.
    With the image selected, [ and ] step down / up through the same stops. */
+/* grab handles: which way each one moves the picture's edge (x, y); all of them keep its proportions */
+const IMG_HANDLES = { l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1], tl: [-1, -1], tr: [1, -1], bl: [-1, 1], br: [1, 1] };
 const IMG_SNAPS = [25, 33, 50, 66, 75, 100], IMG_PULL = 8, IMG_MIN_PX = 80, IMG_MIN_PCT = 10;
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function imgPct(v) { const w = Number(v); return Number.isFinite(w) && w >= IMG_MIN_PCT && w <= 100 ? Math.round(w) : null; }
@@ -313,10 +315,12 @@ const Figure = Image.extend({
       broken.className = 'nb-broken'; broken.textContent = 'This image couldn’t be loaded'; broken.hidden = true;
       box.appendChild(img);
       fig.append(box, broken, cap);
-      const bars = editor.isEditable ? ['l', 'r'].map(side => {
+      const bars = editor.isEditable ? Object.keys(IMG_HANDLES).map(side => {
         const b = document.createElement('span');
         b.className = 'nb-rs nb-rs-' + side; b.dataset.side = side; b.contentEditable = 'false';
-        b.setAttribute('role', 'slider'); b.setAttribute('aria-label', 'Image width'); b.setAttribute('aria-orientation', 'horizontal');
+        b.appendChild(document.createElement('i'));                          // the part you see (and that pulses)
+        b.setAttribute('role', 'slider'); b.setAttribute('aria-label', 'Image size');
+        b.setAttribute('aria-orientation', IMG_HANDLES[side][0] ? 'horizontal' : 'vertical');
         b.setAttribute('aria-valuemin', String(IMG_MIN_PCT)); b.setAttribute('aria-valuemax', '100');
         b.addEventListener('pointerdown', e => grab(e, side));
         b.addEventListener('dblclick', e => { e.preventDefault(); e.stopPropagation(); const p = getPos(); if (typeof p === 'number') imgSetWidth(editor, p, null); });
@@ -334,18 +338,22 @@ const Figure = Image.extend({
         const pos = getPos(); if (typeof pos !== 'number') return;
         editor.commands.setNodeSelection(pos);
         const bar = e.currentTarget, { col, nat, stops } = imgStops(fig, img);
-        drag = { bar, x0: e.clientX, w0: box.getBoundingClientRect().width, sign: side === 'r' ? 1 : -1, col, nat, stops, pct: null, natural: false, hit: null };
+        const r0 = box.getBoundingClientRect(), [sx, sy] = IMG_HANDLES[side];
+        drag = { bar, x0: e.clientX, y0: e.clientY, w0: r0.width, h0: r0.height || 1, sx, sy, col, nat, stops, pct: null, natural: false, hit: null };
         bar.setPointerCapture(e.pointerId);
-        fig.classList.add('nb-rs-on'); chip.hidden = false;
+        fig.classList.add('nb-rs-on'); fig.style.cursor = getComputedStyle(bar).cursor; chip.hidden = false;
         const move = ev => {
           const d = drag; if (!d) return;
           const minPx = Math.max(IMG_MIN_PX, d.col * IMG_MIN_PCT / 100);
-          const px = Math.min(d.col, Math.max(minPx, d.w0 + d.sign * (ev.clientX - d.x0)));
+          // the proportions stay: a side moves the width, the top or bottom the height (and so the width), a corner whichever moved more
+          const wx = d.w0 + d.sx * (ev.clientX - d.x0), wy = d.w0 + d.sy * (ev.clientY - d.y0) * d.w0 / d.h0;
+          const want = !d.sx ? wy : !d.sy ? wx : (Math.abs(wx - d.w0) >= Math.abs(wy - d.w0) ? wx : wy);
+          const px = Math.min(d.col, Math.max(minPx, want));
           let pct = px / d.col * 100, hit = null;
           if (!ev.shiftKey) for (const s of d.stops) if (Math.abs(s.pct - pct) / 100 * d.col <= IMG_PULL) { hit = s; pct = s.pct; break; }
           if (hit && hit !== d.hit) {                                         // caught a stop: the bar pulses, a phone buzzes
-            pulse(d.bar, [{ transform: 'translateY(-50%) scaleY(1)' }, { transform: 'translateY(-50%) scaleY(1.45)' }, { transform: 'translateY(-50%) scaleY(1)' }], 180);
-            pulse(chip, [{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(1.12)' }, { transform: 'translateX(-50%) scale(1)' }], 180);
+            pulse(d.bar.firstChild, [{ transform: 'scale(1)' }, { transform: 'scale(1.4)' }, { transform: 'scale(1)' }], 180);
+            pulse(chip, [{ transform: 'translate(-50%, -50%) scale(1)' }, { transform: 'translate(-50%, -50%) scale(1.12)' }, { transform: 'translate(-50%, -50%) scale(1)' }], 180);
             if (navigator.vibrate) try { navigator.vibrate(8); } catch (err) { /* not allowed here */ }
           }
           d.hit = hit; d.pct = pct; d.natural = !!(hit && hit.natural);
@@ -357,13 +365,13 @@ const Figure = Image.extend({
         const up = () => {
           const d = drag; drag = null;
           bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
-          fig.classList.remove('nb-rs-on'); box.classList.remove('nb-rs-snap'); chip.hidden = true;
+          fig.classList.remove('nb-rs-on'); fig.style.cursor = ''; box.classList.remove('nb-rs-snap'); chip.hidden = true;
           if (!d || d.pct === null) return;                                  // a click without a drag changes nothing
           const p = getPos();
           const w = d.natural || (d.nat && Math.abs(d.pct - d.nat) < 0.5) ? null : Math.min(100, Math.max(IMG_MIN_PCT, Math.round(d.pct)));
           if (typeof p === 'number') imgSetWidth(editor, p, w);
           paint(shown);                                                       // also puts the size back if nothing was saved
-          box.style.transformOrigin = d.sign > 0 ? 'left center' : 'right center';
+          box.style.transformOrigin = 'left top';                            // the picture is pinned there
           pulse(box, [{ transform: 'scale(1.012)' }, { transform: 'scale(1)' }], 200);   // the settle
         };
         bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);

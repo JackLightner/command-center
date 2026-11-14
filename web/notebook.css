@@ -307,18 +307,31 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 .nb-prose figure.nb-fig img { display: block; max-width: 100%; height: auto; border-radius: 6px; margin: 0 auto 0 0; }
 /* resizing (notebook.js Figure): the box is the picture's own size; its width is a percent of the column once resized */
 .nb-prose .nb-fig-box { position: relative; width: fit-content; max-width: 100%; }
-.nb-rs { position: absolute; top: 50%; width: 16px; height: min(56px, 40%); min-height: 24px; transform: translateY(-50%);
-  cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity .12s; z-index: 2; }
-.nb-rs::after { content: ''; position: absolute; inset: 0 5px; border-radius: 3px; background: var(--text);
-  box-shadow: 0 0 0 1.5px var(--bg), 0 1px 4px rgba(0, 0, 0, .35); opacity: .75; transition: opacity .12s, background-color .12s; }
-.nb-rs-l { left: 4px; } .nb-rs-r { right: 4px; }
+.nb-rs { position: absolute; opacity: 0; transition: opacity .12s; z-index: 2; touch-action: none; }
+.nb-rs > i { position: absolute; border-radius: 3px; opacity: .75; transition: opacity .12s, inset .12s, border-width .12s; }
+/* sides: a bar on the middle of each edge */
+.nb-rs-l, .nb-rs-r { top: 50%; width: 16px; height: min(56px, 40%); min-height: 24px; transform: translateY(-50%); cursor: ew-resize; }
+.nb-rs-t, .nb-rs-b { left: 50%; height: 16px; width: min(56px, 40%); min-width: 24px; transform: translateX(-50%); cursor: ns-resize; }
+.nb-rs-l { left: 4px; } .nb-rs-r { right: 4px; } .nb-rs-t { top: 4px; } .nb-rs-b { bottom: 4px; }
+.nb-rs-l > i, .nb-rs-r > i { inset: 0 5px; } .nb-rs-t > i, .nb-rs-b > i { inset: 5px 0; }
+.nb-rs-l > i, .nb-rs-r > i, .nb-rs-t > i, .nb-rs-b > i { background: var(--text); box-shadow: 0 0 0 1.5px var(--bg), 0 1px 4px rgba(0, 0, 0, .35); }
+/* corners: an L bracket in each */
+.nb-rs-tl, .nb-rs-tr, .nb-rs-bl, .nb-rs-br { width: 22px; height: 22px; }
+.nb-rs-tl { top: 3px; left: 3px; cursor: nwse-resize; } .nb-rs-br { bottom: 3px; right: 3px; cursor: nwse-resize; }
+.nb-rs-tr { top: 3px; right: 3px; cursor: nesw-resize; } .nb-rs-bl { bottom: 3px; left: 3px; cursor: nesw-resize; }
+.nb-rs-tl > i, .nb-rs-tr > i, .nb-rs-bl > i, .nb-rs-br > i { inset: 4px; border: 0 solid var(--text); border-radius: 2px;
+  filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
+.nb-rs-tl > i { border-top-width: 3px; border-left-width: 3px; } .nb-rs-tr > i { border-top-width: 3px; border-right-width: 3px; }
+.nb-rs-bl > i { border-bottom-width: 3px; border-left-width: 3px; } .nb-rs-br > i { border-bottom-width: 3px; border-right-width: 3px; }
 .nb-fig:hover .nb-rs, .nb-fig.ProseMirror-selectednode .nb-rs, .nb-rs-on .nb-rs { opacity: 1; }
-.nb-rs:hover::after, .nb-rs-on .nb-rs::after { opacity: 1; }
-.nb-rs-snap .nb-rs::after { inset: 0 3.5px; opacity: 1; }
-.nb-rs-on, .nb-rs-on * { cursor: ew-resize !important; user-select: none; }
-.nb-rs-chip { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 3px 8px; border-radius: 6px;
+.nb-rs:hover > i, .nb-rs-on .nb-rs > i { opacity: 1; }
+/* caught a stop: every handle firms up */
+.nb-rs-snap .nb-rs-l > i, .nb-rs-snap .nb-rs-r > i { inset: 0 3.5px; } .nb-rs-snap .nb-rs-t > i, .nb-rs-snap .nb-rs-b > i { inset: 3.5px 0; }
+.nb-rs-snap .nb-rs > i { opacity: 1; } .nb-rs-snap .nb-rs-tl > i, .nb-rs-snap .nb-rs-tr > i, .nb-rs-snap .nb-rs-bl > i, .nb-rs-snap .nb-rs-br > i { inset: 2.5px; }
+.nb-rs-on * { cursor: inherit !important; user-select: none; }      /* the grabbed handle's cursor, set on the figure while dragging */
+.nb-rs-chip { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3px 8px; border-radius: 6px;
   background: rgba(20, 19, 18, .82); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; z-index: 2; }
-@media (prefers-reduced-motion: reduce) { .nb-rs, .nb-rs::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .nb-rs, .nb-rs > i { transition: none; } }
 .nb-prose figure.nb-fig.ProseMirror-selectednode, .nb-prose .nb-embed.ProseMirror-selectednode { background: none; outline: 2px solid var(--accent); outline-offset: 4px; }
 .nb-cap-in { display: block; width: 100%; margin-top: 6px; padding: 2px 0; background: transparent; border: 0; outline: none;
   color: var(--text-3); font: inherit; font-size: 14px; }

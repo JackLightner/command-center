@@ -13,6 +13,11 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.77.0 — 2026-11-14 — Resize pictures from any edge or corner
+### Changed
+- A picture in your notes now has a handle on every edge and in every corner, so you can resize it by dragging up, down, sideways or diagonally. It always keeps its shape.
+- The size label sits in the middle of the picture while you drag, clear of the handles.
+
 ## 0.76.0 — 2026-11-14 — Resize pictures in your notes
 ### Added
 - Pictures in your pages can now be resized. Point at one and drag the bar on its left or right edge.

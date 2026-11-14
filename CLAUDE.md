@@ -411,7 +411,8 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   `tt` is the table toolbar (rows, columns, header row, delete), shown while the cursor is in a table.
   Image size (0.76): image attr `width` = whole percent of the text column (10-100, notedoc `IMAGE_WIDTH_MIN/MAX` = notebook.js
   `IMG_MIN_PCT`; anything else is cleaned to null = natural size; markdown leaves it out). The `Figure` node view wraps the img in
-  `.nb-fig-box` with two `.nb-rs` grab bars (editable editors only): pointer drag changes only the DOM, release = one
+  `.nb-fig-box` with eight `.nb-rs` handles, `IMG_HANDLES` (edges + corners, 0.77; each has an inner `<i>` that is drawn and pulses; editable
+  editors only; proportions always kept: an edge moves width or height, a corner whichever moved more): pointer drag changes only the DOM, release = one
   `imgSetWidth` transaction; snaps to `IMG_SNAPS` + natural size within `IMG_PULL` px (Shift = none), each catch pulses the bar
   (`pulse`, WAAPI, skipped for reduced motion) and calls `navigator.vibrate`; double-click a bar = natural; `[` / `]` on a selected
   image = `imgStep`. renderHTML writes `data-width` + `style="width:X%"` so copy/paste keeps it.
