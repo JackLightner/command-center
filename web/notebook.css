@@ -305,6 +305,20 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 /* ---- images and embeds: caption field under each, shown when there is one or you point at it ---- */
 .nb-prose figure.nb-fig, .nb-prose .nb-embed { position: relative; margin: 12px 0; border-radius: 8px; }
 .nb-prose figure.nb-fig img { display: block; max-width: 100%; height: auto; border-radius: 6px; margin: 0 auto 0 0; }
+/* resizing (notebook.js Figure): the box is the picture's own size; its width is a percent of the column once resized */
+.nb-prose .nb-fig-box { position: relative; width: fit-content; max-width: 100%; }
+.nb-rs { position: absolute; top: 50%; width: 16px; height: min(56px, 40%); min-height: 24px; transform: translateY(-50%);
+  cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity .12s; z-index: 2; }
+.nb-rs::after { content: ''; position: absolute; inset: 0 5px; border-radius: 3px; background: var(--text);
+  box-shadow: 0 0 0 1.5px var(--bg), 0 1px 4px rgba(0, 0, 0, .35); opacity: .75; transition: opacity .12s, background-color .12s; }
+.nb-rs-l { left: 4px; } .nb-rs-r { right: 4px; }
+.nb-fig:hover .nb-rs, .nb-fig.ProseMirror-selectednode .nb-rs, .nb-rs-on .nb-rs { opacity: 1; }
+.nb-rs:hover::after, .nb-rs-on .nb-rs::after { opacity: 1; }
+.nb-rs-snap .nb-rs::after { inset: 0 3.5px; opacity: 1; }
+.nb-rs-on, .nb-rs-on * { cursor: ew-resize !important; user-select: none; }
+.nb-rs-chip { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 3px 8px; border-radius: 6px;
+  background: rgba(20, 19, 18, .82); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; z-index: 2; }
+@media (prefers-reduced-motion: reduce) { .nb-rs, .nb-rs::after { transition: none; } }
 .nb-prose figure.nb-fig.ProseMirror-selectednode, .nb-prose .nb-embed.ProseMirror-selectednode { background: none; outline: 2px solid var(--accent); outline-offset: 4px; }
 .nb-cap-in { display: block; width: 100%; margin-top: 6px; padding: 2px 0; background: transparent; border: 0; outline: none;
   color: var(--text-3); font: inherit; font-size: 14px; }

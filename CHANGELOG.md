@@ -18,6 +18,13 @@ to it are ordinary features, however big. Dates before 2026-10-20 come from the 
 - In Pre-Flight Checks, type in Find a task and choose "New task" to create a task that isn't on your list yet. It goes straight into the next empty slot on tomorrow's board, or to the top of the suggestions if all three slots are taken.
 - You can type @GL2 or #seo to set its loop or channel, just as you do in Projects.
 
+## 0.76.0 — 2026-11-14 — Resize pictures in your notes
+### Added
+- Pictures in your pages can now be resized. Point at one and drag the bar on its left or right edge.
+- While you drag, the picture clicks into place at a quarter, a third, half, two thirds, three quarters and full width, and at its original size. A small label shows the size. Hold Shift to drag freely.
+- Double-click a bar to put the picture back to its original size. With a picture selected, [ and ] make it smaller or bigger one step at a time.
+- A picture keeps its size as a share of the page width, so it looks the same with Full width or Small text on, in the page's PDF and in a shared campaign file. Ctrl+Z undoes a resize.
+
 ## 0.74.0 — 2026-11-13 — Table highlights match text highlights
 ### Changed
 - Table cell and row highlights now use the same colours as text highlights: gray, brown, orange, yellow, green, blue, purple, pink and red. A cell highlighted yellow matches yellow-highlighted text exactly.

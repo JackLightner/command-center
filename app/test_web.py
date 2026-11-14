@@ -126,6 +126,11 @@ for node in ("callout", "preformatted", "embed", "noteLink", "caption"):
     assert node in nbjs, "notebook.js must define the '" + node + "' node that app/notedoc.py writes"
 assert "cico.open(" in nbjs and "data-cemoji" in nbjs and "button.nb-callout-ic" in open(os.path.join(ROOT, "web", "notebook.css"), encoding="utf-8").read(), \
     "a callout's icon is a button that opens the emoji picker (cico)"
+# resizing images: grab bars in the image's node view write the `width` attribute notedoc.py keeps (same range)
+assert "nb-rs" in nbjs and "imgSetWidth(" in nbjs and "'[': () => imgStep(" in nbjs, "the image node view has its resize bars and [ ] keys"
+import notedoc as _nd  # noqa: E402
+assert "IMG_MIN_PCT = " + str(_nd.IMAGE_WIDTH_MIN) + ";" in nbjs and _nd.IMAGE_WIDTH_MAX == 100, \
+    "notebook.js IMG_MIN_PCT and notedoc.IMAGE_WIDTH_MIN differ"
 # table cell highlights: the editor keeps the attribute notedoc.py checks, with the same colour names
 import notedoc  # noqa: E402
 assert "TableCell.extend(CellBg)" in nbjs and "TableHeader.extend(CellBg)" in nbjs and "data-tmenu" in nbjs

@@ -409,6 +409,12 @@ Read PRODUCT.md first (users, loops, principles). This file is how the code is o
   become a link card). Image and embed blocks have node views with a caption box (`captionField`: Enter/Down
   continues below, Up selects the block). `insertBlockAt` replaces an empty line instead of splitting around it.
   `tt` is the table toolbar (rows, columns, header row, delete), shown while the cursor is in a table.
+  Image size (0.76): image attr `width` = whole percent of the text column (10-100, notedoc `IMAGE_WIDTH_MIN/MAX` = notebook.js
+  `IMG_MIN_PCT`; anything else is cleaned to null = natural size; markdown leaves it out). The `Figure` node view wraps the img in
+  `.nb-fig-box` with two `.nb-rs` grab bars (editable editors only): pointer drag changes only the DOM, release = one
+  `imgSetWidth` transaction; snaps to `IMG_SNAPS` + natural size within `IMG_PULL` px (Shift = none), each catch pulses the bar
+  (`pulse`, WAAPI, skipped for reduced motion) and calls `navigator.vibrate`; double-click a bar = natural; `[` / `]` on a selected
+  image = `imgStep`. renderHTML writes `data-width` + `style="width:X%"` so copy/paste keeps it.
 - Campaign notes (schema v21, 0.62): `notes.campaign_id` / `note_folders.campaign_id` (NULL = the Notebook, a number = that campaign's own
   notes). Every Notebook query filters `campaign_id IS NULL` (`get_notebook`, `list_notes`, `list_note_folders`, `search_notes`,
   `empty_note_trash`, backlinks); `_scope_for` / `_sibling_notes` keep positions, moves, reorders and duplicates inside one scope

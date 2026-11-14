@@ -68,6 +68,18 @@ assert bgs == [["gray", None], ["yellow", "orange"], [None, "pink"], ["green", N
 assert tbl["content"][1]["attrs"]["background"] is None, "a highlight only belongs on a table cell"
 assert "| Name | Score |" in notedoc.doc_to_markdown(tbl) and "yellow" not in notedoc.doc_to_markdown(tbl), "markdown leaves highlights out"
 assert notedoc.doc_to_text(tbl).splitlines()[0] == "Name | Score"
+
+# a resized image keeps its width (whole percent of the column, 10-100); anything else goes back to natural size
+def img(w):
+    return {"type": "image", "attrs": {"src": "/api/files/" + "a" * 64 + ".png", "alt": None, "caption": "Cap", "width": w}}
+
+
+sized = notedoc.clean_doc({"type": "doc", "content": [img(w) for w in (50, 100, 10, 33.6, None, 0, 9, 101, 500, -1, "50", True, float("nan"))]})
+assert [n["attrs"]["width"] for n in sized["content"]] == [50, 100, 10, 33, None, None, None, None, None, None, None, None, None]
+assert notedoc.clean_doc(sized) == sized, "a cleaned width survives a second clean"
+assert "50" not in notedoc.doc_to_markdown({"type": "doc", "content": [img(50)]}), "markdown leaves an image's width out"
+para_w = notedoc.clean_doc({"type": "doc", "content": [{"type": "paragraph", "attrs": {"width": 50}, "content": [T("x")]}]})
+assert para_w["content"][0]["attrs"]["width"] == 50, "width is only checked on images (other nodes keep what they had)"
 assert notedoc.clean_doc(None) == {"type": "doc", "content": []} and notedoc.clean_doc('{"type":"doc"}')["content"] == []
 for bad in ('{"type":"para"}', "not json", {"type": "doc", "content": "x"}, {"type": "doc", "content": [{"text": "x"}]}):
     try:

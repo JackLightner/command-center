@@ -6,7 +6,8 @@ A note's body is the editor's document as JSON (TipTap / ProseMirror shape):
 Node names the editor uses: paragraph, heading (level 1-6), bulletList, orderedList (start), listItem,
 taskList, taskItem (checked), blockquote, callout (icon, color), codeBlock (language), preformatted,
 horizontalRule, hardBreak, table, tableRow, tableHeader / tableCell (background = a CELL_COLORS name or
-null; markdown leaves it out), image (src, alt, caption),
+null; markdown leaves it out), image (src, alt, caption, width = percent of the text column 10-100 or null
+for natural size; markdown leaves it out),
 embed (src, caption), noteLink (id, title). Marks: bold, italic, underline, strike, code, superscript,
 subscript, highlight (color), textStyle (color, fontFamily), link (href).
 Paragraphs and headings may also carry textAlign, indent (0-8) and spacing (tight | loose); they are kept as
@@ -30,6 +31,8 @@ NOTE_HREF = re.compile(r"^#notebook/(\d+)$")
 # labels, lower case, which also draws them); CELL_OLD = the names 0.73 used, saved as their nearest match
 CELL_COLORS = ("gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
 CELL_OLD = {"grey": "gray", "violet": "purple", "rose": "pink", "teal": "green"}
+# a resized image's width, percent of the text column (notebook.js IMG_MIN_PCT / 100 is the same range)
+IMAGE_WIDTH_MIN, IMAGE_WIDTH_MAX = 10, 100
 
 
 class DocError(ValueError):
@@ -82,6 +85,11 @@ def _clean_node(n, depth):
             bg = CELL_OLD.get(a["background"], a["background"]) if isinstance(a["background"], str) else None
             # a cell highlight is a colour name, nothing else
             a["background"] = bg if n["type"] in ("tableCell", "tableHeader") and bg in CELL_COLORS else None
+        if "width" in a and n["type"] == "image":
+            w = a["width"]
+            # a resized image: its width as a whole percent of the text column; anything else = natural size
+            a["width"] = int(w) if isinstance(w, (int, float)) and not isinstance(w, bool) and w == w \
+                and IMAGE_WIDTH_MIN <= w <= IMAGE_WIDTH_MAX else None
         if n["type"] == "callout" and "icon" in a and (not isinstance(a["icon"], str) or len(a["icon"]) > CALLOUT_ICON_MAX):
             a["icon"] = CALLOUT_ICONS.get(str(a.get("color") or "note").lower(), CALLOUT_ICONS["note"])   # an icon is one emoji, not a paragraph
         out["attrs"] = a

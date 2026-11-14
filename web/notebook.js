@@ -254,11 +254,50 @@ const Embed = Node.create({
 });
 function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
+/* Resizing an image: grab bars on its left and right edges. `width` is a whole percent of the text column (10-100, the
+   range notedoc.py IMAGE_WIDTH_MIN / MAX keeps), null = natural size. While you drag only the DOM changes; letting go
+   is one transaction (one undo step, one autosave). It snaps to IMG_SNAPS and to the natural size within IMG_PULL px
+   (Shift = no snapping); each catch pulses the bar (and vibrates where a device can). Double-click a bar = natural size.
+   With the image selected, [ and ] step down / up through the same stops. */
+const IMG_SNAPS = [25, 33, 50, 66, 75, 100], IMG_PULL = 8, IMG_MIN_PX = 80, IMG_MIN_PCT = 10;
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function imgPct(v) { const w = Number(v); return Number.isFinite(w) && w >= IMG_MIN_PCT && w <= 100 ? Math.round(w) : null; }
+function imgSetWidth(editor, pos, w) {
+  const n = editor.state.doc.nodeAt(pos); if (!n || n.type.name !== 'image') return false;
+  w = imgPct(w);
+  if ((n.attrs.width ?? null) !== w) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, null, Object.assign({}, n.attrs, { width: w })));
+  return true;
+}
+/* the stops for one image, in percent of its column: IMG_SNAPS plus its natural size when that fits */
+function imgStops(fig, img) {
+  const col = fig.getBoundingClientRect().width || 1, nat = img.naturalWidth ? img.naturalWidth / col * 100 : null;
+  const s = IMG_SNAPS.map(p => ({ pct: p, natural: false }));
+  if (nat && nat < 100 && nat >= IMG_MIN_PCT) s.push({ pct: nat, natural: true });
+  return { col, nat, stops: s.sort((a, b) => a.pct - b.pct) };
+}
+function imgStep(editor, dir) {
+  const sel = editor.state.selection, n = sel.node;
+  if (!n || n.type.name !== 'image') return false;
+  const fig = editor.view.nodeDOM(sel.from), img = fig && fig.querySelector('img');
+  if (!img || !img.naturalWidth) return true;
+  const { col, nat, stops } = imgStops(fig, img), now = img.getBoundingClientRect().width / col * 100;
+  const next = dir > 0 ? stops.find(s => s.pct > now + 0.5) : stops.slice().reverse().find(s => s.pct < now - 0.5);
+  if (!next) return true;
+  imgSetWidth(editor, sel.from, next.natural || (nat && Math.abs(next.pct - nat) < 0.5) ? null : next.pct);
+  return true;
+}
+function pulse(node, frames, ms) { if (!calm() && node.animate) node.animate(frames, { duration: ms, easing: 'cubic-bezier(.34,1.56,.64,1)' }); }
+
 const Figure = Image.extend({
   addAttributes() {
     return Object.assign({}, this.parent && this.parent(), {
-      caption: { default: null, parseHTML: img => { const f = img.closest('figure'); const c = f && f.querySelector('figcaption'); return c ? c.textContent : null; } }
+      caption: { default: null, parseHTML: img => { const f = img.closest('figure'); const c = f && f.querySelector('figcaption'); return c ? c.textContent : null; } },
+      width: { default: null, parseHTML: img => imgPct(img.getAttribute('data-width')),
+        renderHTML: a => a.width ? { 'data-width': a.width, style: 'width:' + a.width + '%' } : {} }
     });
+  },
+  addKeyboardShortcuts() {
+    return { ']': () => imgStep(this.editor, 1), '[': () => imgStep(this.editor, -1) };
   },
   renderHTML({ HTMLAttributes }) {
     const a = Object.assign({}, HTMLAttributes), cap = a.caption;
@@ -268,11 +307,67 @@ const Figure = Image.extend({
   },
   addNodeView() {
     return ({ node, getPos, editor }) => {
-      const fig = document.createElement('figure'), img = document.createElement('img'), cap = captionField(getPos, editor, 'image');
-      const broken = document.createElement('div');
-      fig.className = 'nb-fig'; img.draggable = false;
+      const fig = document.createElement('figure'), box = document.createElement('div'), img = document.createElement('img');
+      const cap = captionField(getPos, editor, 'image'), broken = document.createElement('div');
+      fig.className = 'nb-fig'; box.className = 'nb-fig-box'; img.draggable = false;
       broken.className = 'nb-broken'; broken.textContent = 'This image couldn’t be loaded'; broken.hidden = true;
-      fig.append(img, broken, cap);
+      box.appendChild(img);
+      fig.append(box, broken, cap);
+      const bars = editor.isEditable ? ['l', 'r'].map(side => {
+        const b = document.createElement('span');
+        b.className = 'nb-rs nb-rs-' + side; b.dataset.side = side; b.contentEditable = 'false';
+        b.setAttribute('role', 'slider'); b.setAttribute('aria-label', 'Image width'); b.setAttribute('aria-orientation', 'horizontal');
+        b.setAttribute('aria-valuemin', String(IMG_MIN_PCT)); b.setAttribute('aria-valuemax', '100');
+        b.addEventListener('pointerdown', e => grab(e, side));
+        b.addEventListener('dblclick', e => { e.preventDefault(); e.stopPropagation(); const p = getPos(); if (typeof p === 'number') imgSetWidth(editor, p, null); });
+        box.appendChild(b);
+        return b;
+      }) : [];
+      const chip = document.createElement('span');
+      chip.className = 'nb-rs-chip'; chip.hidden = true; chip.setAttribute('aria-hidden', 'true');
+      if (bars.length) box.appendChild(chip);
+      let drag = null;
+      const setLive = pct => { box.style.width = pct + '%'; img.style.width = '100%'; };
+      function grab(e, side) {
+        if (e.button !== 0 || !img.naturalWidth) return;
+        e.preventDefault(); e.stopPropagation();
+        const pos = getPos(); if (typeof pos !== 'number') return;
+        editor.commands.setNodeSelection(pos);
+        const bar = e.currentTarget, { col, nat, stops } = imgStops(fig, img);
+        drag = { bar, x0: e.clientX, w0: box.getBoundingClientRect().width, sign: side === 'r' ? 1 : -1, col, nat, stops, pct: null, natural: false, hit: null };
+        bar.setPointerCapture(e.pointerId);
+        fig.classList.add('nb-rs-on'); chip.hidden = false;
+        const move = ev => {
+          const d = drag; if (!d) return;
+          const minPx = Math.max(IMG_MIN_PX, d.col * IMG_MIN_PCT / 100);
+          const px = Math.min(d.col, Math.max(minPx, d.w0 + d.sign * (ev.clientX - d.x0)));
+          let pct = px / d.col * 100, hit = null;
+          if (!ev.shiftKey) for (const s of d.stops) if (Math.abs(s.pct - pct) / 100 * d.col <= IMG_PULL) { hit = s; pct = s.pct; break; }
+          if (hit && hit !== d.hit) {                                         // caught a stop: the bar pulses, a phone buzzes
+            pulse(d.bar, [{ transform: 'translateY(-50%) scaleY(1)' }, { transform: 'translateY(-50%) scaleY(1.45)' }, { transform: 'translateY(-50%) scaleY(1)' }], 180);
+            pulse(chip, [{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(1.12)' }, { transform: 'translateX(-50%) scale(1)' }], 180);
+            if (navigator.vibrate) try { navigator.vibrate(8); } catch (err) { /* not allowed here */ }
+          }
+          d.hit = hit; d.pct = pct; d.natural = !!(hit && hit.natural);
+          box.classList.toggle('nb-rs-snap', !!hit);
+          setLive(pct);
+          chip.textContent = d.natural ? 'Original' : Math.round(pct) + '%';
+          d.bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+        };
+        const up = () => {
+          const d = drag; drag = null;
+          bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+          fig.classList.remove('nb-rs-on'); box.classList.remove('nb-rs-snap'); chip.hidden = true;
+          if (!d || d.pct === null) return;                                  // a click without a drag changes nothing
+          const p = getPos();
+          const w = d.natural || (d.nat && Math.abs(d.pct - d.nat) < 0.5) ? null : Math.min(100, Math.max(IMG_MIN_PCT, Math.round(d.pct)));
+          if (typeof p === 'number') imgSetWidth(editor, p, w);
+          paint(shown);                                                       // also puts the size back if nothing was saved
+          box.style.transformOrigin = d.sign > 0 ? 'left center' : 'right center';
+          pulse(box, [{ transform: 'scale(1.012)' }, { transform: 'scale(1)' }], 200);   // the settle
+        };
+        bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+      }
       img.addEventListener('error', () => { broken.hidden = false; img.hidden = true; });
       img.addEventListener('load', () => { broken.hidden = true; img.hidden = false; });
       img.title = 'Double-click to see it full size';
@@ -283,11 +378,16 @@ const Figure = Image.extend({
         if (img.getAttribute('src') !== (n.attrs.src || '')) img.setAttribute('src', n.attrs.src || '');
         img.alt = n.attrs.alt || n.attrs.caption || '';
         setCaption(cap, n); fig.classList.toggle('nb-nocap', !n.attrs.caption);
+        if (drag) return;                                                     // mid-drag the pointer owns the size
+        const w = imgPct(n.attrs.width);
+        if (w) setLive(w); else { box.style.width = ''; img.style.width = ''; }
+        fig.classList.toggle('nb-sized', !!w);
+        bars.forEach(b => b.setAttribute('aria-valuenow', String(w || 100)));
       };
       paint(node);
       return {
         dom: fig, update: n => { if (n.type.name !== 'image') return false; paint(n); return true; },
-        stopEvent: e => e.target === cap, ignoreMutation: () => true,
+        stopEvent: e => e.target === cap || !!(e.target.closest && e.target.closest('.nb-rs')), ignoreMutation: () => true,
         selectNode: () => fig.classList.add('ProseMirror-selectednode'), deselectNode: () => fig.classList.remove('ProseMirror-selectednode')
       };
     };
