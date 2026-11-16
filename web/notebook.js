@@ -1452,10 +1452,9 @@ const tb = (() => {
     if (!e || !active()) return hide();
     const s = e.state.selection;
     const focusedHere = e.isFocused || root.contains(document.activeElement);
-    const cell = cellAround(s.$from);                                       // a cursor in a table cell gets the text tools too
+    const cell = cellAround(s.$from);                                       // selected text in a cell gets a way over to the table tools
     if (!cell) NB.quiet = false;
-    if (s.empty && cell && NB.quiet) { if (!root.contains(document.activeElement)) hide(); return; }   // typing: stay off the text
-    if ((s.empty && !cell) || !focusedHere || s.node || s.$anchorCell || (cell && NB.tableMode)) { if (!root.contains(document.activeElement)) hide(); return; }
+    if (s.empty || !focusedHere || s.node || s.$anchorCell || (cell && NB.tableMode)) { if (!root.contains(document.activeElement)) hide(); return; }
     if (root.contains(document.activeElement) && !root.hidden) return;   // don't redraw under the keyboard
     linkMode = false;
     draw(); root.hidden = false; place();

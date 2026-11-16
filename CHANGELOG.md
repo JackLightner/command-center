@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.78.4 — 2026-11-16 — No formatting bar when you just click into a cell
+### Changed
+- Clicking into a table cell no longer pops up a formatting bar. Select some text and the text bar appears, with a table button at its end that opens the table tools (rows, columns, merge, split, highlight); selecting several cells still opens the table tools directly.
+
 ## 0.78.3 — 2026-11-16 — Text bar steps aside while you type in a table
 ### Fixed
 - The text formatting bar no longer sits over your text while you type in a table cell. It goes away when you start typing and comes back when you click or select text.
