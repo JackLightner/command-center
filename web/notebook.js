@@ -960,6 +960,14 @@ function drawPage() {
       if (!(to && tt.el.contains(to))) tt.hide(); if (NB.stale) refreshCurrent(); }
   });
   $('.nb-editor', NB.main).addEventListener('click', onEditorClick);
+  /* typing puts the table tools away (and keeps them away) until you click in the table again */
+  const ned = $('.nb-editor', NB.main);
+  const hush = () => { NB.tableMode = false; NB.quiet = true; tt.hide(); };
+  ned.addEventListener('keydown', e => {
+    if ((e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) || e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Enter') hush();
+  }, true);
+  ned.addEventListener('beforeinput', hush, true);                          // typed, pasted or composed text, whatever the keys
+  ned.addEventListener('mousedown', () => { NB.quiet = false; }, true);
   bh.attach($('.nb-editor', NB.main));
   const page = $('.nb-page', NB.main);
   page.addEventListener('mousemove', bh.onMove);
@@ -1469,7 +1477,7 @@ const tb = (() => {
   root.addEventListener('mousedown', e => { if (!e.target.closest('input')) e.preventDefault(); });   // keep the text selected
   root.addEventListener('click', e => {
     const t = e.target, e2 = ed(); if (!e2) return;
-    if (t.closest('[data-tmode]')) { NB.tableMode = true; hide(); tt.update(); return; }
+    if (t.closest('[data-tmode]')) { NB.tableMode = true; NB.quiet = false; hide(); tt.update(); return; }
     const menuBtn = t.closest('[data-menu]');
     if (menuBtn) {
       const m = menuBtn.nextElementSibling, opening = m.hidden;
@@ -2740,7 +2748,8 @@ const tt = (() => {
     const e = NB.editor, s = e && e.state.selection;
     if (!e || !active() || !(e.isFocused || root.contains(document.activeElement))) return hide();
     const t = tableAt(e);
-    if (!t) { NB.tableMode = false; return hide(); }                       // left the table: back to the text tools next time
+    if (!t) { NB.tableMode = false; NB.quiet = false; return hide(); }     // left the table: back to the text tools next time
+    if (NB.quiet) return hide();                                           // typing: the table tools stay away
     if (!s.$anchorCell && !NB.tableMode) return hide();                    // a cursor or text selection gets the text toolbar; cells selected, or the Table button, get this one
     const dom = e.view.nodeDOM(t.pos); if (!dom || !dom.getBoundingClientRect) return hide();
     const head = t.node.firstChild && t.node.firstChild.firstChild && t.node.firstChild.firstChild.type.name === 'tableHeader';
