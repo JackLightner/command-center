@@ -69,6 +69,24 @@ assert tbl["content"][1]["attrs"]["background"] is None, "a highlight only belon
 assert "| Name | Score |" in notedoc.doc_to_markdown(tbl) and "yellow" not in notedoc.doc_to_markdown(tbl), "markdown leaves highlights out"
 assert notedoc.doc_to_text(tbl).splitlines()[0] == "Name | Score"
 
+# merged cells: spans are kept (whole numbers 1-100), and markdown stays a rectangle with the text in the first square
+def span(kind, text, cs=1, rs=1):
+    c = cell(kind, text, None)
+    c["attrs"].update(colspan=cs, rowspan=rs)
+    return c
+
+
+merged = notedoc.clean_doc({"type": "doc", "content": [{"type": "table", "content": [
+    {"type": "tableRow", "content": [span("tableHeader", "Wide", 2), span("tableHeader", "Tall", 1, 2)]},
+    {"type": "tableRow", "content": [span("tableCell", "a"), span("tableCell", "b")]},
+    {"type": "tableRow", "content": [span("tableCell", "c", 1, 1), span("tableCell", "d", 99999, "x"), span("tableCell", "e")]}]}]})
+rws = merged["content"][0]["content"]
+assert rws[0]["content"][0]["attrs"]["colspan"] == 2 and rws[0]["content"][1]["attrs"]["rowspan"] == 2, "spans survive cleaning"
+assert rws[2]["content"][1]["attrs"]["colspan"] == 1 and rws[2]["content"][1]["attrs"]["rowspan"] == 1, "a silly span goes back to 1"
+mdl = [ln for ln in notedoc.doc_to_markdown(merged).splitlines() if ln]
+assert mdl[0] == "| Wide |  | Tall |", mdl
+assert mdl[2] == "| a | b |  |", "the square under a tall cell is blank, not shifted: " + mdl[2]
+
 # a resized image keeps its width (whole percent of the column, 10-100); anything else goes back to natural size
 def img(w):
     return {"type": "image", "attrs": {"src": "/api/files/" + "a" * 64 + ".png", "alt": None, "caption": "Cap", "width": w}}

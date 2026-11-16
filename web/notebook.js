@@ -2646,6 +2646,8 @@ const tt = (() => {
     '<span class="nb-sepv"></span>' +
     B('deleteRow', 'Delete this row', 'M4 9h16v6H4zM9 5l6 0M8 19h8') + B('deleteColumn', 'Delete this column', 'M9 4h6v16H9zM5 9v6M19 9v6') +
     '<span class="nb-sepv"></span>' +
+    B('mergeCells', 'Merge the selected cells', 'M4 4h16v16H4zM4 12h4M16 12h4M8 9l-3 3 3 3M16 9l3 3-3 3') + B('splitCell', 'Split this cell', 'M4 4h16v16H4zM12 4v16M8 9l-3 3 3 3M16 9l3 3-3 3') +
+    '<span class="nb-sepv"></span>' +
     '<button data-t="toggleHeaderRow" title="Header row" aria-label="Header row" aria-pressed="false">' + svg('M4 4h16v16H4zM4 9h16') + '<span>Header</span></button>' +
     '<span class="nb-sepv"></span>' +
     '<div class="nb-tbm"><button data-tmenu aria-haspopup="menu" aria-expanded="false" title="Highlight" aria-label="Highlight">' +
@@ -2707,6 +2709,10 @@ const tt = (() => {
     const dom = e.view.nodeDOM(t.pos); if (!dom || !dom.getBoundingClientRect) return hide();
     const head = t.node.firstChild && t.node.firstChild.firstChild && t.node.firstChild.firstChild.type.name === 'tableHeader';
     root.querySelector('[data-t="toggleHeaderRow"]').setAttribute('aria-pressed', !!head);
+    for (const k of ['mergeCells', 'splitCell']) {                          // only what would work right now
+      let can = false; try { can = e.can()[k](); } catch (_) {}
+      const b = root.querySelector('[data-t="' + k + '"]'); b.disabled = !can; b.setAttribute('aria-disabled', !can);
+    }
     root.hidden = false;
     /* sit just above the row(s) you're in (a long table's top or bottom can be off screen); below them when there's no room */
     const r = dom.getBoundingClientRect(), w = root.offsetWidth, h = root.offsetHeight, rows = rowsBox(e) || r;

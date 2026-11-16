@@ -61,6 +61,11 @@ def safe_src(u):
     return None
 
 
+def _span(v):
+    """A table cell's colspan / rowspan: a whole number from 1 to 100, else 1."""
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 1 <= v <= 100 else 1
+
+
 def _clean_node(n, depth):
     if depth > MAX_DEPTH:
         raise DocError("the document is nested too deeply")
@@ -85,6 +90,10 @@ def _clean_node(n, depth):
             bg = CELL_OLD.get(a["background"], a["background"]) if isinstance(a["background"], str) else None
             # a cell highlight is a colour name, nothing else
             a["background"] = bg if n["type"] in ("tableCell", "tableHeader") and bg in CELL_COLORS else None
+        if n["type"] in ("tableCell", "tableHeader"):
+            for k in ("colspan", "rowspan"):
+                if k in a:
+                    a[k] = _span(a[k])                        # merged cells: a sane whole number
         if "width" in a and n["type"] == "image":
             w = a["width"]
             # a resized image: its width as a whole percent of the text column; anything else = natural size
@@ -349,8 +358,30 @@ def _md_block(n, indent=""):
     if t == "embed":
         return [indent + "[%s](%s)" % (a.get("caption") or "Embedded media", a.get("src") or ""), ""]
     if t == "table":
-        rows = [[_md_inline(c.get("content", [{}])[0].get("content") if c.get("content") else []).replace("|", "\\|")
-                 for c in r.get("content") or ()] for r in n.get("content") or ()]
+        # a merged cell (colspan / rowspan) keeps its text in its first grid square; the squares it covers are blank,
+        # so every row stays as wide as the table
+        rows, held = [], {}                                   # held: column -> rows still covered from above
+        for r in n.get("content") or ():
+            row, col = [], 0
+            for c in r.get("content") or ():
+                while held.get(col, 0) > 0:
+                    held[col] -= 1
+                    row.append("")
+                    col += 1
+                ca = c.get("attrs") or {}
+                cs, rs = _span(ca.get("colspan")), _span(ca.get("rowspan"))
+                row.append(_md_inline(c.get("content", [{}])[0].get("content") if c.get("content") else []).replace("|", "\\|"))
+                for k in range(cs):
+                    if k:
+                        row.append("")
+                    if rs > 1:
+                        held[col + k] = rs - 1
+                col += cs
+            while held.get(col, 0) > 0:
+                held[col] -= 1
+                row.append("")
+                col += 1
+            rows.append(row)
         if not rows:
             return []
         w = max(len(r) for r in rows)

@@ -358,6 +358,7 @@ body.nb-grabbing, body.nb-grabbing * { cursor: grabbing !important; user-select:
 /* ---- table toolbar ---- */
 .nb-tb.nb-tt button span { font-size: 13px; }
 .nb-tb.nb-tt button[aria-pressed="true"] { color: var(--accent); }
+.nb-tb.nb-tt button:disabled { opacity: .35; cursor: default; }
 .nb-prose th, .nb-prose td { transition: background .1s; }
 .nb-prose .selectedCell { background: transparent; }
 /* highlighted cells: data-bg = a CELL_COLORS name, --cbg = its colour (the text highlight's, set inline by notebook.js).

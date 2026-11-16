@@ -13,6 +13,12 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.78.0 — 2026-11-16 — Merge table cells
+### Added
+- Tables in your notes can now merge cells: drag across two or more cells and press Merge cells, or put the cursor in a merged cell and press Split cell. A button is greyed out when it wouldn't do anything.
+### Changed
+- Copy as Markdown keeps a table with merged cells lined up: the text sits in the first square and the squares it covers are blank.
+
 ## 0.77.0 — 2026-11-14 — Resize pictures from any edge or corner
 ### Changed
 - A picture in your notes now has a handle on every edge and in every corner, so you can resize it by dragging up, down, sideways or diagonally. It always keeps its shape.
