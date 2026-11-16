@@ -480,8 +480,33 @@ function blockKind(e) {
   return 'p';
 }
 /* add "turn the selected blocks into k" to a command chain (clearNodes first: out of lists, quotes, callouts) */
+const KEEP_ON_TURN = ['textAlign', 'indent', 'spacing'];
 function turnChain(c, k) {
-  c = c.clearNodes();
+  /* clearNodes drops a block's alignment, indent and spacing: note them first, put them back on the converted blocks */
+  let kept = [];
+  c = c.command(({ tr }) => {
+    kept = [];
+    tr.doc.nodesBetween(tr.selection.from, tr.selection.to, node => {
+      if (node.type.name === 'paragraph' || node.type.name === 'heading') { kept.push(node.attrs); return false; }
+    });
+    return true;
+  });
+  c = turnBase(c.clearNodes(), k);
+  return c.command(({ tr }) => {
+    let i = 0;
+    tr.doc.nodesBetween(tr.selection.from, tr.selection.to, (node, pos) => {
+      if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
+      const was = kept[i++];
+      if (!was) return false;
+      const next = {};
+      for (const a of KEEP_ON_TURN) if (a in node.attrs && was[a] !== undefined && was[a] !== node.attrs[a]) next[a] = was[a];
+      if (Object.keys(next).length) tr.setNodeMarkup(pos, null, Object.assign({}, node.attrs, next));
+      return false;
+    });
+    return true;
+  });
+}
+function turnBase(c, k) {
   if (k === 'p') c.setParagraph();
   else if (/^h\d$/.test(k)) c.setHeading({ level: +k[1] });
   else if (k === 'ul') c.toggleBulletList();
@@ -1352,6 +1377,12 @@ setInterval(() => { if (!document.hidden) refresh(); if (NB.cur) status(); }, RE
 window.addEventListener('focus', () => refresh());
 
 /* ================================================================ selection toolbar */
+/* the table cell a position is in (depth of the cell node), or 0 */
+function cellAround($p) {
+  for (let d = $p.depth; d > 0; d--) { const n = $p.node(d).type.name; if (n === 'tableCell' || n === 'tableHeader') return d; }
+  return 0;
+}
+
 const tb = (() => {
   const blocks = BLOCKS;
   const marks = [['bold', '<b>B</b>', 'Bold', 'Ctrl+B'], ['italic', '<i>I</i>', 'Italic', 'Ctrl+I'], ['underline', '<u>U</u>', 'Underline', 'Ctrl+U'],
@@ -1394,6 +1425,7 @@ const tb = (() => {
       h += '<div class="nb-tbm"><button data-menu="align" aria-haspopup="menu" aria-expanded="false" title="Alignment" aria-label="Alignment">' + svg(al[2]) + svg(I.chev, 'nb-chev') + '</button><div class="nb-menu" role="menu" hidden>' +
         '<h6>Align</h6>' + ALIGNS.map(a => '<button class="nb-opt" role="menuitemradio" aria-checked="' + (a === al) + '" data-align="' + a[0] + '">' + svg(a[2]) + a[1] + '</button>').join('') + '</div></div>';
     }
+    if (cellAround(e.state.selection.$from)) h += '<span class="nb-sepv"></span><button data-tmode="table" title="Table tools" aria-label="Table tools">' + svg('M4 4h16v16H4zM4 10h16M10 4v16') + '</button>';
     root.innerHTML = h;
   }
   function place() {
@@ -1411,7 +1443,8 @@ const tb = (() => {
     if (!e || !active()) return hide();
     const s = e.state.selection;
     const focusedHere = e.isFocused || root.contains(document.activeElement);
-    if (s.empty || !focusedHere || s.node || s.$anchorCell) { if (!root.contains(document.activeElement)) hide(); return; }
+    const cell = cellAround(s.$from);                                       // a cursor in a table cell gets the text tools too
+    if ((s.empty && !cell) || !focusedHere || s.node || s.$anchorCell || (cell && NB.tableMode)) { if (!root.contains(document.activeElement)) hide(); return; }
     if (root.contains(document.activeElement) && !root.hidden) return;   // don't redraw under the keyboard
     linkMode = false;
     draw(); root.hidden = false; place();
@@ -1436,6 +1469,7 @@ const tb = (() => {
   root.addEventListener('mousedown', e => { if (!e.target.closest('input')) e.preventDefault(); });   // keep the text selected
   root.addEventListener('click', e => {
     const t = e.target, e2 = ed(); if (!e2) return;
+    if (t.closest('[data-tmode]')) { NB.tableMode = true; hide(); tt.update(); return; }
     const menuBtn = t.closest('[data-menu]');
     if (menuBtn) {
       const m = menuBtn.nextElementSibling, opening = m.hidden;
@@ -2641,6 +2675,7 @@ const tt = (() => {
   const root = el('<div class="nb-tb nb-tt" role="toolbar" aria-label="Table" hidden></div>');
   const B = (cmd, label, d) => '<button data-t="' + cmd + '" title="' + label + '" aria-label="' + label + '">' + svg(d) + '</button>';
   root.innerHTML =
+    '<button data-tmode="text" title="Text formatting" aria-label="Text formatting">' + svg('M5 6h14M12 6v13') + '</button><span class="nb-sepv"></span>' +
     B('addRowBefore', 'Add a row above', 'M4 13h16v7H4zM12 3v7M8.5 6.5h7') + B('addRowAfter', 'Add a row below', 'M4 4h16v7H4zM12 14v7M8.5 17.5h7') +
     B('addColumnBefore', 'Add a column to the left', 'M13 4h7v16h-7zM3 12h7M6.5 8.5v7') + B('addColumnAfter', 'Add a column to the right', 'M4 4h7v16H4zM14 12h7M17.5 8.5v7') +
     '<span class="nb-sepv"></span>' +
@@ -2705,7 +2740,8 @@ const tt = (() => {
     const e = NB.editor, s = e && e.state.selection;
     if (!e || !active() || !(e.isFocused || root.contains(document.activeElement))) return hide();
     const t = tableAt(e);
-    if (!t || (!s.empty && !s.$anchorCell)) return hide();                  // a text selection gets the text toolbar instead
+    if (!t) { NB.tableMode = false; return hide(); }                       // left the table: back to the text tools next time
+    if (!s.$anchorCell && !NB.tableMode) return hide();                    // a cursor or text selection gets the text toolbar; cells selected, or the Table button, get this one
     const dom = e.view.nodeDOM(t.pos); if (!dom || !dom.getBoundingClientRect) return hide();
     const head = t.node.firstChild && t.node.firstChild.firstChild && t.node.firstChild.firstChild.type.name === 'tableHeader';
     root.querySelector('[data-t="toggleHeaderRow"]').setAttribute('aria-pressed', !!head);
@@ -2737,6 +2773,7 @@ const tt = (() => {
   root.addEventListener('mousedown', e => e.preventDefault());
   root.addEventListener('click', e => {
     if (!NB.editor) return;
+    if (e.target.closest('[data-tmode]')) { NB.tableMode = false; hide(); tb.update(); return; }
     if (e.target.closest('[data-tmenu]')) {
       if (!menu.hidden) return closeMenu();
       menu.innerHTML = menuHTML(); menu.hidden = false; menuBtn.setAttribute('aria-expanded', 'true'); flipMenu();

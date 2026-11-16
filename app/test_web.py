@@ -108,8 +108,10 @@ for path, marker in (("/notebook.js", "v-notebook"), ("/vendor/tiptap/index.js",
     assert r.status_code == 200 and marker in r.get_data(as_text=True), path
     assert r.mimetype in ("text/javascript", "application/javascript", "text/css"), (path, r.mimetype)
 nbjs = open(os.path.join(ROOT, "web", "notebook.js"), encoding="utf-8").read()
+for marker in ("B('mergeCells'", "B('splitCell'", 'data-tmode="table"', 'data-tmode="text"', "NB.tableMode", "KEEP_ON_TURN"):
+    assert marker in nbjs, "notebook.js lost " + marker + " (merge / split cells, the text <-> table toolbar swap, alignment kept on Turn into)"
 vend = os.path.join(ROOT, "web", "vendor", "tiptap")
-idx = open(os.path.join(vend, "index.js"), encoding="utf-8").read()
+idx =open(os.path.join(vend, "index.js"), encoding="utf-8").read()
 for name in re.search(r"import \{([^}]*)\} from './vendor/tiptap/index.js'", nbjs).group(1).split(","):
     assert re.search(r"\b" + name.strip() + r"\b", idx), "vendor/tiptap/index.js doesn't export " + name.strip()
 for spec in re.findall(r"from '\./vendor/tiptap/([^']+)'", nbjs):
