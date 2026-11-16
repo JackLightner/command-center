@@ -13,6 +13,10 @@ the last one. A milestone is the first release of a new part of the app: a new p
 section, like Campaigns or the Notebook) or a new kind of thing you work with (like boards). Later improvements
 to it are ordinary features, however big. Dates before 2026-10-20 come from the build chats and the database's pre-upgrade backups.
 
+## 0.78.3 — 2026-11-16 — Text bar steps aside while you type in a table
+### Fixed
+- The text formatting bar no longer sits over your text while you type in a table cell. It goes away when you start typing and comes back when you click or select text.
+
 ## 0.78.2 — 2026-11-16 — Table tools stay out of the way while you type
 ### Fixed
 - The table tools no longer stay on screen while you type in a table. Start typing and they go away; click in the table again, or press the table button on the text bar, to bring them back.

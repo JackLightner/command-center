@@ -962,8 +962,9 @@ function drawPage() {
   $('.nb-editor', NB.main).addEventListener('click', onEditorClick);
   /* typing puts the table tools away (and keeps them away) until you click in the table again */
   const ned = $('.nb-editor', NB.main);
-  const hush = () => { NB.tableMode = false; NB.quiet = true; tt.hide(); };
+  const hush = () => { NB.tableMode = false; NB.quiet = true; tt.hide(); tb.hide(); };
   ned.addEventListener('keydown', e => {
+    if (e.shiftKey && /^(Arrow|Home$|End$)/.test(e.key)) NB.quiet = false;   // selecting with the keyboard brings the tools back
     if ((e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) || e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Enter') hush();
   }, true);
   ned.addEventListener('beforeinput', hush, true);                          // typed, pasted or composed text, whatever the keys
@@ -1452,6 +1453,8 @@ const tb = (() => {
     const s = e.state.selection;
     const focusedHere = e.isFocused || root.contains(document.activeElement);
     const cell = cellAround(s.$from);                                       // a cursor in a table cell gets the text tools too
+    if (!cell) NB.quiet = false;
+    if (s.empty && cell && NB.quiet) { if (!root.contains(document.activeElement)) hide(); return; }   // typing: stay off the text
     if ((s.empty && !cell) || !focusedHere || s.node || s.$anchorCell || (cell && NB.tableMode)) { if (!root.contains(document.activeElement)) hide(); return; }
     if (root.contains(document.activeElement) && !root.hidden) return;   // don't redraw under the keyboard
     linkMode = false;
